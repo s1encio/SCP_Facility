@@ -256,7 +256,7 @@ def door_metal():
 
 # ---------------------------------------------------------------- doors (front views)
 
-DOOR_W, DOOR_H = 256, 174   # one tile wide, wall-face high (face = 0.68 tile)
+DOOR_W, DOOR_H = 256, 256   # one tile wide, full wall height
 
 
 def _rect(x0, y0, x1, y1, soft=0.8):

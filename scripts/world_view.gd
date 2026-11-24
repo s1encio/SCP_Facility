@@ -259,11 +259,11 @@ func _draw_door(ci: CanvasItem, r: Rect2, door: int, c: Vector2i) -> void:
 ## Door in a horizontal wall: seen from the front, filling the wall-face band of the tile.
 func _draw_door_front(ci: CanvasItem, r: Rect2, door: int, c: Vector2i) -> void:
 	var t := r.size.x
-	var face_top := r.position.y + t * (1.0 - WALL_FACE_H)
-	var face := Rect2(r.position.x, face_top, t, t * WALL_FACE_H)
+	# The door fills the whole wall height (top of the wall down to the floor).
+	var face_top := r.position.y + t * (1.0 - WALL_FACE_H)   # wall-face line, used for the control box
+	var face := r
+	ci.draw_rect(Rect2(face.position + Vector2(3, 3), face.size), Color(0, 0, 0, 0.2))
 	ci.draw_texture_rect(_door_fronts[door], face, false)
-	# Thin dark line where the header meets the door frame
-	ci.draw_line(Vector2(face.position.x, face_top), Vector2(face.end.x, face_top), Color(0, 0, 0, 0.5), 1.0)
 	if door == Defs.Door.STANDARD or door == Defs.Door.KEYCARD:
 		var em := face.size.y * 0.46
 		_draw_emblem(ci, Vector2(face.get_center().x, face.position.y + face.size.y * 0.4), em)
