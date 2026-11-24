@@ -63,7 +63,8 @@ var _power_view := 0.0
 ## Generator fan and exhaust positions inside generator.png (see tools/gen_textures.py).
 const GEN_TEX_SIZE := 256.0
 const GEN_FAN := Vector3(70, 128, 44)
-const GEN_EXHAUST := Vector3(200, 58, 13)
+const GEN_EXHAUST := Vector3(204, 52, 11)
+static var _smoke_tex: Texture2D
 
 ## Redraws itself every frame while there is something animated to show.
 class AnimLayer extends Node2D:
@@ -128,6 +129,7 @@ func _ready() -> void:
 		_lift_tex = _texture_or_custom("lift_platform.png")
 		_freight_tex = _texture_or_custom("lift_freight.png")
 		_generator_tex = _texture_or_custom("generator.png")
+		_smoke_tex = _mipmapped("res://assets/textures/smoke.png")
 		if ResourceLoader.exists(LOGO_PATH):
 			_logo_tex = _mipmapped(LOGO_PATH)
 	refresh()
@@ -531,15 +533,30 @@ func _draw_anim(ci: CanvasItem) -> void:
 		for sp in 4:
 			var d := Vector2.from_angle(PI / 4 + sp * PI / 2)
 			ci.draw_line(fc + d * fr * 0.2, fc + d * fr * 0.98, gcol, maxf(k * 1.6, 0.6), true)
+		var ec := origin + Vector2(GEN_EXHAUST.x, GEN_EXHAUST.y) * k
+		var er := GEN_EXHAUST.z * k
+		_draw_rain_flap(ci, ec, er, now * 11.0 + seed_offset if running else -1.0)
 		if not running:
 			continue
-		# Exhaust smoke: puffs rising and drifting, fading out
-		var ec := origin + Vector2(GEN_EXHAUST.x, GEN_EXHAUST.y) * k
-		for p in 6:
-			var life := fmod(now * 0.55 + p / 6.0 + seed_offset * 0.13, 1.0)
-			var pos := ec + Vector2(life * t * 0.9 + sin(now * 1.7 + p) * t * 0.08, -life * t * 0.7)
-			var rad := t * (0.1 + life * 0.32)
-			ci.draw_circle(pos, rad, Color(0.62, 0.62, 0.6, 0.3 * (1.0 - life)))
+		# "RUN" lamp on the panel glows softly
+		var run_lamp := origin + Vector2(216, 190) * k
+		var glow := 0.55 + 0.25 * sin(now * 2.3 + seed_offset)
+		ci.draw_circle(run_lamp, t * 0.09, Color(0.3, 1.0, 0.4, 0.18 * glow))
+		ci.draw_circle(run_lamp, t * 0.035, Color(0.5, 1.0, 0.6, glow))
+		# Diesel smoke: soft puffs that start dark and dense, then grow, drift and thin out
+		if _smoke_tex:
+			var wind := Vector2(0.9, -0.55)
+			for p in 9:
+				var life := fmod(now * 0.32 + p / 9.0 + seed_offset * 0.137, 1.0)
+				var wobble := Vector2(sin(now * 1.3 + p * 2.1), cos(now * 1.1 + p * 1.7)) * t * 0.06 * life
+				var pos := ec + wind * life * t * 1.6 + wobble + Vector2(0, -life * t * 0.3)
+				var size := t * (0.3 + life * 1.3)
+				var shade := lerpf(0.3, 0.72, life)
+				var a := 0.8 * smoothstep(0.0, 0.06, life) * (1.0 - life) * (1.0 - life * 0.6)
+				ci.draw_set_transform(pos, life * 1.8 + p, Vector2.ONE)
+				ci.draw_texture_rect(_smoke_tex, Rect2(Vector2(-size, -size) / 2.0, Vector2(size, size)), false,
+					Color(shade, shade, shade * 0.97, a))
+			ci.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 		# Overload: flashing red warning light on the control panel
 		if state == 2 and fmod(now, 0.8) < 0.4:
 			var lp := origin + Vector2(216, 202) * k
@@ -549,6 +566,29 @@ func _draw_anim(ci: CanvasItem) -> void:
 
 
 ## Power map mode: cables coloured by network state and a status mark on every device.
+## Hinged rain flap on top of the exhaust stack. `phase` < 0 means the engine is off (flap shut).
+func _draw_rain_flap(ci: CanvasItem, center: Vector2, r: float, phase: float) -> void:
+	# Opening angle: shut when off, fluttering 25..65 degrees when running
+	var open := 0.0
+	if phase >= 0.0:
+		open = deg_to_rad(45.0 + 14.0 * sin(phase) + 6.0 * sin(phase * 2.7))
+	var hinge := center + Vector2(r * 1.05, 0)
+	var width := r * 2.3 * cos(open)          # foreshortened as it tilts up
+	var disc := Rect2(hinge - Vector2(width, r * 1.1), Vector2(width, r * 2.2))
+	# Shadow of the flap on the flange
+	ci.draw_rect(Rect2(disc.position + Vector2(r * 0.25, r * 0.3), disc.size), Color(0, 0, 0, 0.3))
+	var pts := PackedVector2Array()
+	for i in 17:
+		var a := PI / 2.0 + PI * i / 16.0
+		pts.append(hinge + Vector2(cos(a) * width, sin(a) * r * 1.1))
+	pts.append(hinge + Vector2(0, -r * 1.1))
+	var lit := 0.42 + 0.22 * sin(open)
+	ci.draw_colored_polygon(pts, Color(lit, lit * 0.98, lit * 0.95))
+	ci.draw_polyline(pts, Color(0.12, 0.12, 0.12), maxf(r * 0.12, 0.6), true)
+	# Hinge pin
+	ci.draw_rect(Rect2(hinge - Vector2(r * 0.15, r * 0.7), Vector2(r * 0.3, r * 1.4)), Color(0.2, 0.2, 0.21))
+
+
 func _draw_power(ci: CanvasItem, alpha: float) -> void:
 	var t := float(Defs.TILE)
 	var w := facility.width

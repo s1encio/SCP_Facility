@@ -40,7 +40,7 @@ You lay floors, raise walls, install doors and zone rooms, then keep the site ru
 
 | Input | Action |
 |---|---|
-| `1`–`6` | Inspect, Floor, Wall, Door, Zones, Erase |
+| `1`–`8` | Tools: Inspect, Floor, Wall, Door, Zones, Erase, Lift, Power (also the pictogram buttons, hover for names) |
 | `Q` / `E` | Cycle material / room type |
 | Left drag | Build (floors and zones fill a rectangle; walls draw an outline or a line) |
 | Right click / `Esc` | Cancel drag, back to Inspect (`Esc` again opens the pause menu) |
@@ -145,6 +145,7 @@ scripts/locations.gd      site locations and their terrain parameters
 data/world_map.json       Natural Earth 1:110m land outlines (public domain)
 tools/build_world_map.py  regenerates data/world_map.json
 tools/gen_textures.py     regenerates the material textures in assets/textures/ (numpy + Pillow)
+tools/gen_icons.py        regenerates the HUD pictograms in assets/icons/
 scripts/defs.gd           all static data: tiles, costs, colors, room rules
 scripts/facility.gd       one level's grid data, room detection and validation, save format
 scripts/power_grid.gd     electricity networks, overloads and lamp lighting

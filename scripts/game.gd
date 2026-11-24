@@ -7,8 +7,8 @@ enum MapMode { BUILD, ZONES, POWER }
 enum Erase { STRUCTURES, ZONES, FLOORS, ALL, TERRAIN, POWER }
 
 const TOOL_INFO := [
-	["Inspect", "1"], ["Floor", "2"], ["Wall", "3"], ["Door", "4"], ["Zones", "5"], ["Erase", "6"], ["Lift", "7"],
-	["Power", "8"],
+	["Inspect", "1", "inspect"], ["Floor", "2", "floor"], ["Wall", "3", "wall"], ["Door", "4", "door"],
+	["Zones", "5", "zones"], ["Erase", "6", "erase"], ["Lift", "7", "lift"], ["Power", "8", "power"],
 ]
 const DEFAULT_SUBTYPE := {
 	Tool.INSPECT: 0,

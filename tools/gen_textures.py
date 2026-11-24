@@ -648,163 +648,240 @@ def freight_platform():
     save("lift_freight.png", rgb)
 
 
-# Generator layout (pixels in the 256x256 texture). The game draws the spinning fan and
-# exhaust smoke at these spots, so keep scripts/world_view.gd in sync if you move them.
+# Generator layout (pixels in the 256x256 texture). The game draws the spinning fan, the
+# exhaust rain flap and smoke at these spots, so keep scripts/world_view.gd in sync.
 GEN_FAN = (70, 128, 44)        # centre x, centre y, radius
-GEN_EXHAUST = (200, 58, 13)    # centre x, centre y, radius
+GEN_EXHAUST = (204, 52, 11)    # centre x, centre y, bore radius
+
+
+def _hv_sign(size):
+    """ISO-style high-voltage warning sign: yellow triangle, black border, zig-zag arrow bolt.
+    Returns an RGBA PIL image `size` px wide, drawn at 4x and downsampled."""
+    k = 4
+    W = size * k
+    img = Image.new("RGBA", (W, W), (0, 0, 0, 0))
+    d = ImageDraw.Draw(img)
+    h = W * 0.866
+    top, bl, br = (W / 2, W * 0.04), (W * 0.02, W * 0.04 + h), (W * 0.98, W * 0.04 + h)
+    d.polygon([top, bl, br], fill=(20, 20, 20, 255))
+    # Rounded corners: trace the outline with a thick round-jointed line
+    d.line([top, bl, br, top], fill=(20, 20, 20, 255), width=int(W * 0.05), joint="curve")
+    inset = W * 0.11
+    cx, cy = W / 2, W * 0.04 + h * 0.62
+    tri = [(cx + (px - cx) * 0.74, cy + (py - cy) * 0.74) for (px, py) in (top, bl, br)]
+    d.polygon(tri, fill=(232, 182, 28, 255))
+    # Zig-zag bolt ending in an arrowhead
+    def p(x, y):
+        return (W * x, W * y)
+    bw = int(W * 0.065)
+    d.line([p(0.58, 0.34), p(0.44, 0.58), p(0.57, 0.58), p(0.45, 0.80)], fill=(20, 20, 20, 255), width=bw,
+           joint="curve")
+    d.polygon([p(0.37, 0.90), p(0.38, 0.74), p(0.52, 0.80)], fill=(20, 20, 20, 255))
+    return img.resize((size, size), Image.LANCZOS)
 
 
 def generator_top():
     """2x2-tile diesel generator seen from above, light from the top-left.
 
-    Steel base skid, weathered olive housing with roof access panels, a recessed radiator
-    with louvred fins around a round fan opening (the fan itself is animated in game),
-    a muffler drum, soot-stained exhaust stack, control panel with gauges and lights,
-    a high-voltage sign and a cable bundle leaving the right side."""
-    S = 256
-    yy, xx = np.mgrid[0:S, 0:S].astype(np.float32)
+    Drawn at 4x resolution and downsampled. Steel base skid, weathered olive housing with
+    rust streaks, roof access panels, a recessed radiator with louvred fins around a round
+    fan opening (the fan is animated in game), a muffler drum, a flanged exhaust stack
+    (its rain flap and the smoke are animated in game), a control panel, a high-voltage
+    sign and a cable gland."""
+    F = 4
+    S = 256 * F
+    yy, xx = np.mgrid[0:S, 0:S].astype(np.float32) / F      # work in 256-space coordinates
     grain = noise(S, S, 2.4, 650)
     fine = noise(S, S, 0.8, 651)
     h = np.zeros((S, S), np.float32)
     alb = np.zeros((S, S, 3), np.float32)
     alpha = np.zeros((S, S), np.float32)
+    aa = 1.0 / F    # one output pixel, for anti-aliased edges
 
     def rrect(x0, y0, x1, y1, r):
-        """Rounded-rectangle mask and inside distance (px)."""
         cx = np.clip(xx, x0 + r, x1 - r)
         cy = np.clip(yy, y0 + r, y1 - r)
         d = r - np.hypot(xx - cx, yy - cy)
-        return d >= 0, d
+        return smoothstep(-aa, aa, d), d
 
-    def put(mask, colour, height=None):
-        m = mask.astype(np.float32) if mask.dtype == bool else mask
+    def disc(cx, cy, r):
+        d = r - np.hypot(xx - cx, yy - cy)
+        return smoothstep(-aa, aa, d), d
+
+    def put(m, colour, height=None):
         alb[:] = alb * (1 - m[..., None]) + np.asarray(colour, np.float32) * m[..., None]
         if height is not None:
             h[:] = h * (1 - m) + height * m
 
-    # --- Base skid (steel frame with feet)
-    skid, sd = rrect(4, 8, S - 4, S - 4, 6)
-    put(skid, col([0.17, 0.17, 0.18]) * (0.85 + 0.25 * grain)[..., None], 0.25 + 0.1 * smoothstep(0, 3, sd))
-    alpha[skid] = 1.0
-    for fx, fy in ((14, 16), (S - 14, 16), (14, S - 12), (S - 14, S - 12)):
-        r = np.hypot(xx - fx, yy - fy)
-        put(r < 5, col([0.3, 0.3, 0.31]), 0.45 + 0.2 * np.sqrt(np.clip(1 - (r / 5) ** 2, 0, 1)))
+    # --- Base skid
+    skid, sd = rrect(4, 8, 252, 252, 6)
+    put(skid, col([0.16, 0.16, 0.17]) * (0.85 + 0.25 * grain)[..., None], 0.25 + 0.1 * smoothstep(0, 3, sd))
+    alpha = np.maximum(alpha, skid)
+    for fx, fy in ((14, 16), (242, 16), (14, 244), (242, 244)):
+        m, d = disc(fx, fy, 5)
+        put(m, col([0.3, 0.3, 0.31]), 0.45 + 0.2 * np.sqrt(np.clip(d / 5, 0, 1)))
 
     # --- Housing
-    body, bd = rrect(12, 18, S - 14, S - 14, 12)
-    olive = col([0.29, 0.32, 0.25]) * (0.82 + 0.22 * grain + 0.06 * (fine - 0.5))[..., None]
+    body, bd = rrect(12, 18, 242, 242, 12)
+    olive = col([0.28, 0.31, 0.24]) * (0.82 + 0.22 * grain + 0.06 * (fine - 0.5))[..., None]
     put(body, olive, 0.75 + 0.25 * smoothstep(0, 7, bd))
-    # Roof access panels with seams and rivets
-    for x0, x1 in ((120, 182), (186, S - 20)):
+    # Roof access panels
+    for x0, x1 in ((120, 182), (186, 236)):
         pm, pd = rrect(x0, 82, x1, 144, 4)
-        seam = pm & (pd < 1.6)
-        put(seam, col([0.08, 0.09, 0.07]), 0.6)
+        seam = pm * (1 - smoothstep(1.2, 2.0, pd))
+        put(seam, col([0.07, 0.08, 0.06]), 0.6)
         for rx in (x0 + 6, x1 - 6):
             for ry in (88, 138):
-                r = np.hypot(xx - rx, yy - ry)
-                put(r < 2.4, col([0.4, 0.42, 0.36]), 1.05 + 0.1 * np.sqrt(np.clip(1 - (r / 2.4) ** 2, 0, 1)))
-    # Vent slots between the panels and the control panel
+                m, d = disc(rx, ry, 2.4)
+                put(m, col([0.42, 0.43, 0.38]), 1.05 + 0.12 * np.sqrt(np.clip(d / 2.4, 0, 1)))
     for k in range(7):
         vy = 152 + k * 6
         vm, _ = rrect(122, vy, 144, vy + 3, 1.2)
-        put(vm, col([0.05, 0.05, 0.05]), 0.55)
+        put(vm, col([0.04, 0.04, 0.04]), 0.55)
 
-    # --- Radiator bay: recessed, louvred fins around the fan opening
+    # --- Radiator bay and fan opening
     fx, fy, fr = GEN_FAN
-    bay, bayd = rrect(22, 30, 116, 226, 6)
-    louvre = ((yy - 30) % 7) < 3.5
-    put(bay, np.where(louvre[..., None], col([0.12, 0.13, 0.12]), col([0.26, 0.28, 0.24])), 0.45)
-    h[bay & louvre] = 0.38
+    bay, _ = rrect(22, 30, 116, 226, 6)
+    louvre = smoothstep(3.2, 3.8, (yy - 30) % 7)
+    put(bay, col([0.12, 0.13, 0.12]) * (1 - louvre[..., None]) + col([0.27, 0.29, 0.25]) * louvre[..., None],
+        0.38 + 0.08 * louvre)
     rfan = np.hypot(xx - fx, yy - fy)
-    ring = (rfan >= fr) & (rfan < fr + 6)
-    put(ring, col([0.22, 0.23, 0.22]), 0.62 + 0.1 * np.cos((rfan - fr) / 6 * np.pi))
-    cavity = rfan < fr
-    put(cavity, col([0.035, 0.035, 0.04]), 0.05)
-    hub = rfan < 9
+    ring = smoothstep(fr - aa, fr + aa, rfan) * (1 - smoothstep(fr + 6 - aa, fr + 6 + aa, rfan))
+    put(ring, col([0.22, 0.23, 0.22]), 0.62 + 0.1 * np.cos(np.clip((rfan - fr) / 6, 0, 1) * np.pi))
+    cav, _ = disc(fx, fy, fr)
+    put(cav, col([0.03, 0.03, 0.035]), 0.05)
+    hub, _ = disc(fx, fy, 9)
     put(hub, col([0.25, 0.25, 0.26]), 0.3)
 
-    # --- Muffler drum with straps across the top
-    mx0, mx1, my0, my1 = 124, S - 24, 30, 72
+    # --- Muffler drum with straps
+    mx0, mx1, my0, my1 = 124, 222, 30, 72
     drum, _ = rrect(mx0, my0, mx1, my1, 18)
     t = np.clip((yy - my0) / (my1 - my0), 0, 1)
     drum_h = 0.9 + 0.5 * np.sqrt(np.clip(1 - (2 * t - 1) ** 2, 0, 1))
-    put(drum, col([0.36, 0.35, 0.33]) * (0.8 + 0.3 * noise(S, S, 1.0, 652, ax=8))[..., None], drum_h)
-    for sx in (mx0 + 22, mx1 - 22):
-        strap = drum & (np.abs(xx - sx) < 3)
-        put(strap, col([0.16, 0.16, 0.17]), drum_h + 0.05)
+    put(drum, col([0.37, 0.36, 0.34]) * (0.8 + 0.3 * noise(S, S, 1.0, 652, ax=8))[..., None], drum_h)
+    for sx in (mx0 + 22, mx1 - 40):
+        strap = drum * (1 - smoothstep(2.5, 3.2, np.abs(xx - sx)))
+        put(strap, col([0.15, 0.15, 0.16]), drum_h + 0.05)
     heat = drum * smoothstep(0.3, 0.9, noise(S, S, 2.0, 653))
-    alb[:] = alb * (1 - 0.25 * heat[..., None]) + col([0.25, 0.15, 0.08]) * (0.25 * heat)[..., None]
+    alb[:] = alb * (1 - 0.3 * heat[..., None]) + col([0.28, 0.16, 0.08]) * (0.3 * heat)[..., None]
 
-    # --- Exhaust stack with soot
+    # --- Exhaust stack: square flange with bolts, round pipe, dark sooty bore
     ex, ey, er = GEN_EXHAUST
     rex = np.hypot(xx - ex, yy - ey)
-    soot = smoothstep(er + 26, er, rex) * (0.6 + 0.4 * noise(S, S, 1.6, 654))
-    alb[:] *= (1 - 0.55 * soot)[..., None]
-    pipe = (rex >= er - 4) & (rex < er + 3)
-    put(pipe, col([0.3, 0.29, 0.28]), 1.7 + 0.2 * np.cos((rex - er) / 4 * np.pi))
-    put(rex < er - 4, col([0.02, 0.02, 0.02]), 0.4)
+    soot = smoothstep(er + 30, er + 2, rex) * (0.55 + 0.45 * noise(S, S, 1.6, 654))
+    alb[:] *= (1 - 0.6 * soot)[..., None]
+    fl, fd = rrect(ex - 19, ey - 19, ex + 19, ey + 19, 4)
+    put(fl, col([0.2, 0.2, 0.21]) * (0.8 + 0.3 * grain)[..., None], 1.5 + 0.15 * smoothstep(0, 3, fd))
+    for bx, by in ((-14, -14), (14, -14), (-14, 14), (14, 14)):
+        m, d = disc(ex + bx, ey + by, 2.6)
+        put(m, col([0.45, 0.45, 0.46]), 1.75 + 0.1 * np.sqrt(np.clip(d / 2.6, 0, 1)))
+    outer_r = er + 6
+    wall = smoothstep(er - aa, er + aa, rex) * (1 - smoothstep(outer_r - aa, outer_r + aa, rex))
+    # Cylindrical metal: lit on the top-left of the rim, heat-blued near the lip
+    nx = (xx - ex) / np.maximum(rex, 1e-3)
+    ny = (yy - ey) / np.maximum(rex, 1e-3)
+    lit = np.clip(-(nx * 0.6 + ny * 0.8), -1, 1)
+    metal = col([0.5, 0.49, 0.47]) * (0.55 + 0.45 * lit)[..., None]
+    lip = smoothstep(er + 2.5, er, rex)
+    metal = metal * (1 - lip[..., None] * 0.5) + col([0.32, 0.26, 0.4]) * (lip * 0.5)[..., None]
+    put(wall, metal, 2.2)
+    bore = smoothstep(er + aa, er - aa, rex)
+    depth = np.clip(rex / er, 0, 1)
+    put(bore, col([0.015, 0.012, 0.01]) + col([0.08, 0.06, 0.05]) * (depth ** 3)[..., None], 0.6)
 
-    # --- Control panel: gauges, lights, screen, warning strip
-    cp, cpd = rrect(150, 152, S - 24, S - 26, 4)
-    put(cp, col([0.11, 0.11, 0.12]) * (0.9 + 0.2 * grain)[..., None], 0.95 + 0.08 * smoothstep(0, 3, cpd))
-    for gx in (166, 192, 218):
-        r = np.hypot(xx - gx, yy - 172)
-        put(r < 10, col([0.2, 0.2, 0.21]), 1.0)
-        put(r < 8, col([0.82, 0.8, 0.74]), 0.96)
-        ang = {166: -0.6, 192: 0.4, 218: 1.1}[gx]
-        needle = (np.abs((xx - gx) * np.sin(ang) - (yy - 172) * -np.cos(ang)) < 0.9) & (r < 7) & \
-            (((xx - gx) * -np.cos(ang + np.pi / 2) + (yy - 172) * -np.sin(ang + np.pi / 2)) < 0.5)
-        put(needle, col([0.7, 0.1, 0.08]))
+    # --- Control panel
+    cp, cpd = rrect(150, 152, 232, 230, 4)
+    put(cp, col([0.1, 0.1, 0.11]) * (0.9 + 0.2 * grain)[..., None], 0.95 + 0.08 * smoothstep(0, 3, cpd))
+    for gx, ang in ((166, -0.6), (192, 0.4), (218, 1.1)):
+        m, _ = disc(gx, 172, 10)
+        put(m, col([0.2, 0.2, 0.21]), 1.0)
+        m, _ = disc(gx, 172, 8)
+        put(m, col([0.8, 0.78, 0.72]), 0.96)
+        dx, dy = np.sin(ang), -np.cos(ang)
+        along = (xx - gx) * dx + (yy - 172) * dy
+        across = np.abs((xx - gx) * dy - (yy - 172) * dx)
+        needle = smoothstep(0.9, 0.5, across) * (along > -1) * (along < 7)
+        put(needle, col([0.72, 0.1, 0.08]))
     scr, _ = rrect(158, 188, 206, 204, 2)
-    put(scr, col([0.16, 0.26, 0.2]) + col([0.08, 0.15, 0.1]) * (((yy - 188) % 4) < 1)[..., None], 0.9)
+    put(scr, col([0.14, 0.24, 0.18]) + col([0.06, 0.12, 0.08]) * (((yy - 188) % 4) < 1)[..., None], 0.9)
     for k, colour in enumerate(([0.2, 0.75, 0.3], [0.85, 0.6, 0.1], [0.8, 0.12, 0.1])):
-        r = np.hypot(xx - (216 + (k % 2) * 0), yy - (190 + k * 6))
-        put(r < 2.6, col(colour), 1.05)
-    hz = cp & (yy > S - 38) & (yy < S - 30)
-    stripe = (((xx + yy) // 6) % 2) == 0
-    put(hz, np.where(stripe[..., None], col([0.82, 0.62, 0.1]), col([0.05, 0.05, 0.05])))
+        m, _ = disc(216, 190 + k * 6, 2.6)
+        put(m, col(colour), 1.05)
+    hz = cp * (yy > 218) * (yy < 226)
+    stripe = smoothstep(2.6, 3.4, (xx + yy) % 6) * (1 - smoothstep(5.4, 6.0, (xx + yy) % 6))
+    put(hz, col([0.82, 0.62, 0.1]) * (1 - stripe[..., None]) + col([0.05, 0.05, 0.05]) * stripe[..., None])
 
-    # --- High-voltage sign (yellow triangle with a bolt) on the roof
-    tx, ty = 152, 112
-    tri = (yy < ty + 13) & (yy > ty - 13) & (np.abs(xx - tx) < (yy - (ty - 13)) * 0.58)
-    put(tri, col([0.86, 0.68, 0.12]), 0.78)
-    edge = tri & ~((yy < ty + 11) & (yy > ty - 10) & (np.abs(xx - tx) < (yy - (ty - 10)) * 0.58 - 1.5))
-    put(edge, col([0.05, 0.05, 0.05]))
-    bolt = (((xx - tx) * 1.0 + (yy - ty) * 0.45 > -2) & ((xx - tx) * 1.0 + (yy - ty) * 0.45 < 1.5)
-            & (yy > ty - 6) & (yy < ty + 1)) | \
-           (((xx - tx) * 1.0 + (yy - ty) * 0.45 > -1) & ((xx - tx) * 1.0 + (yy - ty) * 0.45 < 2.5)
-            & (yy >= ty) & (yy < ty + 8))
-    put(bolt & tri, col([0.05, 0.05, 0.05]))
-
-    # --- Fuel cap and cable bundle
-    r = np.hypot(xx - 130, yy - 214)
-    put(r < 7, col([0.55, 0.12, 0.08]), 1.0 + 0.15 * np.sqrt(np.clip(1 - (r / 7) ** 2, 0, 1)))
+    # --- Fuel cap and cable gland
+    m, d = disc(130, 214, 7)
+    put(m, col([0.5, 0.11, 0.08]), 1.0 + 0.15 * np.sqrt(np.clip(d / 7, 0, 1)))
     for k, cy in enumerate((116, 124, 132)):
-        cab = (xx > S - 22) & (np.abs(yy - cy) < 3.2)
+        cab = (xx > 234) * smoothstep(3.4, 2.8, np.abs(yy - cy))
         put(cab, col([0.04, 0.04, 0.045]) if k != 1 else col([0.45, 0.08, 0.06]),
             0.5 + 0.3 * np.sqrt(np.clip(1 - ((yy - cy) / 3.2) ** 2, 0, 1)))
-        alpha[cab] = 1.0
-    gland, _ = rrect(S - 26, 108, S - 14, 140, 3)
+        alpha = np.maximum(alpha, cab)
+    gland, _ = rrect(230, 108, 242, 140, 3)
     put(gland, col([0.25, 0.25, 0.26]), 0.85)
 
-    # --- Weathering: scratches, oil stains, dirt in recesses
-    alb += col([0.1, 0.1, 0.09]) * (scratches(S, S, 90, 655, (4, 26), 1, alpha=0.5) * body)[..., None]
+    # --- Weathering: rust streaks running from rivets and edges, scratches, oil, grime
+    streak = noise(S, S, 1.6, 657, ax=1.0, ay=14.0)
+    rust_src = np.zeros((S, S), np.float32)
+    for x0, x1 in ((120, 182), (186, 236)):
+        for rx in (x0 + 6, x1 - 6):
+            rust_src = np.maximum(rust_src, smoothstep(14, 0, np.abs(xx - rx) * 4 + np.maximum(0, -(yy - 88)) * 4)
+                                  * smoothstep(40, 0, yy - 88) * (yy > 88))
+    rust_src = np.maximum(rust_src, smoothstep(22, 18, yy) * body)
+    rust = np.clip(rust_src * smoothstep(0.35, 0.7, streak) * 1.4
+                   + smoothstep(0.7, 0.9, noise(S, S, 2.0, 658)) * 0.8
+                   + smoothstep(0.62, 0.8, streak) * smoothstep(30, 60, yy) * 0.45, 0, 1) * body
+    rust_col = col([0.38, 0.17, 0.06]) * (0.7 + 0.5 * noise(S, S, 0.9, 660))[..., None]
+    alb[:] = alb * (1 - 0.7 * rust[..., None]) + rust_col * (0.7 * rust)[..., None]
+    # Dark grime collecting along panel seams and edges
+    edge_grime = smoothstep(10, 0, bd) * body * (0.6 + 0.4 * noise(S, S, 1.4, 661))
+    alb[:] *= (1 - 0.35 * edge_grime)[..., None]
+    alb += col([0.1, 0.1, 0.09]) * (scratches(S, S, 120, 655, (4 * F, 26 * F), 2, alpha=0.5) * body)[..., None]
     oil = smoothstep(0.68, 0.85, noise(S, S, 2.2, 656)) * body
     alb[:] *= (1 - 0.35 * oil)[..., None]
+    alb[:] *= (1 - 0.25 * smoothstep(150, 240, yy) * body)[..., None]
+
+    # --- Lighting with ambient occlusion
     blurred = np.asarray(Image.fromarray((np.clip(h, 0, 2) * 120).astype(np.uint8)).filter(
-        ImageFilter.GaussianBlur(5)), dtype=np.float32) / 120.0
+        ImageFilter.GaussianBlur(5 * F)), dtype=np.float32) / 120.0
     ao = np.clip(1.0 - (blurred - h) * 1.2, 0.45, 1.0)
-    rgb = alb * shade(h, 2.6, wrap=False)[..., None] * ao[..., None]
-    # Soft drop shadow outside the skid
-    sh = np.asarray(Image.fromarray((alpha * 255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(4)),
+    rgb = alb * shade(h * F, 4.0, wrap=False)[..., None] * ao[..., None]
+
+    # --- High-voltage sign on the left roof panel
+    sign = np.asarray(_hv_sign(38 * F), dtype=np.float32) / 255.0
+    sx0, sy0 = int(132 * F), int(92 * F)
+    region = rgb[sy0:sy0 + sign.shape[0], sx0:sx0 + sign.shape[1]]
+    sa = sign[..., 3:4]
+    worn = (0.85 + 0.15 * noise(sign.shape[0], sign.shape[1], 1.0, 659))[..., None]
+    region[:] = region * (1 - sa) + sign[..., :3] * worn * 0.92 * sa
+
+    # --- Soft drop shadow, then downsample to 256x256
+    sh = np.asarray(Image.fromarray((alpha * 255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(4 * F)),
                     dtype=np.float32) / 255.0
-    sh = np.roll(np.roll(sh, 5, 0), 4, 1)
+    sh = np.roll(np.roll(sh, 5 * F, 0), 4 * F, 1)
     a = np.maximum(alpha, sh * 0.55)
-    rgb = np.where(alpha[..., None] > 0, rgb, 0.0)
-    img = Image.fromarray((np.clip(rgb, 0, 1) * 255 + 0.5).astype(np.uint8), "RGB")
-    img.putalpha(Image.fromarray((a * 255).astype(np.uint8)))
-    img.save(os.path.join(OUT, "generator.png"))
-    print("wrote generator.png", S, "x", S)
+    rgb = rgb * alpha[..., None]
+    big = Image.fromarray((np.clip(rgb, 0, 1) * 255 + 0.5).astype(np.uint8), "RGB")
+    big.putalpha(Image.fromarray((np.clip(a, 0, 1) * 255).astype(np.uint8)))
+    big.resize((256, 256), Image.LANCZOS).save(os.path.join(OUT, "generator.png"))
+    print("wrote generator.png 256 x 256")
+
+
+def smoke_puff():
+    """Soft, billowy smoke puff sprite (white; tinted and faded in game)."""
+    s = 128
+    yy, xx = np.mgrid[0:s, 0:s].astype(np.float32)
+    r = np.hypot(xx - s / 2, yy - s / 2) / (s / 2)
+    clouds = 0.55 * noise(s, s, 2.2, 670) + 0.45 * noise(s, s, 1.4, 671)
+    a = np.clip((1 - r) * 1.6 - 0.25 + (clouds - 0.5) * 1.2, 0, 1) * smoothstep(1.0, 0.7, r)
+    shade_ = 0.75 + 0.25 * np.clip(-(xx - s / 2) / s - (yy - s / 2) / s + clouds * 0.6, -1, 1)
+    rgb = np.ones((s, s, 3), np.float32) * shade_[..., None]
+    img = Image.fromarray((np.clip(rgb, 0, 1) * 255).astype(np.uint8), "RGB")
+    img.putalpha(Image.fromarray((a * 255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(1.5)))
+    img.save(os.path.join(OUT, "smoke.png"))
+    print("wrote smoke.png", s, "x", s)
 
 
 def button_panel():
@@ -846,4 +923,5 @@ if __name__ == "__main__":
     lift_platform()
     freight_platform()
     generator_top()
+    smoke_puff()
     button_panel()

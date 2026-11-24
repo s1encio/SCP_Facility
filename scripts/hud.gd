@@ -24,6 +24,12 @@ var _view_power: Button
 var _view_hint: Label
 var _level_buttons: Array[Button] = []
 var _level_row: HBoxContainer
+var _icon_buttons: Array[Button] = []
+var _tool_names: Array = []
+var _tool_title: Label
+var _flicker_button: Button
+var _flicker_time := 0.0
+var _current_tool_name := ""
 var _message_time := 0.0
 
 
@@ -46,6 +52,18 @@ func _ready() -> void:
 
 
 func _process(delta: float) -> void:
+	# Faulty-display flicker: now and then one icon stutters for a moment
+	if _flicker_button and is_instance_valid(_flicker_button):
+		_flicker_time -= delta
+		_flicker_button.modulate.a = 0.35 if fmod(_flicker_time, 0.12) < 0.05 else 1.0
+		if _flicker_time <= 0.0:
+			_flicker_button.modulate.a = 1.0
+			_flicker_button = null
+	elif not _icon_buttons.is_empty() and randf() < delta * 0.12:
+		var pick: Button = _icon_buttons[randi() % _icon_buttons.size()]
+		if is_instance_valid(pick):
+			_flicker_button = pick
+			_flicker_time = randf_range(0.15, 0.45)
 	if _message_time > 0.0:
 		_message_time -= delta
 		_message_label.modulate.a = clampf(_message_time, 0.0, 1.0)
@@ -165,13 +183,10 @@ func _build_bottom_bar() -> void:
 	_view_hint = UiStyle.label("", 12, UiStyle.AMBER)
 	_view_hint.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	tool_row.add_child(_view_hint)
-	var lbl := UiStyle.label("MAP [TAB]", 13, UiStyle.MUTED)
-	lbl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	tool_row.add_child(lbl)
 	var group := ButtonGroup.new()
-	_view_build = _view_button("BUILD", "view_build", group)
-	_view_zones = _view_button("ZONES", "view_zones", group)
-	_view_power = _view_button("POWER", "view_power", group)
+	_view_build = _view_button("map_build", "Build view  [Tab]", "view_build", group)
+	_view_zones = _view_button("map_zones", "Zones view  [Tab]", "view_zones", group)
+	_view_power = _view_button("map_power", "Power view  [Tab]", "view_power", group)
 	tool_row.add_child(_view_build)
 	tool_row.add_child(_view_zones)
 	tool_row.add_child(_view_power)
@@ -180,14 +195,35 @@ func _build_bottom_bar() -> void:
 	tool_row.add_child(pad)
 
 
-func _view_button(text: String, action: String, group: ButtonGroup) -> Button:
-	var b := Button.new()
-	b.text = text
-	b.toggle_mode = true
+func _view_button(icon: String, tip: String, action: String, group: ButtonGroup) -> Button:
+	var b := _icon_button(icon, tip, 46)
 	b.button_group = group
-	b.focus_mode = Control.FOCUS_NONE
-	b.custom_minimum_size = Vector2(76, 38)
 	b.pressed.connect(func() -> void: action_requested.emit(action))
+	return b
+
+
+## Square pictogram button: white stencil icon in a thin-bordered dark box, red when selected.
+func _icon_button(icon: String, tip: String, size: float = 52.0) -> Button:
+	var b := Button.new()
+	b.icon = load("res://assets/icons/%s.png" % icon)
+	b.expand_icon = true
+	b.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	b.tooltip_text = tip.to_upper()
+	b.toggle_mode = true
+	b.focus_mode = Control.FOCUS_NONE
+	b.custom_minimum_size = Vector2(size, size)
+	var normal := UiStyle.box(Color(0.03, 0.03, 0.035, 0.9), Color(0.62, 0.61, 0.57, 0.55), 2, size * 0.16)
+	var hover := UiStyle.box(Color(0.1, 0.1, 0.1, 0.95), UiStyle.ACCENT, 2, size * 0.16)
+	var pressed := UiStyle.box(Color(0.22, 0.03, 0.03, 0.95), Color(0.85, 0.12, 0.12), 2, size * 0.16)
+	b.add_theme_stylebox_override("normal", normal)
+	b.add_theme_stylebox_override("hover", hover)
+	b.add_theme_stylebox_override("pressed", pressed)
+	b.add_theme_stylebox_override("hover_pressed", pressed)
+	b.add_theme_color_override("icon_normal_color", Color(0.85, 0.84, 0.79, 0.85))
+	b.add_theme_color_override("icon_hover_color", Color(1, 1, 1))
+	b.add_theme_color_override("icon_pressed_color", Color(1, 0.92, 0.9))
+	b.add_theme_color_override("icon_hover_pressed_color", Color(1, 0.92, 0.9))
+	_icon_buttons.append(b)
 	return b
 
 
@@ -199,17 +235,11 @@ func set_level(current: int, count: int) -> void:
 		_level_buttons.clear()
 		for c in _level_row.get_children():
 			c.queue_free()
-		var lbl := UiStyle.label("LEVEL [PGUP/DN]", 13, UiStyle.MUTED)
-		lbl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		_level_row.add_child(lbl)
 		var group := ButtonGroup.new()
 		for i in count:
-			var b := Button.new()
-			b.text = Defs.LEVEL_SHORT[i] if i < Defs.LEVEL_SHORT.size() else "B%d" % i
-			b.toggle_mode = true
+			var level_name: String = Defs.LEVEL_NAMES[i] if i < Defs.LEVEL_NAMES.size() else "Sublevel %d" % i
+			var b := _icon_button("level_surface" if i == 0 else "level_down", "%s  [PgUp / PgDn]" % level_name, 46)
 			b.button_group = group
-			b.focus_mode = Control.FOCUS_NONE
-			b.custom_minimum_size = Vector2(70, 38)
 			var target := i
 			b.pressed.connect(func() -> void: action_requested.emit("level:%d" % target))
 			_level_row.add_child(b)
@@ -247,19 +277,15 @@ func _build_info_panel() -> void:
 	p.add_child(_info)
 
 
-## tools: Array of [label, hotkey_hint]
+## tools: Array of [label, hotkey_hint, icon_name]
 func set_tools(tools: Array) -> void:
+	_tool_names = tools.map(func(t: Array) -> String: return String(t[0]).to_upper())
 	for b in _tool_buttons:
 		b.queue_free()
 	_tool_buttons.clear()
 	for i in tools.size():
-		var b := Button.new()
-		b.text = "[%s] %s" % [tools[i][1], String(tools[i][0]).to_upper()]
-		b.toggle_mode = true
+		var b := _icon_button(tools[i][2], "%s  [%s]" % [tools[i][0], tools[i][1]], 54)
 		b.button_group = _tool_group
-		b.focus_mode = Control.FOCUS_NONE
-		b.custom_minimum_size = Vector2(96, 38)
-		b.add_theme_font_size_override("font_size", 15)
 		var tool_index := i
 		b.pressed.connect(func() -> void: tool_selected.emit(tool_index))
 		_tool_bar.add_child(b)
@@ -267,6 +293,8 @@ func set_tools(tools: Array) -> void:
 
 
 func highlight_tool(tool: int) -> void:
+	if tool >= 0 and tool < _tool_names.size():
+		_current_tool_name = _tool_names[tool]
 	# set_pressed_no_signal bypasses the ButtonGroup, so update every button.
 	for i in _tool_buttons.size():
 		_tool_buttons[i].set_pressed_no_signal(i == tool)
@@ -276,8 +304,15 @@ func highlight_tool(tool: int) -> void:
 func set_subtypes(options: Array, selected: int) -> void:
 	for child in _sub_bar.get_children():
 		child.queue_free()
+	# Name of the active tool, since the tool buttons are icon-only
+	_tool_title = UiStyle.label(_current_tool_name, 20, UiStyle.ACCENT, UiStyle.FONT_HEAD)
+	_tool_title.custom_minimum_size.x = 96
+	_tool_title.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_sub_bar.add_child(_tool_title)
 	if options.is_empty():
-		_sub_bar.add_child(UiStyle.label("> HOVER TO INSPECT TILES AND ROOMS", 15, UiStyle.MUTED))
+		var hint := UiStyle.label("> HOVER TO INSPECT TILES AND ROOMS", 15, UiStyle.MUTED)
+		hint.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		_sub_bar.add_child(hint)
 		return
 	var group := ButtonGroup.new()
 	for opt: Dictionary in options:
@@ -315,7 +350,9 @@ func set_subtypes(options: Array, selected: int) -> void:
 		b.button_pressed = id == selected
 		b.pressed.connect(func() -> void: subtype_selected.emit(id))
 		_sub_bar.add_child(b)
-	_sub_bar.add_child(UiStyle.label("   Q / E  CYCLE", 13, UiStyle.MUTED))
+	var cyc := UiStyle.label("   Q / E", 13, UiStyle.MUTED)
+	cyc.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_sub_bar.add_child(cyc)
 
 
 ## StyleBoxFlat can only have one border colour, so the swatch is drawn via a
