@@ -5,7 +5,7 @@ shader_type canvas_item;
 
 // One texel per tile. R = floor, G = wall, B = door, A = zone  (raw byte values / 255)
 uniform sampler2D cells : filter_nearest, repeat_disable;
-// One texel per tile, sampled smoothly. R = water, G = obstacle
+// One texel per tile, sampled smoothly. R = water, G = obstacle, B = light from lamps
 uniform sampler2D mask : filter_linear, repeat_disable;
 uniform vec2 map_size = vec2(100.0, 70.0);
 
@@ -21,14 +21,17 @@ uniform vec4 zone_colors[9];
 uniform float zone_view = 0.0;   // 0 = normal view, 1 = zones map mode
 
 // Material textures (see tools/gen_textures.py)
-uniform sampler2D tex_wall_face : repeat_enable, filter_linear_mipmap;
+uniform sampler2D tex_wall_faces : repeat_enable, filter_linear_mipmap;   // atlas, one row per wall type
 uniform sampler2D tex_wall_cap : repeat_enable, filter_linear_mipmap;
 uniform sampler2D tex_concrete : repeat_enable, filter_linear_mipmap;
 uniform sampler2D tex_tile : repeat_enable, filter_linear_mipmap;
 uniform sampler2D tex_steel : repeat_enable, filter_linear_mipmap;
 
-uniform vec3 wall_concrete = vec3(0.68, 0.68, 0.65);
-uniform vec3 wall_reinforced = vec3(0.26, 0.31, 0.37);
+uniform vec3 wall_caps[8];        // wall-top colour per wall type
+const float WALL_TYPES = 6.0;     // rows in tex_wall_faces
+uniform float power_view = 0.0;   // 0..1, Power map mode
+uniform float indoor_dark = 0.55; // brightness of built floors with no lamp light
+uniform float light_boost = 0.6;  // how much lamp light adds
 
 const vec3 SUN_DIR = vec3(-0.48, -0.58, 0.66);   // from the top-left
 const vec2 SHADOW_DIR = vec2(0.55, 0.75);       // shadows fall bottom-right
@@ -97,6 +100,15 @@ vec2 mask_smooth(vec2 p) {
 	m += texture(mask, (p + vec2(-0.55, -0.2)) * inv).rg;
 	m += texture(mask, (p + vec2(0.2, -0.55)) * inv).rg;
 	return m / 6.0;
+}
+
+float light_at(vec2 p) {
+	return texture(mask, p / map_size).b;
+}
+
+// Lighting for built areas: dark without lamps, bright under them.
+float lighting(vec2 p) {
+	return min(indoor_dark + light_boost * light_at(p), 1.2);
 }
 
 float obstacle_at(ivec2 c) {
@@ -245,10 +257,10 @@ vec3 floor_col(int f, vec2 p, ivec2 c) {
 	vec3 col;
 	if (f == 1) {            // polished concrete, texture covers 4x4 tiles
 		col = texture(tex_concrete, p / 4.0).rgb;
-		col += vec3(0.05) * light_pool(p);   // polished sheen under the lights
+		col += vec3(0.06) * light_at(p);     // polished sheen under the lights
 	} else if (f == 2) {     // glazed ceramic, texture covers 2x2 tiles
 		col = texture(tex_tile, p / 2.0).rgb;
-		col += vec3(0.04) * light_pool(p);
+		col += vec3(0.05) * light_at(p);
 	} else {                 // steel tread plate, texture covers 2x2 tiles
 		col = texture(tex_steel, p / 2.0).rgb * 0.85;
 		// Painted hazard band along walls
@@ -269,7 +281,6 @@ vec3 floor_col(int f, vec2 p, ivec2 c) {
 	if (!is_built(c + ivec2(0, -1))) curb = max(curb, 1.0 - smoothstep(0.0, 0.06, l.y));
 	if (!is_built(c + ivec2(0, 1)))  curb = max(curb, 1.0 - smoothstep(0.0, 0.06, 1.0 - l.y));
 	col *= 1.0 - curb * 0.35;
-	col *= 0.86 + 0.22 * light_pool(p);
 	return col;
 }
 
@@ -279,12 +290,9 @@ const float FACE_H = 0.68;
 
 vec3 wall_face(int w, vec2 p, float fy) {
 	// fy: 0 = top edge of the face, 1 = where it meets the floor. Texture spans 2 tiles.
-	vec3 c = textureLod(tex_wall_face, vec2(p.x / 2.0, clamp(fy, 0.004, 0.996)), 0.0).rgb;
-	if (w == 2) {
-		// Reinforced walls: darker grey paint
-		float lum = dot(c, vec3(0.299, 0.587, 0.114));
-		c = mix(c, vec3(lum), 0.7) * vec3(0.6, 0.62, 0.66);
-	}
+	float row = float(clamp(w, 1, 6) - 1);
+	float v = (row + clamp(fy, 0.01, 0.99)) / WALL_TYPES;
+	vec3 c = textureLod(tex_wall_faces, vec2(p.x / 2.0, v), 0.0).rgb;
 	c *= 1.0 - smoothstep(0.9, 1.0, fy) * 0.35;   // contact shadow at the floor
 	return c;
 }
@@ -302,7 +310,7 @@ vec3 wall_col(int w, vec2 p, ivec2 c) {
 
 	// Plain matte cap with a soft bevel and a little grime
 	float cap_bottom = open_s ? 1.0 - FACE_H : 1.0;
-	vec3 base = w == 2 ? wall_reinforced : wall_concrete;
+	vec3 base = wall_caps[clamp(w, 0, 7)];
 	vec3 col = texture(tex_wall_cap, p).rgb * base * 1.45;
 	float b = 0.1;
 	float shade = 0.0;
@@ -358,7 +366,7 @@ void fragment() {
 	if (door_in_hwall && fract(p.y) < 1.0 - FACE_H) {
 		// Wall top continues over doors in horizontal walls (the door front is drawn on top).
 		int nw = max(ival(cell(c + ivec2(-1, 0)).g), 1);
-		vec3 base = nw == 2 ? wall_reinforced : wall_concrete;
+		vec3 base = wall_caps[clamp(nw, 0, 7)];
 		col = texture(tex_wall_cap, p).rgb * base * 1.45;
 		col *= 1.0 + (1.0 - smoothstep(0.0, 0.1, fract(p.y))) * 0.18 * (is_solid(c + ivec2(0, -1)) ? 0.0 : 1.0);
 		col *= 1.0 + (1.0 - smoothstep(0.0, 0.05, (1.0 - FACE_H) - fract(p.y))) * 0.22;
@@ -366,8 +374,11 @@ void fragment() {
 		col = mix(col, vec3(lw2 * 0.7), zone_view * 0.6);
 	} else if (w > 0) {
 		col = wall_col(w, p, c);
+		if (!outdoor) {
+			col *= lighting(p);
+		}
 		float lw = dot(col, vec3(0.299, 0.587, 0.114));
-		col = mix(col, vec3(lw * 0.7), zone_view * 0.6);
+		col = mix(col, vec3(lw * 0.7), max(zone_view * 0.6, power_view * 0.75));
 	} else {
 		if (f > 0) {
 			col = floor_col(f, p, c);
@@ -388,6 +399,12 @@ void fragment() {
 					col = mix(col, r.rgb, r.a);
 				}
 			}
+		}
+		// Lamp light: built floors (and everything underground) are dark until lit
+		if (f > 0 || !outdoor) {
+			float lt = light_at(p);
+			col *= lighting(p);
+			col += vec3(0.05, 0.04, 0.015) * lt;   // warm tint from the lamps
 		}
 		col *= 1.0 - 0.5 * wall_shadow(p);
 		if (f > 0) {
@@ -412,6 +429,11 @@ void fragment() {
 				float hatch = step(0.85, fract((p.x - p.y) * 2.5));
 				col = mix(col, zc.rgb * 1.2, hatch * zone_view * 0.25);
 			}
+		}
+		if (power_view > 0.0) {
+			// Power map mode: dim everything so cables and devices stand out
+			float lum1 = dot(col, vec3(0.299, 0.587, 0.114));
+			col = mix(col, vec3(lum1 * 0.4), power_view * 0.8);
 		}
 		if (show_grid) {
 			vec2 l = fract(p);

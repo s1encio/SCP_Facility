@@ -20,6 +20,7 @@ var _tool_group := ButtonGroup.new()
 var _tool_buttons: Array[Button] = []
 var _view_build: Button
 var _view_zones: Button
+var _view_power: Button
 var _view_hint: Label
 var _level_buttons: Array[Button] = []
 var _level_row: HBoxContainer
@@ -164,14 +165,16 @@ func _build_bottom_bar() -> void:
 	_view_hint = UiStyle.label("", 12, UiStyle.AMBER)
 	_view_hint.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	tool_row.add_child(_view_hint)
-	var lbl := UiStyle.label("MAP MODE [TAB]", 13, UiStyle.MUTED)
+	var lbl := UiStyle.label("MAP [TAB]", 13, UiStyle.MUTED)
 	lbl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	tool_row.add_child(lbl)
 	var group := ButtonGroup.new()
 	_view_build = _view_button("BUILD", "view_build", group)
 	_view_zones = _view_button("ZONES", "view_zones", group)
+	_view_power = _view_button("POWER", "view_power", group)
 	tool_row.add_child(_view_build)
 	tool_row.add_child(_view_zones)
+	tool_row.add_child(_view_power)
 	var pad := Control.new()
 	pad.custom_minimum_size.x = 6
 	tool_row.add_child(pad)
@@ -183,7 +186,7 @@ func _view_button(text: String, action: String, group: ButtonGroup) -> Button:
 	b.toggle_mode = true
 	b.button_group = group
 	b.focus_mode = Control.FOCUS_NONE
-	b.custom_minimum_size = Vector2(92, 38)
+	b.custom_minimum_size = Vector2(76, 38)
 	b.pressed.connect(func() -> void: action_requested.emit(action))
 	return b
 
@@ -196,7 +199,7 @@ func set_level(current: int, count: int) -> void:
 		_level_buttons.clear()
 		for c in _level_row.get_children():
 			c.queue_free()
-		var lbl := UiStyle.label("LEVEL [PGUP/PGDN]", 13, UiStyle.MUTED)
+		var lbl := UiStyle.label("LEVEL [PGUP/DN]", 13, UiStyle.MUTED)
 		lbl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		_level_row.add_child(lbl)
 		var group := ButtonGroup.new()
@@ -206,7 +209,7 @@ func set_level(current: int, count: int) -> void:
 			b.toggle_mode = true
 			b.button_group = group
 			b.focus_mode = Control.FOCUS_NONE
-			b.custom_minimum_size = Vector2(84, 38)
+			b.custom_minimum_size = Vector2(70, 38)
 			var target := i
 			b.pressed.connect(func() -> void: action_requested.emit("level:%d" % target))
 			_level_row.add_child(b)
@@ -216,10 +219,12 @@ func set_level(current: int, count: int) -> void:
 
 
 ## zones: whether zones are currently shown; forced: shown because the Zones tool is active.
-func set_view_mode(zones: bool, forced: bool) -> void:
-	_view_build.set_pressed_no_signal(not zones)
-	_view_zones.set_pressed_no_signal(zones)
-	_view_hint.text = "ZONES SHOWN WHILE ZONING   " if forced else ""
+## mode: 0 build, 1 zones, 2 power. forced: shown because the current tool needs it.
+func set_view_mode(mode: int, forced: bool) -> void:
+	_view_build.set_pressed_no_signal(mode == 0)
+	_view_zones.set_pressed_no_signal(mode == 1)
+	_view_power.set_pressed_no_signal(mode == 2)
+	_view_hint.text = "  (TOOL VIEW)" if forced else ""
 
 
 func _build_info_panel() -> void:
@@ -253,8 +258,8 @@ func set_tools(tools: Array) -> void:
 		b.toggle_mode = true
 		b.button_group = _tool_group
 		b.focus_mode = Control.FOCUS_NONE
-		b.custom_minimum_size = Vector2(128, 38)
-		b.add_theme_font_size_override("font_size", 17)
+		b.custom_minimum_size = Vector2(96, 38)
+		b.add_theme_font_size_override("font_size", 15)
 		var tool_index := i
 		b.pressed.connect(func() -> void: tool_selected.emit(tool_index))
 		_tool_bar.add_child(b)

@@ -23,6 +23,12 @@ func check(cond: bool, what: String) -> void:
 		_failures += 1
 
 
+## Room issues ignoring power and lighting (checked separately in the power tests).
+func core(issues: Array) -> Array:
+	return issues.filter(func(i: String) -> bool:
+		return not (i.begins_with("Door has no power") or i.begins_with("Too dark")))
+
+
 func _run(game: Node2D) -> void:
 	var GameState: Node = root.get_node("GameState")
 	var T = game.Tool
@@ -52,15 +58,14 @@ func _run(game: Node2D) -> void:
 	check(not game.build(Vector2i(9, 9), Vector2i(9, 9)), "door rejected on wall corner")
 	check(game.build(Vector2i(12, 15), Vector2i(12, 15)), "standard door placed in wall")
 	room = f.room_for_cell(Vector2i(12, 12))
-	check(room["issues"].size() == 1 and String(room["issues"][0]).begins_with("Doors must be"),
+	check(core(room["issues"]).size() == 1 and String(core(room["issues"])[0]).begins_with("Doors must be"),
 		"weak door flagged: %s" % [room["issues"]])
 	game.select_subtype(Defs.Door.CONTAINMENT)
 	check(game.build(Vector2i(12, 15), Vector2i(12, 15)), "upgrade to containment gate")
-	check(f.doors[f.idx(Vector2i(12, 15))] == Defs.Door.CONTAINMENT and f.doors[f.idx(Vector2i(13, 15))] == Defs.Door.CONTAINMENT,
-		"gate spans 2 wall tiles")
+	check(f.gate_run(Vector2i(12, 15)).size() == 3, "gate spans 3 wall tiles: %s" % [f.gate_run(Vector2i(12, 15))])
 	room = f.room_for_cell(Vector2i(12, 12))
-	check(room["issues"].is_empty(), "containment cell operational: %s" % [room["issues"]])
-	check(not game.build(Vector2i(9, 12), Vector2i(9, 12)) or f.gate_run(Vector2i(9, 12)).size() == 2,
+	check(core(room["issues"]).is_empty(), "containment cell structurally complete: %s" % [room["issues"]])
+	check(not game.build(Vector2i(9, 12), Vector2i(9, 12)) or f.gate_run(Vector2i(9, 12)).size() == 3,
 		"gate on a side wall fits vertically")
 	game.undo()
 	check(not game.build(Vector2i(15, 15), Vector2i(15, 15)), "gate rejected at a corner")
@@ -81,11 +86,11 @@ func _run(game: Node2D) -> void:
 	check(not f.room_for_cell(Vector2i(33, 12))["issues"].is_empty(), "lab rejects a standard door")
 	game.select_subtype(Defs.Door.KEYCARD)
 	game.build(Vector2i(33, 15), Vector2i(33, 15))
-	check(f.room_for_cell(Vector2i(33, 12))["issues"].is_empty(), "lab accepts a keycard door: %s" % [f.room_for_cell(Vector2i(33, 12))["issues"]])
+	check(core(f.room_for_cell(Vector2i(33, 12))["issues"]).is_empty(), "lab accepts a keycard door: %s" % [f.room_for_cell(Vector2i(33, 12))["issues"]])
 	game.select_tool(T.ERASE)
 	game.select_subtype(game.Erase.STRUCTURES)
 	game.build(Vector2i(12, 15), Vector2i(12, 15))
-	check(f.doors[f.idx(Vector2i(13, 15))] == 0, "erasing half a gate removes the whole gate")
+	check(f.doors[f.idx(Vector2i(14, 15))] == 0, "erasing part of a gate removes the whole gate")
 	game.undo()
 	check(f.doors[f.idx(Vector2i(13, 15))] == Defs.Door.CONTAINMENT, "undo restores the gate")
 
@@ -140,7 +145,7 @@ func _run(game: Node2D) -> void:
 	check(loaded.walls == f.walls, "walls restored")
 	check(int(data["money"]) == game.money, "money restored")
 	var loaded_room := loaded.room_for_cell(Vector2i(12, 12))
-	check(not loaded_room.is_empty() and loaded_room["issues"].is_empty(), "containment cell still operational after load")
+	check(not loaded_room.is_empty() and core(loaded_room["issues"]).is_empty(), "containment cell still intact after load")
 	GameState.delete_save(path)
 	check(not FileAccess.file_exists(path), "save deleted")
 
@@ -171,31 +176,87 @@ func _run(game: Node2D) -> void:
 	game.select_subtype(Defs.Door.STANDARD)
 	game.build(Vector2i(21, 24), Vector2i(21, 24))
 	var store: Dictionary = b1.room_for_cell(Vector2i(21, 21))
-	check("No lift connection to the surface" in store["issues"], "underground room needs a lift: %s" % [store["issues"]])
+	check("No powered personnel lift to the surface" in store["issues"], "underground room needs a lift: %s" % [store["issues"]])
 	game.select_tool(T.LIFT)
-	check(game.build(Vector2i(30, 30), Vector2i(30, 30)), "lift placed")
-	check(f.lifts[f.idx(Vector2i(31, 31))] == 2 and b1.lifts[b1.idx(Vector2i(30, 30))] == 1, "lift exists on both levels")
+	game.select_subtype(Defs.LIFT_PERSONNEL)
+	check(game.build(Vector2i(30, 30), Vector2i(30, 30)), "personnel lift placed")
+	check(f.lifts[f.idx(Vector2i(31, 31))] == 2 and b1.lifts[b1.idx(Vector2i(30, 30))] == Defs.LIFT_PERSONNEL, "lift exists on both levels")
 	store = b1.room_for_cell(Vector2i(21, 21))
-	check(store["issues"].is_empty(), "underground room OK with a lift: %s" % [store["issues"]])
+	check("No powered personnel lift to the surface" in store["issues"], "an unpowered lift doesn't count")
+
+	print("Power:")
+	game.set_level(0)
+	game.select_tool(T.POWER)
+	game.select_subtype(Defs.PowerTool.GENERATOR)
+	check(game.build(Vector2i(34, 30), Vector2i(34, 30)), "generator placed")
+	game.select_subtype(Defs.PowerTool.CABLE)
+	check(game.build(Vector2i(31, 30), Vector2i(33, 30)), "surface cable from generator into the lift shaft")
+	check(f.power_state[f.idx(Vector2i(30, 30))] == 1, "lift powered")
+	check(f.cable_status[f.idx(Vector2i(32, 30))] == 1, "cable network powered")
+	game.set_level(1)
+	game.select_tool(T.POWER)
+	game.select_subtype(Defs.PowerTool.LAMP)
+	check(game.build(Vector2i(21, 21), Vector2i(21, 21)), "lamp placed in the storage room")
+	game.select_subtype(Defs.PowerTool.CABLE)
+	check(game.build(Vector2i(31, 30), Vector2i(21, 22)), "underground cable from the lift shaft to the room")
+	check(b1.power_state[b1.idx(Vector2i(21, 24))] == 1, "door powered through the lift shaft")
+	check(b1.power_state[b1.idx(Vector2i(21, 21))] == 1 and b1.light[b1.idx(Vector2i(22, 22))] > 60, "lamp on and lighting the room")
+	store = b1.room_for_cell(Vector2i(21, 21))
+	check(store["issues"].is_empty(), "underground room fully operational: %s" % [store["issues"]])
+	check(int(PowerGrid.last_summary["demand"]) == Defs.LIFTS[Defs.LIFT_PERSONNEL]["power"] + 1 + Defs.LAMP_POWER,
+		"demand adds up: %s" % [PowerGrid.last_summary])
 	game.set_level(0)
 	game.select_tool(T.WALL)
 	check(not game.build(Vector2i(30, 30), Vector2i(30, 30)), "can't build a wall on a lift")
 	game.select_tool(T.LIFT)
 	check(not game.build(Vector2i(31, 31), Vector2i(31, 31)), "can't overlap lifts")
+	game.select_subtype(Defs.LIFT_FREIGHT)
+	check(game.build(Vector2i(40, 40), Vector2i(40, 40)), "freight lift placed")
+	check(b1.lifts[b1.idx(Vector2i(42, 42))] == 2 and b1.lift_anchor(Vector2i(42, 42)) == Vector2i(40, 40), "freight lift is 3x3")
+	game.undo()
+	check(b1.lifts[b1.idx(Vector2i(40, 40))] == 0, "freight lift undone")
 	var m4: int = game.money
 	game.select_tool(T.ERASE)
 	game.select_subtype(game.Erase.STRUCTURES)
 	check(game.build(Vector2i(31, 30), Vector2i(31, 30)), "erase one lift tile")
 	check(f.lifts.count(0) == f.lifts.size() and b1.lifts.count(0) == b1.lifts.size(), "whole lift removed on both levels")
-	check(game.money == m4 + int(Defs.LIFT_COST * Defs.REFUND_RATE), "lift refund")
+	check(game.money == m4 + int(Defs.LIFTS[Defs.LIFT_PERSONNEL]["cost"] * Defs.REFUND_RATE) - 0, "lift refund")
 	game.undo()
-	check(b1.lifts.count(1) == 1, "undo restores the lift")
+	check(b1.lifts.count(Defs.LIFT_PERSONNEL) == 1, "undo restores the lift")
 	game.site_name = "Level Test"
 	game.save_game()
 	var lpath: String = GameState.slot_path("Level Test")
 	var ldata: Dictionary = GameState.read_save(lpath)
 	var llevels: Array = game._levels_from_save(ldata)
 	check(llevels[1].lifts.count(1) == 1 and llevels[1].floors == b1.floors, "levels and lifts survive save/load")
+	check(llevels[0].cables == f.cables and llevels[1].objects == b1.objects, "cables and objects survive save/load")
+
+	print("Overload and wall strength:")
+	var grid := Facility.new(30, 20)
+	grid.objects[grid.idx(Vector2i(1, 1))] = Defs.Obj.GENERATOR
+	for k in 3:
+		grid.objects[grid.idx(Vector2i(1 + k % 2, 1 + k / 2))] = Defs.Obj.GENERATOR if k == 0 else Defs.Obj.GEN_PART
+	grid.objects[grid.idx(Vector2i(2, 2))] = Defs.Obj.GEN_PART
+	for x in range(3, 30):
+		grid.cables[grid.idx(Vector2i(x, 1))] = 1
+	for x in range(3, 3 + Defs.GENERATOR_OUTPUT + 5):
+		if x < 30:
+			grid.floors[grid.idx(Vector2i(x, 2))] = 1
+			grid.objects[grid.idx(Vector2i(x, 2))] = Defs.Obj.LAMP
+	grid.floors.fill(1)
+	PowerGrid.compute([grid])
+	check(int(PowerGrid.last_summary["overloaded"]) == 0, "27 lamps fit in one generator: %s" % [PowerGrid.last_summary])
+	var grid2 := Facility.new(60, 6)
+	grid2.objects[grid2.idx(Vector2i(0, 0))] = Defs.Obj.GENERATOR
+	for x in range(0, 60):
+		grid2.cables[grid2.idx(Vector2i(x, 2))] = 1
+		grid2.objects[grid2.idx(Vector2i(x, 3))] = Defs.Obj.LAMP
+	PowerGrid.compute([grid2])
+	check(int(PowerGrid.last_summary["overloaded"]) == 1 and grid2.power_state[grid2.idx(Vector2i(5, 3))] == 2,
+		"60 lamps overload one generator and switch off: %s" % [PowerGrid.last_summary])
+	check(Defs.wall_grade(Defs.Wall.BRICK) < Defs.wall_grade(Defs.Wall.CONCRETE)
+		and Defs.wall_grade(Defs.Wall.GLASS) < Defs.wall_grade(Defs.Wall.REINFORCED)
+		and Defs.wall_grade(Defs.Wall.STEEL) < Defs.wall_grade(Defs.Wall.REINFORCED), "wall grades ordered")
 	GameState.delete_save(lpath)
 
 	print("Locations and terrain:")

@@ -3,7 +3,8 @@ extends RefCounted
 ## Grid data model of the facility. Pure data, no rendering.
 ##
 ## One Facility is one level of the site (surface or a sublevel underground).
-## Every cell has six layers: terrain, floor, wall, door, zone and lift.
+## Every cell has these layers: terrain, floor, wall, door, zone, lift, cable and object
+## (lamps, generators). Power state and lighting are computed by PowerGrid.
 ## Terrain (rock, jungle, water...) blocks building until cleared.
 ## Walls and doors are mutually exclusive; zones only exist on open cells.
 ## Rooms are connected areas of the same zone, recomputed after edits.
@@ -15,13 +16,28 @@ var walls := PackedByteArray()
 var doors := PackedByteArray()
 var zones := PackedByteArray()
 var terrain := PackedByteArray()
-## Lift shaft tiles: 0 = none, 1 = top-left tile of a 2x2 lift, 2 = other lift tiles.
+## Lift shaft tiles: 0 = none, Defs.LIFT_PERSONNEL / LIFT_FREIGHT on the top-left tile, 2 = other tiles.
 var lifts := PackedByteArray()
+var cables := PackedByteArray()
+## Defs.Obj values: lamps, generators (top-left tile) and generator parts.
+var objects := PackedByteArray()
+
+# Computed by PowerGrid (not saved)
+## Per tile: 0 = no powered device here, 1 = device powered, 2 = device without power
+var power_state := PackedByteArray()
+## Per cable tile: 1 = powered network, 2 = overloaded, 3 = no generator
+var cable_status := PackedByteArray()
+## Per tile light level 0..255 from powered lamps
+var light := PackedByteArray()
+var personnel_lift_ok := false   ## a powered personnel lift exists
+var freight_lift_ok := false     ## a powered freight lift exists
 var location_id: String = Locations.DEFAULT_ID
 ## 0 = surface, 1 = first sublevel, ...
 var depth := 0
 ## Number of lifts on this level (lifts span all levels, so this is the same everywhere).
 var lift_count := 0
+var personnel_lifts := 0
+var freight_lifts := 0
 
 ## Each room: {"id", "zone", "cells": Array[Vector2i], "center": Vector2, "issues": Array[String]}
 var rooms: Array[Dictionary] = []
@@ -40,6 +56,16 @@ func _init(w: int = Defs.MAP_W, h: int = Defs.MAP_H) -> void:
 	terrain.fill(0)
 	lifts.resize(n)
 	lifts.fill(0)
+	cables.resize(n)
+	cables.fill(0)
+	objects.resize(n)
+	objects.fill(0)
+	power_state.resize(n)
+	power_state.fill(0)
+	cable_status.resize(n)
+	cable_status.fill(0)
+	light.resize(n)
+	light.fill(0)
 	floors.fill(0)
 	walls.fill(0)
 	doors.fill(0)
@@ -59,7 +85,7 @@ func idx(c: Vector2i) -> int:
 func get_cell(c: Vector2i) -> Dictionary:
 	var i := idx(c)
 	return {"floor": floors[i], "wall": walls[i], "door": doors[i], "zone": zones[i], "terrain": terrain[i],
-		"lift": lifts[i]}
+		"lift": lifts[i], "cable": cables[i], "object": objects[i]}
 
 
 func set_cell(c: Vector2i, d: Dictionary) -> void:
@@ -70,6 +96,8 @@ func set_cell(c: Vector2i, d: Dictionary) -> void:
 	zones[i] = d["zone"]
 	terrain[i] = d.get("terrain", terrain[i])
 	lifts[i] = d.get("lift", lifts[i])
+	cables[i] = d.get("cable", cables[i])
+	objects[i] = d.get("object", objects[i])
 
 
 func is_solid(c: Vector2i) -> bool:
@@ -91,11 +119,30 @@ func is_lift(c: Vector2i) -> bool:
 	return in_bounds(c) and lifts[idx(c)] != 0
 
 
-## Top-left tile of the 2x2 lift covering c, or (-1, -1).
+func is_lift_anchor_value(v: int) -> bool:
+	return v == Defs.LIFT_PERSONNEL or v == Defs.LIFT_FREIGHT
+
+
+## Top-left tile of the lift covering c, or (-1, -1).
 func lift_anchor(c: Vector2i) -> Vector2i:
+	for dy in range(0, -3, -1):
+		for dx in range(0, -3, -1):
+			var a := c + Vector2i(dx, dy)
+			if not in_bounds(a):
+				continue
+			var v := int(lifts[idx(a)])
+			if is_lift_anchor_value(v):
+				var size := Defs.lift_size(v)
+				if -dx < size and -dy < size:
+					return a
+	return Vector2i(-1, -1)
+
+
+## Top-left tile of the generator covering c, or (-1, -1).
+func generator_anchor(c: Vector2i) -> Vector2i:
 	for off: Vector2i in [Vector2i(0, 0), Vector2i(-1, 0), Vector2i(0, -1), Vector2i(-1, -1)]:
 		var a := c + off
-		if in_bounds(a) and lifts[idx(a)] == 1:
+		if in_bounds(a) and objects[idx(a)] == Defs.Obj.GENERATOR:
 			return a
 	return Vector2i(-1, -1)
 
@@ -134,15 +181,22 @@ func gate_run(c: Vector2i) -> Array[Vector2i]:
 	return out
 
 
-## Where a 2-tile gate would go when placed at c: [c, c + dir], or [] if it doesn't fit.
-## The two tiles must currently be wall (or door) and be flanked by solid tiles on both ends.
-func gate_cells_at(c: Vector2i) -> Array[Vector2i]:
+## Where a gate `width` tiles wide would go when placed at c, or [] if it doesn't fit.
+## The tiles must currently be wall (or door) and be flanked by solid tiles on both ends.
+## Tries the clicked tile as the left/top end first, then shifts so c is in the middle or end.
+func gate_cells_at(c: Vector2i, width: int = 3) -> Array[Vector2i]:
 	for dir: Vector2i in [Vector2i.RIGHT, Vector2i.DOWN]:
-		for start: Vector2i in [c, c - dir]:
-			var a := start
-			var b := start + dir
-			if is_solid(a) and is_solid(b) and is_solid(a - dir) and is_solid(b + dir):
-				var cells: Array[Vector2i] = [a, b]
+		for back in [width / 2, 0, width - 1]:
+			var start: Vector2i = c - dir * back
+			var ok := is_solid(start - dir) and is_solid(start + dir * width)
+			var cells: Array[Vector2i] = []
+			for k in width:
+				var t: Vector2i = start + dir * k
+				if not is_solid(t) or is_lift(t):
+					ok = false
+					break
+				cells.append(t)
+			if ok:
 				return cells
 	var none: Array[Vector2i] = []
 	return none
@@ -163,7 +217,9 @@ func room_for_cell(c: Vector2i) -> Dictionary:
 func recompute_rooms() -> void:
 	rooms.clear()
 	room_at.fill(-1)
-	lift_count = lifts.count(1)
+	personnel_lifts = lifts.count(Defs.LIFT_PERSONNEL)
+	freight_lifts = lifts.count(Defs.LIFT_FREIGHT)
+	lift_count = personnel_lifts + freight_lifts
 	for y in height:
 		for x in width:
 			var i := y * width + x
@@ -208,8 +264,10 @@ func _evaluate_room(room: Dictionary) -> Array[String]:
 	var id: int = room["id"]
 	var issues: Array[String] = []
 
-	if depth > 0 and lift_count == 0:
-		issues.append("No lift connection to the surface")
+	if depth > 0 and not personnel_lift_ok:
+		issues.append("No powered personnel lift to the surface")
+	if depth > 0 and int(room["zone"]) == Defs.Zone.CONTAINMENT and not freight_lift_ok:
+		issues.append("Needs a powered freight lift to bring anomalies down")
 
 	var min_area: int = def["min_area"]
 	if cells.size() < min_area:
@@ -230,6 +288,7 @@ func _evaluate_room(room: Dictionary) -> Array[String]:
 		var weak_walls := {}
 		var door_cells := {}
 		var weak_doors := {}
+		var unpowered_doors := {}
 		var min_wall: int = def["min_wall"]
 		var min_door: int = def["min_door"]
 		for c in cells:
@@ -240,12 +299,14 @@ func _evaluate_room(room: Dictionary) -> Array[String]:
 					continue
 				var ni := idx(n)
 				if walls[ni] != 0:
-					if walls[ni] < min_wall:
+					if Defs.wall_grade(walls[ni]) < Defs.wall_grade(min_wall):
 						weak_walls[n] = true
 				elif doors[ni] != 0:
 					door_cells[n] = true
 					if Defs.door_grade(doors[ni]) < Defs.door_grade(min_door):
 						weak_doors[n] = true
+					if power_state[ni] == 2:
+						unpowered_doors[n] = true
 				elif room_at[ni] != id:
 					open = true
 		if open:
@@ -253,9 +314,18 @@ func _evaluate_room(room: Dictionary) -> Array[String]:
 		if door_cells.is_empty():
 			issues.append("Needs a door")
 		if not weak_walls.is_empty():
-			issues.append("Walls must be %s (%d weak)" % [Defs.WALLS[min_wall]["name"], weak_walls.size()])
+			issues.append("Walls must be %s or stronger (%d weak)" % [Defs.WALLS[min_wall]["name"], weak_walls.size()])
 		if not weak_doors.is_empty():
 			issues.append("Doors must be %s or better" % Defs.DOORS[min_door]["name"])
+		if not unpowered_doors.is_empty():
+			issues.append("Door has no power (connect a cable to a generator)")
+	# Enclosed rooms and everything underground need light
+	if def["enclosed"] or depth > 0:
+		var brightest := 0
+		for c in cells:
+			brightest = maxi(brightest, int(light[idx(c)]))
+		if brightest < 60:
+			issues.append("Too dark: needs powered lamps")
 	return issues
 
 
@@ -271,6 +341,8 @@ func to_dict() -> Dictionary:
 		"zones": Marshalls.raw_to_base64(zones),
 		"terrain": Marshalls.raw_to_base64(terrain),
 		"lifts": Marshalls.raw_to_base64(lifts),
+		"cables": Marshalls.raw_to_base64(cables),
+		"objects": Marshalls.raw_to_base64(objects),
 	}
 
 
@@ -285,8 +357,9 @@ static func from_dict(d: Dictionary) -> Facility:
 	}
 	if d.has("terrain"):
 		layers["terrain"] = Marshalls.base64_to_raw(d["terrain"])
-	if d.has("lifts"):
-		layers["lifts"] = Marshalls.base64_to_raw(d["lifts"])
+	for key: String in ["lifts", "cables", "objects"]:
+		if d.has(key):
+			layers[key] = Marshalls.base64_to_raw(d[key])
 	f.depth = int(d.get("depth", 0))
 	f.location_id = String(d.get("location", Locations.DEFAULT_ID))
 	for key: String in layers:
@@ -302,6 +375,10 @@ static func from_dict(d: Dictionary) -> Facility:
 		f.terrain = layers["terrain"]
 	if layers.has("lifts"):
 		f.lifts = layers["lifts"]
+	if layers.has("cables"):
+		f.cables = layers["cables"]
+	if layers.has("objects"):
+		f.objects = layers["objects"]
 	f.recompute_rooms()
 	return f
 

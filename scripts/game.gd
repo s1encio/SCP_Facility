@@ -2,11 +2,13 @@ extends Node2D
 ## Main controller: owns the facility, handles build tools, money, undo and save/load.
 ## Starts from GameState.pending_new / pending_load (set by the menus).
 
-enum Tool { INSPECT, FLOOR, WALL, DOOR, ZONE, ERASE, LIFT }
-enum Erase { STRUCTURES, ZONES, FLOORS, ALL, TERRAIN }
+enum Tool { INSPECT, FLOOR, WALL, DOOR, ZONE, ERASE, LIFT, POWER }
+enum MapMode { BUILD, ZONES, POWER }
+enum Erase { STRUCTURES, ZONES, FLOORS, ALL, TERRAIN, POWER }
 
 const TOOL_INFO := [
 	["Inspect", "1"], ["Floor", "2"], ["Wall", "3"], ["Door", "4"], ["Zones", "5"], ["Erase", "6"], ["Lift", "7"],
+	["Power", "8"],
 ]
 const DEFAULT_SUBTYPE := {
 	Tool.INSPECT: 0,
@@ -15,7 +17,8 @@ const DEFAULT_SUBTYPE := {
 	Tool.DOOR: Defs.Door.STANDARD,
 	Tool.ZONE: Defs.Zone.CORRIDOR,
 	Tool.ERASE: Erase.STRUCTURES,
-	Tool.LIFT: 0,
+	Tool.LIFT: Defs.LIFT_PERSONNEL,
+	Tool.POWER: Defs.PowerTool.CABLE,
 }
 const MAX_UNDO := 100
 
@@ -36,8 +39,8 @@ var _drag_start := Vector2i.ZERO
 var _plan: Dictionary = {}
 var _undo: Array[Dictionary] = []
 var _dirty := false
-## Map mode chosen by the player. The Zones tool always shows zones regardless.
-var zones_view := false
+## Map mode chosen by the player. The Zones and Power tools switch to their mode while in use.
+var map_mode: int = MapMode.BUILD
 
 var view: WorldView
 var overlay: Overlay
@@ -169,15 +172,29 @@ func select_tool(t: int) -> void:
 	_update_plan()
 
 
-func set_zones_view(on: bool) -> void:
-	zones_view = on
+func set_map_mode(mode: int) -> void:
+	map_mode = mode
 	_update_view_mode()
 
 
+## Kept for older callers/tests: true = Zones mode, false = Build mode.
+func set_zones_view(on: bool) -> void:
+	set_map_mode(MapMode.ZONES if on else MapMode.BUILD)
+
+
+func _effective_map_mode() -> int:
+	if tool == Tool.ZONE:
+		return MapMode.ZONES
+	if tool == Tool.POWER:
+		return MapMode.POWER
+	return map_mode
+
+
 func _update_view_mode() -> void:
-	var show := zones_view or tool == Tool.ZONE
-	view.zones_visible = show
-	hud.set_view_mode(show, tool == Tool.ZONE)
+	var mode := _effective_map_mode()
+	view.zones_visible = mode == MapMode.ZONES
+	view.power_visible = mode == MapMode.POWER
+	hud.set_view_mode(mode, mode != map_mode)
 
 
 func select_subtype(s: int) -> void:
@@ -206,10 +223,10 @@ func _subtype_options(t: int) -> Array:
 				out.append({"id": k, "label": "%s  $%d" % [d["name"], d["cost"]], "color": d["color"],
 					"tooltip": "Drag to fill a rectangle."})
 		Tool.WALL:
-			for k: int in [Defs.Wall.CONCRETE, Defs.Wall.REINFORCED]:
+			for k: int in Defs.WALL_ORDER:
 				var d: Dictionary = Defs.WALLS[k]
 				out.append({"id": k, "label": "%s  $%d" % [d["name"], d["cost"]], "color": d["color"],
-					"tooltip": "Drag to build a rectangular outline (or a straight line)."})
+					"tooltip": "%s Strength %d.  Drag to build a rectangular outline (or a straight line)." % [d["desc"], d["grade"]]})
 		Tool.DOOR:
 			for k: int in Defs.DOOR_ORDER:
 				var d: Dictionary = Defs.DOORS[k]
@@ -231,12 +248,27 @@ func _subtype_options(t: int) -> Array:
 				{"id": Erase.STRUCTURES, "label": "Walls & Doors", "color": Color(0.8, 0.3, 0.3)},
 				{"id": Erase.ZONES, "label": "Zones", "color": Color(0.8, 0.3, 0.3)},
 				{"id": Erase.FLOORS, "label": "Floors", "color": Color(0.8, 0.3, 0.3)},
+				{"id": Erase.POWER, "label": "Power", "color": Color(0.95, 0.75, 0.2),
+					"tooltip": "Removes cables, lamps and generators."},
 				{"id": Erase.ALL, "label": "Everything", "color": Color(1.0, 0.2, 0.2)},
 				_terrain_erase_option(),
 			]
 		Tool.LIFT:
-			out = [{"id": 0, "label": "Lift Shaft 2x2  $%d" % Defs.LIFT_COST, "color": Color(0.85, 0.65, 0.13),
-				"tooltip": "Connects the surface and the sublevel. Placed on every level at the same spot."}]
+			for k: int in [Defs.LIFT_PERSONNEL, Defs.LIFT_FREIGHT]:
+				var d: Dictionary = Defs.LIFTS[k]
+				out.append({"id": k, "label": "%s %dx%d  $%d" % [d["name"], d["size"], d["size"], d["cost"]],
+					"color": Color(0.85, 0.65, 0.13) if k == Defs.LIFT_FREIGHT else Color(0.6, 0.62, 0.65),
+					"tooltip": "%s Placed on every level at the same spot. Needs power (%d)." % [d["desc"], d["power"]]})
+		Tool.POWER:
+			out = [
+				{"id": Defs.PowerTool.CABLE, "label": "Cable  $%d" % Defs.CABLE_COST, "color": Color(0.95, 0.75, 0.2),
+					"tooltip": "Drag to lay cable (L-shaped path). Runs under floors and walls, and between levels through lift shafts."},
+				{"id": Defs.PowerTool.LAMP, "label": "Lamp  $%d" % Defs.LAMP_COST, "color": Color(1.0, 0.92, 0.7),
+					"tooltip": "Ceiling light. Place on a built floor and connect a cable. Uses %d power." % Defs.LAMP_POWER},
+				{"id": Defs.PowerTool.GENERATOR, "label": "Generator 2x2  $%d" % Defs.GENERATOR_COST,
+					"color": Color(0.8, 0.3, 0.2),
+					"tooltip": "Produces %d power for the cable network it touches." % Defs.GENERATOR_OUTPUT},
+			]
 	return out
 
 
@@ -266,9 +298,27 @@ func _cells_for(a: Vector2i, b: Vector2i) -> Array[Vector2i]:
 		cells.append(b)
 		return cells
 	if tool == Tool.LIFT:
-		for dy in 2:
-			for dx in 2:
+		var size := Defs.lift_size(subtype)
+		for dy in size:
+			for dx in size:
 				cells.append(b + Vector2i(dx, dy))
+		return cells
+	if tool == Tool.POWER:
+		if subtype == Defs.PowerTool.LAMP:
+			cells.append(b)
+		elif subtype == Defs.PowerTool.GENERATOR:
+			for dy in Defs.GENERATOR_SIZE:
+				for dx in Defs.GENERATOR_SIZE:
+					cells.append(b + Vector2i(dx, dy))
+		else:
+			# Cable: L-shaped path, horizontal first then vertical
+			var stepx := 1 if b.x >= a.x else -1
+			for x in range(a.x, b.x + stepx, stepx):
+				cells.append(Vector2i(x, a.y))
+			if b.y != a.y:
+				var stepy := 1 if b.y > a.y else -1
+				for y in range(a.y + stepy, b.y + stepy, stepy):
+					cells.append(Vector2i(b.x, y))
 		return cells
 	var lo := Vector2i(mini(a.x, b.x), mini(a.y, b.y))
 	var hi := Vector2i(maxi(a.x, b.x), maxi(a.y, b.y))
@@ -284,28 +334,40 @@ func _cells_for(a: Vector2i, b: Vector2i) -> Array[Vector2i]:
 ## {"changes": [{"level", "cell", "before", "after"}], "cost": int, "blocked": Array[Vector2i]}
 func plan_action(a: Vector2i, b: Vector2i) -> Dictionary:
 	if tool == Tool.LIFT:
-		return _plan_lift(b)
+		return _plan_lift(b, subtype)
+	if tool == Tool.POWER and subtype == Defs.PowerTool.GENERATOR:
+		return _plan_generator(b)
 	var changes: Array[Dictionary] = []
 	var blocked: Array[Vector2i] = []
 	var cost := 0
 	var cells := _cells_for(a, b)
 	var erasing_structures := tool == Tool.ERASE and (subtype == Erase.STRUCTURES or subtype == Erase.ALL)
+	var erasing_power := tool == Tool.ERASE and (subtype == Erase.POWER or subtype == Erase.ALL)
 	if tool == Tool.DOOR and subtype == Defs.Door.CONTAINMENT and not cells.is_empty():
-		var gate := facility.gate_cells_at(cells[0])
+		var gate := facility.gate_cells_at(cells[0], int(Defs.DOORS[Defs.Door.CONTAINMENT]["width"]))
 		if gate.is_empty():
 			blocked.append(cells[0])
 			return {"changes": changes, "cost": 0, "blocked": blocked}
 		cells = gate
-	elif erasing_structures:
-		# Gates are removed as a whole
+	if erasing_structures or erasing_power:
+		# Gates and generators are removed as a whole
 		var seen := {}
 		for c in cells:
 			seen[c] = true
 		for c in cells.duplicate():
-			for g in facility.gate_run(c):
-				if not seen.has(g):
-					seen[g] = true
-					cells.append(g)
+			var extra: Array[Vector2i] = []
+			if erasing_structures:
+				extra.append_array(facility.gate_run(c))
+			if erasing_power:
+				var g := facility.generator_anchor(c)
+				if g.x >= 0:
+					for dy in Defs.GENERATOR_SIZE:
+						for dx in Defs.GENERATOR_SIZE:
+							extra.append(g + Vector2i(dx, dy))
+			for e in extra:
+				if not seen.has(e):
+					seen[e] = true
+					cells.append(e)
 	var lift_anchors := {}
 	var underground := facility.depth > 0
 	for c in cells:
@@ -314,10 +376,26 @@ func plan_action(a: Vector2i, b: Vector2i) -> Dictionary:
 		var before := facility.get_cell(c)
 		var after := before.duplicate()
 		var on_lift: bool = before["lift"] != 0
-		if tool != Tool.ERASE:
+		var obj := int(before["object"])
+		var on_generator := obj == Defs.Obj.GENERATOR or obj == Defs.Obj.GEN_PART
+		if tool == Tool.POWER and subtype == Defs.PowerTool.CABLE:
+			# Cables can run almost anywhere (under floors, through walls, down lift shafts)
+			if before["terrain"] == Defs.Terrain.WATER:
+				blocked.append(c)
+				continue
+			after["cable"] = 1
+		elif tool == Tool.POWER and subtype == Defs.PowerTool.LAMP:
+			if int(before["floor"]) == 0 or facility.is_solid(c) or on_lift or obj != 0:
+				blocked.append(c)
+				continue
+			after["object"] = Defs.Obj.LAMP
+		elif tool != Tool.ERASE:
 			if on_lift:
 				if tool != Tool.ZONE:
 					blocked.append(c)
+				continue
+			if on_generator and (tool == Tool.WALL or tool == Tool.DOOR):
+				blocked.append(c)
 				continue
 			if facility.is_blocked(c):
 				# Underground, floors and walls dig out the bedrock automatically
@@ -334,6 +412,8 @@ func plan_action(a: Vector2i, b: Vector2i) -> Dictionary:
 				after["wall"] = subtype
 				after["door"] = 0
 				after["zone"] = 0
+				if obj == Defs.Obj.LAMP:
+					after["object"] = 0
 			Tool.DOOR:
 				if subtype != Defs.Door.CONTAINMENT and not facility.can_place_door(c):
 					blocked.append(c)
@@ -341,6 +421,8 @@ func plan_action(a: Vector2i, b: Vector2i) -> Dictionary:
 				after["door"] = subtype
 				after["wall"] = 0
 				after["zone"] = 0
+				if obj == Defs.Obj.LAMP:
+					after["object"] = 0
 			Tool.ZONE:
 				if facility.is_solid(c):
 					continue
@@ -351,6 +433,9 @@ func plan_action(a: Vector2i, b: Vector2i) -> Dictionary:
 					after["door"] = 0
 					if on_lift:
 						lift_anchors[facility.lift_anchor(c)] = true
+				if erasing_power:
+					after["cable"] = 0
+					after["object"] = 0
 				if subtype == Erase.ZONES or subtype == Erase.ALL:
 					after["zone"] = 0
 				if (subtype == Erase.FLOORS or subtype == Erase.ALL) and not on_lift:
@@ -368,10 +453,12 @@ func plan_action(a: Vector2i, b: Vector2i) -> Dictionary:
 	for anchor: Vector2i in lift_anchors:
 		if anchor.x < 0:
 			continue
-		cost -= int(Defs.LIFT_COST * Defs.REFUND_RATE)
+		var lift_type := int(facility.lifts[facility.idx(anchor)])
+		var size := Defs.lift_size(lift_type)
+		cost -= int(int(Defs.LIFTS[lift_type]["cost"]) * Defs.REFUND_RATE)
 		for li in levels.size():
-			for dy in 2:
-				for dx in 2:
+			for dy in size:
+				for dx in size:
 					var c := anchor + Vector2i(dx, dy)
 					var existing := -1
 					for k in changes.size():
@@ -388,29 +475,30 @@ func plan_action(a: Vector2i, b: Vector2i) -> Dictionary:
 	return {"changes": changes, "cost": cost, "blocked": blocked}
 
 
-## A 2x2 lift shaft at `anchor`, placed on every level at once.
-func _plan_lift(anchor: Vector2i) -> Dictionary:
+## A lift shaft of the given type at `anchor`, placed on every level at once.
+func _plan_lift(anchor: Vector2i, lift_type: int) -> Dictionary:
 	var changes: Array[Dictionary] = []
 	var blocked: Array[Vector2i] = []
-	var cost := Defs.LIFT_COST
+	var size := Defs.lift_size(lift_type)
+	var cost := int(Defs.LIFTS[lift_type]["cost"])
 	var ok := true
 	for li in levels.size():
 		var f := levels[li]
-		for dy in 2:
-			for dx in 2:
+		for dy in size:
+			for dx in size:
 				var c := anchor + Vector2i(dx, dy)
 				if not f.in_bounds(c):
 					ok = false
 					continue
 				var before := f.get_cell(c)
 				var bad: bool = before["wall"] != 0 or before["door"] != 0 or before["lift"] != 0 \
-					or before["terrain"] == Defs.Terrain.WATER \
+					or before["object"] != 0 or before["terrain"] == Defs.Terrain.WATER \
 					or (f.depth == 0 and before["terrain"] == Defs.Terrain.OBSTACLE)
 				if bad:
 					ok = false
 					continue
 				var after := before.duplicate()
-				after["lift"] = 1 if dx == 0 and dy == 0 else 2
+				after["lift"] = lift_type if dx == 0 and dy == 0 else 2
 				after["floor"] = Defs.Floor.REINFORCED
 				after["zone"] = 0
 				if before["terrain"] == Defs.Terrain.OBSTACLE:
@@ -420,8 +508,37 @@ func _plan_lift(anchor: Vector2i) -> Dictionary:
 				changes.append({"level": li, "cell": c, "before": before, "after": after})
 	if not ok:
 		changes.clear()
-		for dy in 2:
-			for dx in 2:
+		for dy in size:
+			for dx in size:
+				blocked.append(anchor + Vector2i(dx, dy))
+		return {"changes": changes, "cost": 0, "blocked": blocked}
+	return {"changes": changes, "cost": cost, "blocked": blocked}
+
+
+## A 2x2 generator at `anchor` on the current level.
+func _plan_generator(anchor: Vector2i) -> Dictionary:
+	var changes: Array[Dictionary] = []
+	var blocked: Array[Vector2i] = []
+	var cost := 0
+	var size := Defs.GENERATOR_SIZE
+	for dy in size:
+		for dx in size:
+			var c := anchor + Vector2i(dx, dy)
+			if not facility.in_bounds(c):
+				blocked.append(c)
+				continue
+			var before := facility.get_cell(c)
+			if facility.is_blocked(c) or facility.is_solid(c) or before["lift"] != 0 or before["object"] != 0:
+				blocked.append(c)
+				continue
+			var after := before.duplicate()
+			after["object"] = Defs.Obj.GENERATOR if dx == 0 and dy == 0 else Defs.Obj.GEN_PART
+			cost += Defs.cell_value(after) - Defs.cell_value(before)
+			changes.append({"level": level, "cell": c, "before": before, "after": after})
+	if not blocked.is_empty():
+		changes.clear()
+		for dy in size:
+			for dx in size:
 				blocked.append(anchor + Vector2i(dx, dy))
 		return {"changes": changes, "cost": 0, "blocked": blocked}
 	return {"changes": changes, "cost": cost, "blocked": blocked}
@@ -430,7 +547,8 @@ func _plan_lift(anchor: Vector2i) -> Dictionary:
 static func _same_cell(a: Dictionary, b: Dictionary) -> bool:
 	return a["floor"] == b["floor"] and a["wall"] == b["wall"] \
 		and a["door"] == b["door"] and a["zone"] == b["zone"] and a["terrain"] == b["terrain"] \
-		and a.get("lift", 0) == b.get("lift", 0)
+		and a.get("lift", 0) == b.get("lift", 0) and a.get("cable", 0) == b.get("cable", 0) \
+		and a.get("object", 0) == b.get("object", 0)
 
 
 ## Plans and applies an action. Returns true if anything was built.
@@ -477,7 +595,15 @@ func undo() -> void:
 
 func _blocked_reason(c: Vector2i) -> String:
 	if tool == Tool.LIFT:
-		return "A lift needs a clear 2x2 area on every level (no walls, doors, water or obstacles on the surface)."
+		var size := Defs.lift_size(subtype)
+		return "A lift needs a clear %dx%d area on every level (no walls, doors, objects, water or surface obstacles)." % [size, size]
+	if tool == Tool.POWER:
+		match subtype:
+			Defs.PowerTool.LAMP:
+				return "Lamps go on built floors, away from walls, doors, lifts and other objects."
+			Defs.PowerTool.GENERATOR:
+				return "A generator needs a clear 2x2 area of open ground or floor."
+		return "Cables can't go through water."
 	if facility.is_lift(c):
 		return "That's a lift shaft. Remove it with Erase > Walls & Doors."
 	if facility.is_blocked(c):
@@ -492,6 +618,7 @@ func _blocked_reason(c: Vector2i) -> String:
 
 
 func _after_change() -> void:
+	PowerGrid.compute(levels)
 	for f in levels:
 		f.recompute_rooms()
 	_refresh_all()
@@ -541,7 +668,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			set_level(level - 1)
 		elif k.keycode == KEY_PAGEDOWN:
 			set_level(level + 1)
-		elif k.keycode >= KEY_1 and k.keycode <= KEY_7:
+		elif k.keycode >= KEY_1 and k.keycode <= KEY_8:
 			select_tool(k.keycode - KEY_1)
 		elif k.keycode == KEY_Q:
 			_cycle_subtype(-1)
@@ -557,7 +684,7 @@ func _unhandled_input(event: InputEvent) -> void:
 				pause_menu.open(site_name)
 		elif k.keycode == KEY_TAB:
 			get_viewport().set_input_as_handled()
-			set_zones_view(not zones_view)
+			set_map_mode((map_mode + 1) % 3)
 		elif k.keycode == KEY_G:
 			Settings.set_value("show_grid", not Settings.show_grid)
 		elif k.keycode == KEY_F5:
@@ -585,9 +712,11 @@ func _on_action(action: String) -> void:
 		"menu":
 			pause_menu.open(site_name)
 		"view_build":
-			set_zones_view(false)
+			set_map_mode(MapMode.BUILD)
 		"view_zones":
-			set_zones_view(true)
+			set_map_mode(MapMode.ZONES)
+		"view_power":
+			set_map_mode(MapMode.POWER)
 		"level_up":
 			set_level(level - 1)
 		"level_down":
@@ -619,7 +748,10 @@ func _update_cursor_text() -> void:
 		var blocked: Array = _plan["blocked"]
 		if not blocked.is_empty():
 			if tool == Tool.LIFT:
-				text = "Needs clear 2x2 on all levels"
+				var size := Defs.lift_size(subtype)
+				text = "Needs clear %dx%d on all levels" % [size, size]
+			elif tool == Tool.POWER:
+				text = "Can't place here"
 			elif facility.is_lift(blocked[0]):
 				text = "Lift shaft"
 			elif facility.is_blocked(blocked[0]):
@@ -690,6 +822,8 @@ func _tool_color() -> Color:
 			return Color(1, 0.35, 0.3)
 		Tool.LIFT:
 			return Color(0.95, 0.75, 0.2)
+		Tool.POWER:
+			return Color(1.0, 0.85, 0.3)
 	return Color.WHITE
 
 
@@ -707,7 +841,16 @@ func _update_info() -> void:
 		if z == Defs.Zone.CONTAINMENT and issues.is_empty():
 			valid_cells += 1
 	lines.append(_kv("LEVEL", String(Defs.LEVEL_NAMES[level]).to_upper(), "#d9a620"))
-	lines.append(_kv("LIFTS", str(facility.lift_count), "#dcd9c9" if facility.lift_count > 0 else "#d64541"))
+	lines.append(_kv("LIFTS", "%d PERSONNEL  %d FREIGHT" % [facility.personnel_lifts, facility.freight_lifts],
+		"#dcd9c9" if facility.lift_count > 0 else "#7d7e79"))
+	var ps: Dictionary = PowerGrid.last_summary
+	if not ps.is_empty():
+		var over: bool = int(ps["overloaded"]) > 0
+		lines.append(_kv("POWER", "%d / %d" % [ps["demand"], ps["supply"]], "#d64541" if over else "#d9a620"))
+		if int(ps["unpowered"]) > 0:
+			lines.append(_kv("UNPOWERED DEVICES", str(ps["unpowered"]), "#d64541"))
+		if over:
+			lines.append("[color=#d64541]  ! NETWORK OVERLOADED: ADD GENERATORS[/color]")
 	lines.append(_kv("ROOMS", str(facility.rooms.size())))
 	lines.append(_kv("CONTAINMENT READY", str(valid_cells), "#d9a620" if valid_cells > 0 else "#7d7e79"))
 	lines.append(_kv("ROOMS WITH ISSUES", str(problems), "#d64541" if problems > 0 else "#7d7e79"))
@@ -717,7 +860,24 @@ func _update_info() -> void:
 		lines.append("")
 		lines.append("[color=#7d7e79]// TILE %03d-%03d[/color]" % [_hover.x, _hover.y])
 		if c["lift"] != 0:
-			lines.append("[color=#d9a620]LIFT SHAFT[/color]  [color=#7d7e79](CONNECTS ALL LEVELS)[/color]")
+			var anchor := facility.lift_anchor(_hover)
+			var lt := int(facility.lifts[facility.idx(anchor)]) if anchor.x >= 0 else Defs.LIFT_PERSONNEL
+			var lp := int(facility.power_state[facility.idx(_hover)])
+			lines.append("[color=#d9a620]%s[/color]  %s" % [String(Defs.LIFTS[lt]["name"]).to_upper(),
+				"[color=#8cd98c]POWERED[/color]" if lp == 1 else "[color=#d64541]NO POWER[/color]"])
+		var obj := int(c["object"])
+		if obj == Defs.Obj.LAMP:
+			lines.append(_kv("LAMP", "ON" if facility.power_state[facility.idx(_hover)] == 1 else "OFF (NO POWER)",
+				"#8cd98c" if facility.power_state[facility.idx(_hover)] == 1 else "#d64541"))
+		elif obj == Defs.Obj.GENERATOR or obj == Defs.Obj.GEN_PART:
+			lines.append(_kv("GENERATOR", "OUTPUT %d" % Defs.GENERATOR_OUTPUT, "#d9a620"))
+		if c["cable"] != 0:
+			var cs := int(facility.cable_status[facility.idx(_hover)])
+			lines.append(_kv("CABLE", ["", "POWERED", "OVERLOADED", "NO GENERATOR"][cs],
+				["#7d7e79", "#8cd98c", "#d64541", "#d9a620"][cs]))
+		if c["door"] != 0:
+			var dp := int(facility.power_state[facility.idx(_hover)])
+			lines.append(_kv("DOOR POWER", "ON" if dp == 1 else "OFF", "#8cd98c" if dp == 1 else "#d64541"))
 		if c["terrain"] == Defs.Terrain.OBSTACLE and facility.depth > 0:
 			lines.append("[color=#d9a620]BEDROCK[/color]  [color=#7d7e79](EXCAVATE TO BUILD)[/color]")
 		elif c["terrain"] == Defs.Terrain.OBSTACLE:
@@ -745,7 +905,7 @@ func _update_info() -> void:
 					lines.append("[color=#e0716c]  ! %s[/color]" % issue)
 
 	lines.append("")
-	lines.append("[color=#5d5e5a][font_size=13]LMB BUILD  RMB/ESC CANCEL  WASD PAN\nWHEEL ZOOM  Q/E VARIANT  CTRL+Z UNDO\nTAB ZONES VIEW  PGUP/PGDN LEVEL  G GRID\nF5 SAVE  ESC MENU[/font_size][/color]")
+	lines.append("[color=#5d5e5a][font_size=13]LMB BUILD  RMB/ESC CANCEL  WASD PAN\nWHEEL ZOOM  Q/E VARIANT  CTRL+Z UNDO\nTAB MAP MODE  PGUP/PGDN LEVEL  G GRID\nF5 SAVE  ESC MENU[/font_size][/color]")
 	hud.set_info("\n".join(lines))
 
 

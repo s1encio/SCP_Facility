@@ -13,9 +13,13 @@ You lay floors, raise walls, install doors and zone rooms, then keep the site ru
 
 ![Close-up of rooms](docs/closeup.png)
 
-![Surface with a lift down to B1](docs/surface_lift.png)
+![Power map mode: cables, generators and powered devices](docs/power_view.png)
 
-![Sublevel 1: rooms dug out of bedrock](docs/underground.png)
+![Sublevel 1, lit by lamps and powered through the lift shafts](docs/underground.png)
+
+![Sublevel 1 power network](docs/underground_power.png)
+
+![Generator room](docs/generators.png)
 
 ![Zones map mode](docs/zones_view.png)
 
@@ -41,9 +45,10 @@ You lay floors, raise walls, install doors and zone rooms, then keep the site ru
 | `WASD` / arrows, middle-mouse drag | Pan (hold `Shift` to pan faster) |
 | Mouse wheel | Zoom toward the cursor |
 | `Ctrl+Z` | Undo |
-| `Tab` | Switch map mode: Build / Zones |
+| `Tab` | Cycle map mode: Build / Zones / Power |
 | `PgUp` / `PgDn` | Switch level: Surface / Sublevel 1 |
-| `7` | Lift tool |
+| `7` | Lift tool (personnel / freight) |
+| `8` | Power tool (cable / lamp / generator) |
 | `G` | Toggle grid |
 | `F5` | Save (in game) |
 
@@ -79,8 +84,21 @@ Obstacles block building until you clear them with **Erase → Clear** ($40 per 
 **Levels**
 - Every site has a **Surface** and an underground **Sublevel 1**, the same size and aligned
 - The sublevel starts as solid bedrock. Building floors or walls digs it out automatically ($30 per tile), or use Erase → Excavate
-- **Lifts** (tool `7`, $2,500) are 2×2 shafts placed on every level at once. They connect the levels; underground rooms are flagged until at least one lift exists
+- **Lifts** (tool `7`) are placed on every level at once:
+  - **Personnel Lift** (2×2, $2,500): staff travel. Underground rooms need a powered one
+  - **Freight Lift** (3×3, $6,000): anomalies and materials. Underground containment cells need a powered one
 - Switch levels with `PgUp`/`PgDn` or the level buttons in the toolbar
+
+**Electricity**
+- **Generators** (2×2, $4,000) produce 40 power for the cable network they touch
+- **Cables** ($3/tile) run under floors and through walls. Drag to lay an L-shaped run. A cable on a lift shaft tile on two levels carries power between them
+- Everything electric draws power: lamps 1, doors 1–3, containment gates 6, personnel lifts 8, freight lifts 15. A device is connected when a cable is on it or next to it
+- If a network needs more than its generators supply, it **overloads** and everything on it switches off
+- **Lamps** ($40) light the area around them; light stops at walls and doors. Enclosed rooms and everything underground are dark without them, and rooms flag "Too dark"
+- **Power map mode** shows cables (green powered, red overloaded, amber no generator) and a mark on every device
+
+**Walls** (strength in brackets, used by room rules)
+- Brick (1), Concrete (2), Clean Tile (2), Observation Glass (2), Steel Bulkhead (3), Reinforced (4)
 
 **Build mode**
 
@@ -98,13 +116,15 @@ Obstacles block building until you clear them with **Erase → Clear** ($40 per 
 | Room | Min size | Floor | Walls | Door |
 |---|---|---|---|---|
 | Corridor | 1 | any built floor | not required | not required |
-| Containment Cell | 9 | Reinforced | Reinforced | Containment Gate |
-| D-Class Cell | 4 | any | Concrete+ | Heavy Security+ |
-| Office | 9 | any | Concrete+ | Standard+ |
-| Research Lab | 16 | Clean Tile | Concrete+ | Keycard+ |
-| Security Post | 6 | any | Concrete+ | Keycard+ |
-| Medical Bay | 12 | Clean Tile | Concrete+ | Standard+ |
-| Storage | 4 | any | Concrete+ | Standard+ |
+| Containment Cell | 9 | Reinforced | Reinforced (4) | Containment Gate (3 wide) |
+| D-Class Cell | 4 | any | strength 2+ | Heavy Security+ |
+| Office | 9 | any | any wall | Standard+ |
+| Research Lab | 16 | Clean Tile | strength 2+ | Keycard+ |
+| Security Post | 6 | any | strength 2+ | Keycard+ |
+| Medical Bay | 12 | Clean Tile | any wall | Standard+ |
+| Storage | 4 | any | any wall | Standard+ |
+
+Enclosed rooms (and everything underground) also need powered doors and lamp light.
 
 Room rules and costs live in `scripts/defs.gd`; locations in `scripts/locations.gd`.
 
@@ -124,7 +144,8 @@ data/world_map.json       Natural Earth 1:110m land outlines (public domain)
 tools/build_world_map.py  regenerates data/world_map.json
 tools/gen_textures.py     regenerates the material textures in assets/textures/ (numpy + Pillow)
 scripts/defs.gd           all static data: tiles, costs, colors, room rules
-scripts/facility.gd       grid data model, room detection and validation, save format
+scripts/facility.gd       one level's grid data, room detection and validation, save format
+scripts/power_grid.gd     electricity networks, overloads and lamp lighting
 scripts/game.gd           main controller: tools, build planning, money, undo, save/load
 scripts/world_view.gd     renders the facility (feeds the shader, draws doors/labels)
 shaders/facility.gdshader procedural terrain, water, floors, walls, shadows
@@ -147,6 +168,8 @@ godot --headless --path . --script res://tests/smoke_test.gd
 - [x] Build mode: floors, walls, doors, zones, room validation, budget, undo, save/load
 - [x] Main menu, settings, save slots, world-map site selection with terrain
 - [x] Underground sublevel with excavation, lifts between levels
+- [x] Personnel and freight lifts, 6 wall types, 3-wide containment gates
+- [x] Electricity: generators, cables, lamps, overloads, lighting, Power map mode
 - [ ] Staff and D-class agents with pathfinding through doors
 - [ ] Needs and schedules (sleep, food, shifts)
 - [ ] First SCP: containment requirements, breach conditions, breach events

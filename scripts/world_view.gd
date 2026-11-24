@@ -14,7 +14,7 @@ const OBSTACLE_STYLES := {"rock": 0, "trees": 1, "ice": 2}
 const UNDERGROUND_FLOOR := Color(0.25, 0.235, 0.22)
 const UNDERGROUND_ROCK := Color(0.3, 0.285, 0.27)
 const MATERIALS := {
-	"tex_wall_face": "res://assets/textures/wall_face.png",
+	"tex_wall_faces": "res://assets/textures/wall_faces.png",
 	"tex_wall_cap": "res://assets/textures/wall_cap.png",
 	"tex_concrete": "res://assets/textures/floor_concrete.png",
 	"tex_tile": "res://assets/textures/floor_tile.png",
@@ -26,6 +26,8 @@ static var _panel_tex: Texture2D
 static var _reader_tex: Texture2D
 static var _gate_tex: Texture2D
 static var _lift_tex: Texture2D
+static var _freight_tex: Texture2D
+static var _generator_tex: Texture2D
 static var _logo_tex: Texture2D
 const LOGO_PATH := "res://assets/logo.png"
 const MOTTO := "SECURE. CONTAIN. PROTECT."
@@ -51,6 +53,12 @@ var zones_visible := false:
 		zones_visible = v
 		set_process(true)
 var _zone_view := 0.0
+## Power map mode: cables and device power status.
+var power_visible := false:
+	set(v):
+		power_visible = v
+		set_process(true)
+var _power_view := 0.0
 
 var _ground: ColorRect
 var _material: ShaderMaterial
@@ -78,8 +86,10 @@ func _ready() -> void:
 		zone_colors.append(Defs.ZONES[z]["color"])
 	_material.set_shader_parameter("zone_colors", zone_colors)
 	_material.set_shader_parameter("show_grid", show_grid)
-	_material.set_shader_parameter("wall_concrete", Defs.WALLS[Defs.Wall.CONCRETE]["color"])
-	_material.set_shader_parameter("wall_reinforced", Defs.WALLS[Defs.Wall.REINFORCED]["color"])
+	var caps: Array[Color] = []
+	for k in 8:
+		caps.append(Defs.WALLS[k]["color"] if Defs.WALLS.has(k) else Color(0.4, 0.4, 0.4))
+	_material.set_shader_parameter("wall_caps", caps)
 	for param: String in MATERIALS:
 		_material.set_shader_parameter(param, _mipmapped(MATERIALS[param]))
 	if _door_tex == null:
@@ -93,6 +103,8 @@ func _ready() -> void:
 		_panel_tex = _texture_or_custom("door_panel.png")
 		_reader_tex = _texture_or_custom("door_reader.png")
 		_lift_tex = _texture_or_custom("lift_platform.png")
+		_freight_tex = _texture_or_custom("lift_freight.png")
+		_generator_tex = _texture_or_custom("generator.png")
 		if ResourceLoader.exists(LOGO_PATH):
 			_logo_tex = _mipmapped(LOGO_PATH)
 	refresh()
@@ -118,10 +130,13 @@ static func _mipmapped(path: String) -> Texture2D:
 
 func _process(delta: float) -> void:
 	var target := 1.0 if zones_visible else 0.0
+	var ptarget := 1.0 if power_visible else 0.0
 	_zone_view = move_toward(_zone_view, target, delta * 5.0)
+	_power_view = move_toward(_power_view, ptarget, delta * 5.0)
 	_material.set_shader_parameter("zone_view", _zone_view)
+	_material.set_shader_parameter("power_view", _power_view)
 	_decor.queue_redraw()
-	if is_equal_approx(_zone_view, target):
+	if is_equal_approx(_zone_view, target) and is_equal_approx(_power_view, ptarget):
 		set_process(false)
 
 
@@ -143,7 +158,7 @@ func refresh() -> void:
 		var t := facility.terrain[i]
 		_mask_bytes[j] = 255 if t == Defs.Terrain.WATER else 0
 		_mask_bytes[j + 1] = 255 if t == Defs.Terrain.OBSTACLE else 0
-		_mask_bytes[j + 2] = 0
+		_mask_bytes[j + 2] = facility.light[i]
 		_mask_bytes[j + 3] = 255
 	var cells_img := Image.create_from_data(w, h, false, Image.FORMAT_RGBA8, _cells_bytes)
 	var mask_img := Image.create_from_data(w, h, false, Image.FORMAT_RGBA8, _mask_bytes)
@@ -166,7 +181,9 @@ func refresh() -> void:
 		_material.set_shader_parameter("ground_style", 3)
 		_material.set_shader_parameter("obstacle_style", 0)
 		_material.set_shader_parameter("outdoor", false)
-		_material.set_shader_parameter("ambient", 0.82)
+		_material.set_shader_parameter("ambient", 1.0)
+		_material.set_shader_parameter("indoor_dark", 0.22)
+		_material.set_shader_parameter("light_boost", 0.95)
 	else:
 		_material.set_shader_parameter("ground_color", loc["ground"])
 		_material.set_shader_parameter("obstacle_color", loc["obstacle_color"])
@@ -175,6 +192,8 @@ func refresh() -> void:
 		_material.set_shader_parameter("obstacle_style", OBSTACLE_STYLES.get(loc.get("style", "rock"), 0))
 		_material.set_shader_parameter("outdoor", true)
 		_material.set_shader_parameter("ambient", 1.0)
+		_material.set_shader_parameter("indoor_dark", 0.55)
+		_material.set_shader_parameter("light_boost", 0.6)
 	_ground.position = Vector2.ZERO
 	_ground.size = Vector2(w, h) * Defs.TILE
 	_decor.queue_redraw()
@@ -193,18 +212,27 @@ func _draw_decor(ci: CanvasItem) -> void:
 		var c := Vector2i(i % w, i / w)
 		var door := int(facility.doors[i])
 		if door == Defs.Door.CONTAINMENT:
-			# Gates come in 2-tile pairs along the wall; the first tile of each pair draws it.
+			# Gates come in groups of `width` tiles along the wall; the first tile draws the group.
+			var gw: int = Defs.DOORS[door]["width"]
 			var run := facility.gate_run(c)
 			var k := run.find(c)
-			if k % 2 == 1:
+			if k % gw != 0:
 				continue
-			var span := 2 if k + 1 < run.size() else 1
+			var span := mini(gw, run.size() - k)
 			_draw_gate(ci, c, span)
 		else:
 			_draw_door(ci, Rect2(Vector2(c) * t, Vector2(t, t)), door, c)
+	for i in facility.objects.size():
+		match int(facility.objects[i]):
+			Defs.Obj.LAMP:
+				_draw_lamp(ci, Vector2i(i % w, i / w), facility.power_state[i] == 1)
+			Defs.Obj.GENERATOR:
+				_draw_generator(ci, Vector2i(i % w, i / w))
 	for i in facility.lifts.size():
-		if facility.lifts[i] == 1:
-			_draw_lift(ci, Vector2i(i % w, i / w))
+		if facility.is_lift_anchor_value(int(facility.lifts[i])):
+			_draw_lift(ci, Vector2i(i % w, i / w), int(facility.lifts[i]))
+	if _power_view > 0.01:
+		_draw_power(ci, _power_view)
 	if _zone_view > 0.01:
 		_draw_rooms(ci, _zone_view)
 	ci.draw_rect(Rect2(Vector2.ZERO, Vector2(facility.width, facility.height) * t),
@@ -351,26 +379,30 @@ func _draw_gate(ci: CanvasItem, c: Vector2i, span: int) -> void:
 	if horizontal:
 		# Front view: 2 tiles wide, taller than the wall so it reads as a big gate
 		var w := t * span
-		var hgt := t * 1.25
+		var hgt := t * 1.7 * float(span) / 3.0 if span < 3 else t * 1.7
 		var rect := Rect2(origin.x, origin.y + t - hgt, w, hgt)
 		ci.draw_rect(Rect2(rect.position + Vector2(4, 4), rect.size), Color(0, 0, 0, 0.25))
 		ci.draw_texture_rect(_gate_tex, rect, false)
 		var r := Rect2(origin, Vector2(w, t))
 		var right := c + Vector2i(span, 0)
 		var side := -1.0 if facility.in_bounds(right) and facility.doors[facility.idx(right)] != 0 else 1.0
-		_draw_control(ci, Defs.Door.CONTAINMENT, r, origin.y + t * (1.0 - WALL_FACE_H), side, t * 0.26)
+		_draw_control(ci, Defs.Door.CONTAINMENT, r, origin.y + t * (1.0 - WALL_FACE_H), side, t * 0.3)
 	else:
 		_draw_door(ci, Rect2(origin, Vector2(t, t * span)), Defs.Door.CONTAINMENT, c)
 
 
 ## 2x2 lift shaft: grated platform in a hazard-striped frame, guide rails,
 ## a call panel and an arrow showing where the lift goes.
-func _draw_lift(ci: CanvasItem, anchor: Vector2i) -> void:
+func _draw_lift(ci: CanvasItem, anchor: Vector2i, lift_type: int = Defs.LIFT_PERSONNEL) -> void:
 	var t := float(Defs.TILE)
-	var r := Rect2(Vector2(anchor) * t, Vector2(t, t) * 2.0)
+	var size := Defs.lift_size(lift_type)
+	var r := Rect2(Vector2(anchor) * t, Vector2(t, t) * size)
+	var freight := lift_type == Defs.LIFT_FREIGHT
 	ci.draw_rect(Rect2(r.position + Vector2(4, 5), r.size), Color(0, 0, 0, 0.3))
-	if _lift_tex:
-		ci.draw_texture_rect(_lift_tex, r, false)
+	var tex := _freight_tex if freight else _lift_tex
+	if tex:
+		ci.draw_texture_rect(tex, r, false)
+	var powered := facility.power_state[facility.idx(anchor)] == 1
 	# Direction marker: down on the surface, up underground
 	var font: Font = UiStyle.FONT_HEAD
 	var going_down := facility.depth == 0
@@ -385,11 +417,95 @@ func _draw_lift(ci: CanvasItem, anchor: Vector2i) -> void:
 	var label := "B1" if going_down else "SURFACE"
 	_draw_small_text(ci, label, c + Vector2(0, t * 0.62), t * (0.38 if going_down else 0.9),
 		Color(0.85, 0.65, 0.13, 0.95), font)
-	_draw_small_text(ci, "LIFT", c - Vector2(0, t * 0.6), t * 0.55, Color(0.9, 0.88, 0.82, 0.85), font)
+	_draw_small_text(ci, "FREIGHT" if freight else "LIFT", c - Vector2(0, t * 0.6),
+		t * (0.95 if freight else 0.55), Color(0.9, 0.88, 0.82, 0.85), font)
+	if not powered:
+		_draw_small_text(ci, "NO POWER", c + Vector2(0, t * (0.95 if freight else 0.0)) - Vector2(0, t * 0.05),
+			t * 0.9, Color(1, 0.3, 0.25, 0.95), UiStyle.FONT_MONO)
 	# Call panel on the frame
 	if _panel_tex:
 		var pw := t * 0.18
 		ci.draw_texture_rect(_panel_tex, Rect2(r.end - Vector2(pw + 3, pw * 1.42 + 3), Vector2(pw, pw * 1.42)), false)
+
+
+## Ceiling lamp seen from above: a long fluorescent fitting, glowing when powered.
+func _draw_lamp(ci: CanvasItem, c: Vector2i, on: bool) -> void:
+	var t := float(Defs.TILE)
+	var center := (Vector2(c) + Vector2(0.5, 0.5)) * t
+	if on:
+		for k in 4:
+			ci.draw_circle(center, t * (0.55 - k * 0.1), Color(1.0, 0.92, 0.7, 0.05 + k * 0.03))
+	var housing := Rect2(center - Vector2(t * 0.32, t * 0.11), Vector2(t * 0.64, t * 0.22))
+	ci.draw_rect(Rect2(housing.position + Vector2(1.5, 2), housing.size), Color(0, 0, 0, 0.35))
+	ci.draw_rect(housing, Color(0.2, 0.21, 0.22))
+	var tube := housing.grow(-2.0)
+	ci.draw_rect(tube, Color(1.0, 0.96, 0.85) if on else Color(0.32, 0.33, 0.33))
+	ci.draw_rect(housing, Color(0.05, 0.05, 0.05), false, 1.0)
+
+
+func _draw_generator(ci: CanvasItem, anchor: Vector2i) -> void:
+	var t := float(Defs.TILE)
+	var r := Rect2(Vector2(anchor) * t, Vector2(t, t) * Defs.GENERATOR_SIZE)
+	ci.draw_rect(Rect2(r.position + Vector2(4, 5), r.size), Color(0, 0, 0, 0.35))
+	if _generator_tex:
+		ci.draw_texture_rect(_generator_tex, r, false)
+	var cs := int(facility.cable_status[facility.idx(anchor)])
+	var running := false
+	for dy in Defs.GENERATOR_SIZE:
+		for dx in Defs.GENERATOR_SIZE:
+			var cc := anchor + Vector2i(dx, dy)
+			for d in [Vector2i.ZERO, Vector2i.LEFT, Vector2i.RIGHT, Vector2i.UP, Vector2i.DOWN]:
+				var n: Vector2i = cc + d
+				if facility.in_bounds(n) and facility.cables[facility.idx(n)] != 0:
+					running = true
+	if not running:
+		_draw_small_text(ci, "NO CABLE", r.get_center() + Vector2(0, t * 0.75), t * 1.1, Color(1, 0.75, 0.2), UiStyle.FONT_MONO)
+	elif cs == 2:
+		_draw_small_text(ci, "OVERLOAD", r.get_center() + Vector2(0, t * 0.75), t * 1.1, Color(1, 0.3, 0.25), UiStyle.FONT_MONO)
+
+
+## Power map mode: cables coloured by network state and a status mark on every device.
+func _draw_power(ci: CanvasItem, alpha: float) -> void:
+	var t := float(Defs.TILE)
+	var w := facility.width
+	var colors := [Color(0.5, 0.5, 0.5), Color(0.35, 0.95, 0.45), Color(1.0, 0.3, 0.25), Color(1.0, 0.75, 0.2)]
+	for i in facility.cables.size():
+		if facility.cables[i] == 0:
+			continue
+		var c := Vector2i(i % w, i / w)
+		var center := (Vector2(c) + Vector2(0.5, 0.5)) * t
+		var col: Color = colors[facility.cable_status[i]]
+		col.a = alpha
+		var linked := false
+		for d: Vector2i in [Vector2i.RIGHT, Vector2i.DOWN, Vector2i.LEFT, Vector2i.UP]:
+			var n := c + d
+			if facility.in_bounds(n) and facility.cables[facility.idx(n)] != 0:
+				linked = true
+				if d == Vector2i.RIGHT or d == Vector2i.DOWN:
+					ci.draw_line(center, center + Vector2(d) * t, Color(0, 0, 0, 0.6 * alpha), 6.0)
+					ci.draw_line(center, center + Vector2(d) * t, col, 3.0)
+		ci.draw_circle(center, 3.5 if not linked else 2.5, col)
+	# Device marks
+	for i in facility.power_state.size():
+		var ps := int(facility.power_state[i])
+		if ps == 0:
+			continue
+		var c := Vector2i(i % w, i / w)
+		var center := (Vector2(c) + Vector2(0.5, 0.5)) * t
+		var on := ps == 1
+		var col := Color(0.35, 0.95, 0.45, alpha) if on else Color(1.0, 0.3, 0.25, alpha)
+		ci.draw_rect(Rect2(Vector2(c) * t + Vector2(2, 2), Vector2(t - 4, t - 4)), Color(col, 0.18 * alpha))
+		ci.draw_rect(Rect2(Vector2(c) * t + Vector2(2, 2), Vector2(t - 4, t - 4)), col, false, 1.5)
+		if not on:
+			ci.draw_line(center - Vector2(5, 5), center + Vector2(5, 5), col, 2.0)
+			ci.draw_line(center + Vector2(-5, 5), center + Vector2(5, -5), col, 2.0)
+	# Generators
+	for i in facility.objects.size():
+		if facility.objects[i] == Defs.Obj.GENERATOR:
+			var a := Vector2i(i % w, i / w)
+			var r := Rect2(Vector2(a) * t, Vector2(t, t) * Defs.GENERATOR_SIZE)
+			ci.draw_rect(r, Color(1.0, 0.75, 0.2, alpha), false, 2.0)
+			_draw_small_text(ci, "+%d" % Defs.GENERATOR_OUTPUT, r.get_center(), t * 0.8, Color(1.0, 0.85, 0.3, alpha), UiStyle.FONT_HEAD)
 
 
 ## A door leaf: worn metal with a lit top edge, dark bottom edge and grime.

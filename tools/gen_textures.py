@@ -164,6 +164,129 @@ def wall_face():
     rgb = np.where((v < rail_top)[..., None], paint, np.where((v < rail_bot)[..., None], rail, skirt))
     rgb *= (0.97 + 0.05 * noise(h, w, 0.5, 40))[..., None]
     save("wall_face.png", rgb)
+    return rgb
+
+
+FACE_W, FACE_H = 256, 160
+
+
+def _face_grids():
+    v = np.linspace(0, 1, FACE_H)[:, None] * np.ones((1, FACE_W))
+    x = np.ones((FACE_H, 1)) * np.arange(FACE_W)[None, :]
+    return v, x
+
+
+def _skirting(v, x, top, seed, base=0.2):
+    """Dark base strip used under several wall types."""
+    sv = np.clip((v - top) / (1 - top), 0, 1)
+    sk = col([base, base, base + 0.01]) * (0.9 + 0.15 * noise(FACE_H, FACE_W, 2.0, seed))[..., None]
+    sk += col([0.07, 0.07, 0.07]) * smoothstep(0.7, 0.9, noise(FACE_H, FACE_W, 1.2, seed + 1, ax=10.0))[..., None]
+    sk *= (1 - 0.35 * smoothstep(0.6, 1.0, sv))[..., None]
+    sk *= (1 + 0.35 * smoothstep(0.08, 0.0, sv))[..., None]
+    return sk
+
+
+def face_reinforced(concrete_face):
+    """Dark grey paint with a hazard band above the skirting."""
+    v, x = _face_grids()
+    lum = concrete_face.mean(-1, keepdims=True)
+    rgb = (concrete_face * 0.3 + lum * 0.7) * col([0.58, 0.6, 0.64])
+    band = (v > 0.5) & (v < 0.6)
+    stripe = (((x + v * FACE_H) // 14) % 2) == 0
+    hz = np.where(stripe[..., None], col([0.66, 0.5, 0.1]), col([0.06, 0.06, 0.06])) * (0.8 + 0.3 * noise(FACE_H, FACE_W, 2.0, 700))[..., None]
+    rgb[band] = hz[band]
+    return rgb
+
+
+def face_brick():
+    v, x = _face_grids()
+    top = 0.82
+    bh, bw = 13.0, 42.0
+    row = np.floor(v * FACE_H / bh)
+    bx = (x + (row % 2) * bw / 2) % bw
+    by = (v * FACE_H) % bh
+    mortar = (bx < 3) | (by < 2.5)
+    rng = np.random.default_rng(710)
+    tint = rng.uniform(0.82, 1.12, (int(FACE_H / bh) + 2, int(FACE_W / bw) + 2))
+    t = tint[row.astype(int), ((x + (row % 2) * bw / 2) // bw).astype(int) % tint.shape[1]]
+    brick = col([0.5, 0.27, 0.2]) * (t * (0.85 + 0.25 * noise(FACE_H, FACE_W, 1.4, 711)))[..., None]
+    brick -= col([0.06, 0.05, 0.04]) * smoothstep(0.6, 0.85, noise(FACE_H, FACE_W, 2.0, 712))[..., None]
+    h = np.where(mortar, 0.0, 1.0) * smoothstep(0, 1.5, np.minimum(bx - 3, by - 2.5).clip(0)) + 0.1 * noise(FACE_H, FACE_W, 0.8, 713)
+    rgb = np.where(mortar[..., None], col([0.42, 0.4, 0.37]), brick)
+    rgb *= shade(h, 2.0, wrap=False)[..., None]
+    rgb *= (1 - 0.25 * np.exp(-v / 0.06))[..., None]
+    sk = _skirting(v, x, top, 714, 0.16)
+    return np.where((v < top)[..., None], rgb, sk)
+
+
+def face_tiled():
+    v, x = _face_grids()
+    top = 0.78
+    ts = 26.0
+    tx, ty = x % ts, (v * FACE_H) % ts
+    grout = (tx < 2) | (ty < 2)
+    d = np.minimum(np.minimum(tx - 2, ts - tx), np.minimum(ty - 2, ts - ty)).clip(0)
+    h = smoothstep(0, 3, d)
+    rng = np.random.default_rng(720)
+    tint = rng.uniform(0.95, 1.02, (int(FACE_H / ts) + 2, int(FACE_W / ts) + 2))
+    t = tint[(v * FACE_H // ts).astype(int), (x // ts).astype(int)]
+    tile = col([0.86, 0.88, 0.88]) * t[..., None]
+    tile -= col([0.06, 0.06, 0.05]) * smoothstep(0.6, 0.85, noise(FACE_H, FACE_W, 2.0, 721))[..., None]
+    rgb = np.where(grout[..., None], col([0.55, 0.55, 0.52]), tile)
+    rgb *= shade(h, 1.2, wrap=False)[..., None]
+    rgb *= (1 - 0.22 * np.exp(-v / 0.06))[..., None]
+    # Grimy band of darker tiles at the bottom
+    sk = np.where(grout[..., None], col([0.18, 0.18, 0.18]), col([0.32, 0.33, 0.34]) * t[..., None]) * shade(h, 1.2, wrap=False)[..., None]
+    sk *= (1 - 0.35 * smoothstep(top + 0.12, 1.0, v))[..., None]
+    return np.where((v < top)[..., None], rgb, sk)
+
+
+def face_steel():
+    v, x = _face_grids()
+    top = 0.84
+    pw = 64.0
+    px = x % pw
+    seam = (px < 2) | (px > pw - 2)
+    rib = (np.abs(v - 0.28) < 0.025) | (np.abs(v - 0.62) < 0.025)
+    h = np.where(seam, 0.0, 0.6) + np.where(rib, 0.5, 0.0) + 0.05 * noise(FACE_H, FACE_W, 1.0, 730)
+    for ry in (0.1, 0.45, 0.75):
+        for rx in (6.0, pw - 6.0):
+            r = np.hypot(px - rx, (v - ry) * FACE_H)
+            h = np.maximum(h, np.where(r < 3, 0.9 + np.sqrt(np.clip(1 - (r / 3) ** 2, 0, 1)) * 0.4, 0))
+    steel = col([0.36, 0.38, 0.41]) * (0.85 + 0.25 * noise(FACE_H, FACE_W, 2.2, 731))[..., None]
+    steel += col([0.1, 0.1, 0.1]) * scratches(FACE_H, FACE_W, 50, 732, (5, 25), 1, alpha=0.5)[..., None]
+    rust = smoothstep(0.7, 0.9, noise(FACE_H, FACE_W, 2.0, 733)) * (v[..., ] > 0.5)
+    steel = steel * (1 - 0.4 * rust[..., None]) + col([0.3, 0.17, 0.08]) * (0.4 * rust)[..., None]
+    rgb = steel * shade(h, 2.5, wrap=False)[..., None]
+    rgb *= (1 - 0.25 * np.exp(-v / 0.06))[..., None]
+    sk = _skirting(v, x, top, 734, 0.14)
+    return np.where((v < top)[..., None], rgb, sk)
+
+
+def face_glass():
+    """Observation window: dark metal sill and lintel, glass with reflections."""
+    v, x = _face_grids()
+    lintel, sill = 0.14, 0.78
+    frame = col([0.2, 0.21, 0.22]) * (0.85 + 0.25 * noise(FACE_H, FACE_W, 2.0, 740))[..., None]
+    mull = ((x % 128) < 5) | ((x % 128) > 123)
+    glass = col([0.12, 0.17, 0.2]) * (0.9 + 0.15 * noise(FACE_H, FACE_W, 1.5, 741))[..., None]
+    refl = smoothstep(6, 0, np.abs(((x - v * FACE_H * 0.8) % 90) - 20)) * 0.25
+    refl += smoothstep(3, 0, np.abs(((x - v * FACE_H * 0.8) % 90) - 34)) * 0.12
+    glass += col([0.6, 0.7, 0.75]) * refl[..., None]
+    glass += col([0.05, 0.06, 0.07]) * scratches(FACE_H, FACE_W, 15, 742, (8, 30), 1, alpha=0.4)[..., None]
+    in_glass = (v > lintel) & (v < sill) & ~mull
+    rgb = np.where(in_glass[..., None], glass, frame)
+    edge = (np.abs(v - lintel) < 0.015) | (np.abs(v - sill) < 0.015)
+    rgb[edge] *= 0.4
+    rgb[(v > sill) & (v < sill + 0.03)] *= 1.4   # lit sill edge
+    sk = _skirting(v, x, 0.84, 743, 0.15)
+    return np.where((v < 0.84)[..., None], rgb, sk)
+
+
+def wall_faces_atlas(concrete_face):
+    """All wall faces stacked vertically, in Defs.Wall order (CONCRETE=1 first row)."""
+    rows = [concrete_face, face_reinforced(concrete_face), face_brick(), face_tiled(), face_steel(), face_glass()]
+    save("wall_faces.png", np.concatenate(rows, axis=0))
 
 
 def concrete_floor():
@@ -340,9 +463,9 @@ def door_front(kind):
 
 
 def gate_front():
-    """Large containment gate, 2 tiles wide and 1.25 tiles tall (sticks up above the wall top).
+    """Large containment gate, 3 tiles wide and 1.7 tiles tall (towers above the wall top).
     Heavy surround, header beam with a red band, dark double leaves with angled red trim."""
-    W, H = 400, 250
+    W, H = 600, 340
     yy, xx = np.mgrid[0:H, 0:W].astype(np.float32)
 
     def rect(x0, y0, x1, y1, soft=0.8):
@@ -369,22 +492,22 @@ def gate_front():
     m, d = rect(0, 0, W, H + 20)
     paint(m, col([0.2, 0.195, 0.19]) * (0.8 + 0.3 * grain)[..., None], 0.7 + 0.3 * smoothstep(0, 6, d))
     # Header beam across the top
-    hb, hd = rect(4, 6, W - 4, 44)
+    hb, hd = rect(4, 6, W - 4, 60)
     paint(hb, col([0.26, 0.255, 0.25]) * (0.8 + 0.3 * grain)[..., None], 1.0 + 0.2 * smoothstep(0, 4, hd))
     # Pillars with grooves
-    for px in (10, W - 46):
-        pm, pd = rect(px, 44, px + 36, H + 20)
+    for px in (10, W - 56):
+        pm, pd = rect(px, 60, px + 46, H + 20)
         paint(pm, col([0.18, 0.175, 0.17]) * (0.8 + 0.3 * grain)[..., None], 0.85 + 0.15 * smoothstep(0, 4, pd))
-        for gx in (px + 10, px + 24):
-            g, _ = rect(gx, 50, gx + 2.5, H + 20)
+        for gx in (px + 12, px + 30):
+            g, _ = rect(gx, 66, gx + 3, H + 20)
             paint(g * pm, col([0.06, 0.06, 0.06]), 0.6)
     # Opening and recessed red band below the header
-    op, _ = rect(46, 44, W - 46, H + 20)
+    op, _ = rect(56, 60, W - 56, H + 20)
     paint(op, col([0.03, 0.03, 0.03]), 0.0)
-    rb, _ = rect(46, 48, W - 46, 62)
+    rb, _ = rect(56, 64, W - 56, 84)
     paint(rb, col([0.42, 0.07, 0.06]) * (0.75 + 0.35 * fine)[..., None], 0.3)
     # Double leaves
-    lx0, lx1, ly0 = 56, W - 56, 66
+    lx0, lx1, ly0 = 68, W - 68, 90
     for x0, x1 in ((lx0, W / 2 - 3), (W / 2 + 3, lx1)):
         lm, ld = rect(x0, ly0, x1, H + 20)
         paint(lm, col([0.12, 0.12, 0.125]) * (0.8 + 0.3 * grain)[..., None], 0.5 + 0.1 * smoothstep(0, 4, ld))
@@ -397,10 +520,10 @@ def gate_front():
     for side in (-1, 1):
         outer = lx0 + 22 if side < 0 else lx1 - 22
         inner = W / 2 - 18 if side < 0 else W / 2 + 18
-        tm = np.maximum(seg((outer, ly0 + 22), (inner, mid), 9), seg((inner, mid), (outer, H - 18), 9))
+        tm = np.maximum(seg((outer, ly0 + 26), (inner, mid), 12), seg((inner, mid), (outer, H - 22), 12))
         paint(tm, red, 0.62)
     # Threshold
-    th, _ = rect(46, H - 10, W - 46, H + 20)
+    th, _ = rect(56, H - 12, W - 56, H + 20)
     paint(th, col([0.3, 0.3, 0.3]) * (0.8 + 0.3 * noise(H, W, 1.0, 502, ax=10))[..., None], 0.55)
 
     alb += col([0.07, 0.07, 0.07]) * scratches(H, W, 80, 503, (5, 35), 1, alpha=0.5)[..., None]
@@ -482,6 +605,92 @@ def lift_platform():
     save("lift_platform.png", rgb)
 
 
+def freight_platform():
+    """3x3-tile freight lift: heavy frame, wide hazard band, thick deck plates, corner posts."""
+    s = 384
+    yy, xx = np.mgrid[0:s, 0:s].astype(np.float32)
+    d = np.minimum(np.minimum(xx, s - 1 - xx), np.minimum(yy, s - 1 - yy))
+    grain = noise(s, s, 2.3, 620)
+    h = np.zeros((s, s), np.float32)
+    alb = np.zeros((s, s, 3), np.float32)
+    frame = d < 18
+    alb[frame] = (col([0.19, 0.19, 0.2]) * (0.85 + 0.25 * grain)[..., None])[frame]
+    h[frame] = (0.8 + 0.2 * smoothstep(0, 5, d))[frame]
+    band = (d >= 18) & (d < 40)
+    stripe = (((xx + yy) // 18) % 2) == 0
+    hz = np.where(stripe[..., None], col([0.78, 0.6, 0.1]), col([0.06, 0.06, 0.06])) * (0.8 + 0.3 * grain)[..., None]
+    alb[band] = hz[band]
+    h[band] = 0.55
+    gap = (d >= 40) & (d < 45)
+    alb[gap] = 0.02
+    deck = d >= 45
+    # Deck: wide plates with diamond tread
+    c = 18.0
+    u, v = (xx % c) - c / 2, (yy % c) - c / 2
+    flip = (((xx // c) + (yy // c)) % 2) == 1
+    ru = np.where(flip, (u + v), (u - v)) * 0.7071
+    rv = np.where(flip, (u - v), (u + v)) * 0.7071
+    bump = np.sqrt(np.clip(1 - (ru / 7) ** 2 - (rv / 1.8) ** 2, 0, 1))
+    plate = ((xx - 45) % 98 < 3) | ((yy - 45) % 98 < 3)
+    deck_h = np.where(plate, 0.0, 0.4 + bump * 0.5)
+    alb[deck] = (col([0.4, 0.42, 0.45]) * (0.82 + 0.25 * grain)[..., None])[deck]
+    alb[deck & plate] = 0.08
+    h[deck] = deck_h[deck]
+    # Corner guide posts
+    for cx in (60, s - 60):
+        for cy in (60, s - 60):
+            r = np.hypot(xx - cx, yy - cy)
+            post = r < 11
+            alb[post] = [0.32, 0.33, 0.35]
+            h[post] = (1.2 + np.sqrt(np.clip(1 - (r / 11) ** 2, 0, 1)))[post]
+    rgb = alb * shade(h, 3.0, wrap=False)[..., None]
+    rgb += col([0.08, 0.08, 0.08]) * scratches(s, s, 120, 621, (6, 40), 1, alpha=0.5)[..., None]
+    save("lift_freight.png", rgb)
+
+
+def generator_top():
+    """2x2 diesel generator seen from above: housing, radiator grille, exhaust stack, warning panel."""
+    s = 256
+    yy, xx = np.mgrid[0:s, 0:s].astype(np.float32)
+    d = np.minimum(np.minimum(xx - 10, s - 11 - xx), np.minimum(yy - 14, s - 15 - yy))
+    body = d >= 0
+    grain = noise(s, s, 2.3, 640)
+    h = np.where(body, 0.6 + 0.4 * smoothstep(0, 8, d), 0.0)
+    alb = np.zeros((s, s, 3), np.float32) + 0.05
+    alb[body] = (col([0.28, 0.33, 0.27]) * (0.8 + 0.3 * grain)[..., None])[body]   # olive housing
+    # Radiator grille on the left
+    grille = body & (xx > 24) & (xx < 100) & (yy > 30) & (yy < s - 30)
+    slats = ((yy // 7) % 2) == 0
+    alb[grille] = np.where(slats[..., None], col([0.12, 0.13, 0.12]), col([0.3, 0.32, 0.3]))[grille]
+    h[grille] = np.where(slats, 0.6, 0.9)[grille]
+    # Exhaust stack
+    r = np.hypot(xx - 190, yy - 66)
+    stack = r < 18
+    alb[stack] = 0.1
+    h[stack] = 1.4
+    rim = (r >= 18) & (r < 22)
+    alb[rim] = [0.35, 0.35, 0.36]
+    h[rim] = 1.5
+    # Control panel with warning stripes
+    pnl = body & (xx > 130) & (xx < 230) & (yy > 130) & (yy < 220)
+    alb[pnl] = [0.14, 0.14, 0.15]
+    h[pnl] = 0.95
+    hz = body & (xx > 135) & (xx < 225) & (yy > 200) & (yy < 214)
+    stripe = (((xx + yy) // 8) % 2) == 0
+    alb[hz] = np.where(stripe[..., None], col([0.8, 0.6, 0.1]), col([0.05, 0.05, 0.05]))[hz]
+    for gx, colr in ((155, [0.15, 0.7, 0.25]), (180, [0.85, 0.15, 0.1]), (205, [0.85, 0.6, 0.1])):
+        rr = np.hypot(xx - gx, yy - 160)
+        alb[rr < 7] = colr
+        h[rr < 7] = 1.1
+    rgb = alb * shade(h, 2.5, wrap=False)[..., None]
+    rgb += col([0.07, 0.07, 0.07]) * (scratches(s, s, 60, 641, (5, 30), 1, alpha=0.5) * body)[..., None]
+    a = np.where(d >= -2, 255, 0).astype(np.uint8)
+    img = Image.fromarray((np.clip(rgb, 0, 1) * 255 + 0.5).astype(np.uint8), "RGB")
+    img.putalpha(Image.fromarray(a))
+    img.save(os.path.join(OUT, "generator.png"))
+    print("wrote generator.png", s, "x", s)
+
+
 def button_panel():
     """Wall-mounted door control box: small screen and a red push button."""
     w, h = 48, 68
@@ -509,7 +718,7 @@ def button_panel():
 if __name__ == "__main__":
     os.makedirs(OUT, exist_ok=True)
     wall_cap()
-    wall_face()
+    wall_faces_atlas(wall_face())
     concrete_floor()
     tile_floor()
     steel_floor()
@@ -519,4 +728,6 @@ if __name__ == "__main__":
     gate_front()
     keycard_reader()
     lift_platform()
+    freight_platform()
+    generator_top()
     button_panel()
