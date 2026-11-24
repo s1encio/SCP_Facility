@@ -2,7 +2,8 @@ class_name Facility
 extends RefCounted
 ## Grid data model of the facility. Pure data, no rendering.
 ##
-## Every cell has four layers: floor, wall, door and zone.
+## Every cell has five layers: terrain, floor, wall, door and zone.
+## Terrain (rock, jungle, water...) blocks building until cleared.
 ## Walls and doors are mutually exclusive; zones only exist on open cells.
 ## Rooms are connected areas of the same zone, recomputed after edits.
 
@@ -12,6 +13,8 @@ var floors := PackedByteArray()
 var walls := PackedByteArray()
 var doors := PackedByteArray()
 var zones := PackedByteArray()
+var terrain := PackedByteArray()
+var location_id: String = Locations.DEFAULT_ID
 
 ## Each room: {"id", "zone", "cells": Array[Vector2i], "center": Vector2, "issues": Array[String]}
 var rooms: Array[Dictionary] = []
@@ -26,6 +29,8 @@ func _init(w: int = Defs.MAP_W, h: int = Defs.MAP_H) -> void:
 	walls.resize(n)
 	doors.resize(n)
 	zones.resize(n)
+	terrain.resize(n)
+	terrain.fill(0)
 	floors.fill(0)
 	walls.fill(0)
 	doors.fill(0)
@@ -44,7 +49,7 @@ func idx(c: Vector2i) -> int:
 
 func get_cell(c: Vector2i) -> Dictionary:
 	var i := idx(c)
-	return {"floor": floors[i], "wall": walls[i], "door": doors[i], "zone": zones[i]}
+	return {"floor": floors[i], "wall": walls[i], "door": doors[i], "zone": zones[i], "terrain": terrain[i]}
 
 
 func set_cell(c: Vector2i, d: Dictionary) -> void:
@@ -53,6 +58,7 @@ func set_cell(c: Vector2i, d: Dictionary) -> void:
 	walls[i] = d["wall"]
 	doors[i] = d["door"]
 	zones[i] = d["zone"]
+	terrain[i] = d.get("terrain", terrain[i])
 
 
 func is_solid(c: Vector2i) -> bool:
@@ -60,6 +66,14 @@ func is_solid(c: Vector2i) -> bool:
 		return false
 	var i := idx(c)
 	return walls[i] != 0 or doors[i] != 0
+
+
+func is_blocked(c: Vector2i) -> bool:
+	return in_bounds(c) and terrain[idx(c)] != Defs.Terrain.OPEN
+
+
+func location() -> Dictionary:
+	return Locations.get_location(location_id)
 
 
 ## A door must sit in a wall line: solid on both left+right, or both up+down.
@@ -180,13 +194,14 @@ func _evaluate_room(room: Dictionary) -> Array[String]:
 
 func to_dict() -> Dictionary:
 	return {
-		"version": 1,
 		"width": width,
+		"location": location_id,
 		"height": height,
 		"floors": Marshalls.raw_to_base64(floors),
 		"walls": Marshalls.raw_to_base64(walls),
 		"doors": Marshalls.raw_to_base64(doors),
 		"zones": Marshalls.raw_to_base64(zones),
+		"terrain": Marshalls.raw_to_base64(terrain),
 	}
 
 
@@ -199,6 +214,9 @@ static func from_dict(d: Dictionary) -> Facility:
 		"doors": Marshalls.base64_to_raw(d["doors"]),
 		"zones": Marshalls.base64_to_raw(d["zones"]),
 	}
+	if d.has("terrain"):
+		layers["terrain"] = Marshalls.base64_to_raw(d["terrain"])
+	f.location_id = String(d.get("location", Locations.DEFAULT_ID))
 	for key: String in layers:
 		var raw: PackedByteArray = layers[key]
 		if raw.size() != n:
@@ -208,5 +226,74 @@ static func from_dict(d: Dictionary) -> Facility:
 	f.walls = layers["walls"]
 	f.doors = layers["doors"]
 	f.zones = layers["zones"]
+	if layers.has("terrain"):
+		f.terrain = layers["terrain"]
 	f.recompute_rooms()
 	return f
+
+
+# ---------------------------------------------------------------- terrain generation
+
+## Creates an empty site for a location, with procedurally generated terrain.
+static func generate(loc: Dictionary, seed_value: int) -> Facility:
+	var size: Vector2i = loc["size"]
+	var f := Facility.new(size.x, size.y)
+	f.location_id = loc["id"]
+	var center := Vector2(size) / 2.0
+	var clear_radius := 13.0
+
+	var rock_noise := FastNoiseLite.new()
+	rock_noise.seed = seed_value
+	rock_noise.frequency = 0.07
+	rock_noise.fractal_octaves = 3
+	var water_noise := FastNoiseLite.new()
+	water_noise.seed = seed_value + 101
+	water_noise.frequency = 0.035
+	water_noise.fractal_octaves = 2
+
+	var in_clearing := func(x: int, y: int) -> bool:
+		return Vector2(x + 0.5, y + 0.5).distance_to(center) < clear_radius
+
+	match String(loc["shape"]):
+		"island":
+			for y in size.y:
+				for x in size.x:
+					var d := Vector2((x + 0.5 - center.x) / (size.x * 0.5), (y + 0.5 - center.y) / (size.y * 0.5))
+					var edge := 0.8 + water_noise.get_noise_2d(x, y) * 0.25
+					if d.length() > edge:
+						f.terrain[y * size.x + x] = Defs.Terrain.WATER
+		"river":
+			var phase := float(seed_value % 628) / 100.0
+			for x in size.x:
+				var cy := size.y * 0.8 + sin(x * 0.07 + phase) * size.y * 0.1 \
+					+ water_noise.get_noise_1d(x) * 6.0
+				var half_width := 2.0 + (water_noise.get_noise_1d(x + 500) + 1.0)
+				for y in size.y:
+					if absf(y + 0.5 - cy) < half_width:
+						f.terrain[y * size.x + x] = Defs.Terrain.WATER
+		_:
+			f._scatter(water_noise, float(loc["water"]), Defs.Terrain.WATER, in_clearing)
+
+	f._scatter(rock_noise, float(loc["rock"]), Defs.Terrain.OBSTACLE, in_clearing)
+	return f
+
+
+## Marks the highest-noise `density` fraction of open cells with `kind`.
+func _scatter(noise: FastNoiseLite, density: float, kind: int, excluded: Callable) -> void:
+	if density <= 0.0:
+		return
+	var values := PackedFloat32Array()
+	values.resize(width * height)
+	var sorted: Array[float] = []
+	for y in height:
+		for x in width:
+			var v := noise.get_noise_2d(x, y)
+			values[y * width + x] = v
+			sorted.append(v)
+	sorted.sort()
+	var threshold: float = sorted[clampi(int((1.0 - density) * sorted.size()), 0, sorted.size() - 1)]
+	for y in height:
+		for x in width:
+			var i := y * width + x
+			if values[i] > threshold and terrain[i] == Defs.Terrain.OPEN and not excluded.call(x, y):
+				terrain[i] = kind

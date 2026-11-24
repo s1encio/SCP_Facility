@@ -18,15 +18,25 @@ func _draw() -> void:
 	var t := float(Defs.TILE)
 	var w := facility.width
 	var h := facility.height
-	draw_rect(Rect2(0, 0, w * t, h * t), Defs.GROUND_COLOR)
+	var loc := facility.location()
+	var ground: Color = loc["ground"]
+	draw_rect(Rect2(0, 0, w * t, h * t), ground)
 
 	for y in h:
 		for x in w:
 			var i := y * w + x
 			var r := Rect2(x * t, y * t, t, t)
 			var f := int(facility.floors[i])
-			if f != Defs.Floor.GROUND:
+			var ter := int(facility.terrain[i])
+			if ter == Defs.Terrain.WATER:
+				_draw_water(r, Vector2i(x, y), loc["water_color"])
+			elif ter == Defs.Terrain.OBSTACLE:
+				_draw_obstacle(r, x, y, loc)
+			elif f != Defs.Floor.GROUND:
 				_draw_floor(r, f, x, y)
+			else:
+				var v := float(_hash(x, y) % 9) * 0.008 - 0.03
+				draw_rect(r, ground.lightened(v) if v > 0 else ground.darkened(-v))
 			var z := int(facility.zones[i])
 			if z != Defs.Zone.NONE:
 				draw_rect(r, Defs.ZONES[z]["color"])
@@ -50,6 +60,49 @@ func _draw() -> void:
 
 	# Map border
 	draw_rect(Rect2(0, 0, w * t, h * t), Color(0.9, 0.75, 0.1, 0.6), false, 3.0)
+
+
+static func _hash(x: int, y: int) -> int:
+	return absi((x * 73856093) ^ (y * 19349663)) % 1009
+
+
+func _draw_water(r: Rect2, c: Vector2i, col: Color) -> void:
+	draw_rect(r, col)
+	# Lighter shoreline where water meets land
+	var shore := col.lightened(0.25)
+	for d in Defs.DIRS:
+		var n := c + d
+		if facility.in_bounds(n) and facility.terrain[facility.idx(n)] != Defs.Terrain.WATER:
+			_draw_cell_edge(c, d, shore)
+	if _hash(c.x, c.y) % 5 == 0:
+		var p := r.position + Vector2(6 + _hash(c.y, c.x) % 14, 10 + _hash(c.x + 7, c.y) % 12)
+		draw_line(p, p + Vector2(8, 0), col.lightened(0.15), 1.0)
+
+
+func _draw_obstacle(r: Rect2, x: int, y: int, loc: Dictionary) -> void:
+	var ground: Color = loc["ground"]
+	var col: Color = loc["obstacle_color"]
+	var hv := _hash(x, y)
+	match String(loc["style"]):
+		"trees":
+			draw_rect(r, ground.darkened(0.25))
+			var t := r.size.x
+			var c1 := r.position + Vector2(t * (0.3 + (hv % 5) * 0.04), t * (0.35 + (hv % 3) * 0.05))
+			var c2 := r.position + Vector2(t * (0.68 - (hv % 4) * 0.03), t * (0.62 + (hv % 2) * 0.06))
+			draw_circle(c2, t * 0.3, col.darkened(0.2))
+			draw_circle(c1, t * 0.34, col)
+			draw_circle(c1 - Vector2(3, 3), t * 0.14, col.lightened(0.15))
+		"ice":
+			draw_rect(r, col.darkened(float(hv % 4) * 0.03))
+			draw_line(r.position + Vector2(4, r.size.y * 0.7), r.position + Vector2(r.size.x - 6, r.size.y * 0.3),
+				col.lightened(0.4), 2.0)
+			draw_rect(r, col.darkened(0.15), false, 1.0)
+		_:
+			draw_rect(r, ground.darkened(0.15))
+			var inset := r.grow(-2.0 - float(hv % 3))
+			draw_rect(inset, col.darkened(float(hv % 5) * 0.04))
+			draw_line(inset.position + Vector2(2, 2), inset.position + Vector2(inset.size.x - 3, 2), col.lightened(0.2), 2.0)
+			draw_line(inset.position + Vector2(2, inset.size.y - 1), inset.end - Vector2(1, 1), col.darkened(0.35), 2.0)
 
 
 func _draw_floor(r: Rect2, f: int, x: int, y: int) -> void:

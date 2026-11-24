@@ -1,55 +1,83 @@
 extends SceneTree
-## Builds a small demo facility and saves a screenshot. Needs a display (not --headless):
-##   godot --path . --script res://tests/screenshot.gd -- out.png
+## Renders screenshots of each screen. Needs a display (not --headless):
+##   godot --path . --script res://tests/screenshot.gd -- <output_dir>
+
+var out_dir := "user://"
+
 
 func _initialize() -> void:
-	var out := "user://screenshot.png"
 	var args := OS.get_cmdline_user_args()
 	if not args.is_empty():
-		out = args[0]
-	var game: Node2D = load("res://scenes/main.tscn").instantiate()
+		out_dir = args[0]
+	var gs: Node = root.get_node("GameState")
+
+	# Main menu
+	var menu: Node = load("res://scenes/main_menu.tscn").instantiate()
+	root.add_child(menu)
+	await _shot("menu_main.png")
+	menu.queue_free()
+
+	# New game: world map with a location selected
+	var ng: Node = load("res://scenes/new_game.tscn").instantiate()
+	root.add_child(ng)
+	await process_frame
+	ng._map.select("alps")
+	await _shot("menu_new_game.png")
+	ng.queue_free()
+
+	# In game, Swiss Alps with a few rooms
+	gs.pending_new = {"location": "alps", "name": "Site-42", "seed": 4242}
+	var game: Node2D = load("res://scenes/game.tscn").instantiate()
 	root.add_child(game)
 	await process_frame
 	var T = game.Tool
+	var c := Vector2i(game.facility.width / 2, game.facility.height / 2)
+	_b(game, T.FLOOR, Defs.Floor.CONCRETE, c + Vector2i(-10, 2), c + Vector2i(10, 4))
+	_b(game, T.ZONE, Defs.Zone.CORRIDOR, c + Vector2i(-10, 2), c + Vector2i(10, 4))
+	_b(game, T.FLOOR, Defs.Floor.REINFORCED, c + Vector2i(-8, -4), c + Vector2i(-4, 0))
+	_b(game, T.WALL, Defs.Wall.REINFORCED, c + Vector2i(-9, -5), c + Vector2i(-3, 1))
+	_b(game, T.ZONE, Defs.Zone.CONTAINMENT, c + Vector2i(-8, -4), c + Vector2i(-4, 0))
+	_b(game, T.DOOR, Defs.Door.CONTAINMENT, c + Vector2i(-6, 1), c + Vector2i(-6, 1))
+	_b(game, T.FLOOR, Defs.Floor.TILE, c + Vector2i(0, -4), c + Vector2i(6, 0))
+	_b(game, T.WALL, Defs.Wall.CONCRETE, c + Vector2i(-1, -5), c + Vector2i(7, 1))
+	_b(game, T.ZONE, Defs.Zone.LAB, c + Vector2i(0, -4), c + Vector2i(6, 0))
+	game.select_tool(T.ERASE)
+	game.select_subtype(game.Erase.TERRAIN)
+	game.camera.position = Vector2(c) * Defs.TILE
+	game.camera.zoom = Vector2(0.8, 0.8)
+	await _shot("game_alps.png")
 
-	# Corridor
-	_b(game, T.FLOOR, Defs.Floor.CONCRETE, Vector2i(8, 17), Vector2i(40, 19))
-	_b(game, T.ZONE, Defs.Zone.CORRIDOR, Vector2i(8, 17), Vector2i(40, 19))
-	# Containment cell (valid)
-	_b(game, T.FLOOR, Defs.Floor.REINFORCED, Vector2i(10, 10), Vector2i(14, 14))
-	_b(game, T.WALL, Defs.Wall.REINFORCED, Vector2i(9, 9), Vector2i(15, 16))
-	_b(game, T.FLOOR, Defs.Floor.REINFORCED, Vector2i(10, 15), Vector2i(14, 15))
-	_b(game, T.ZONE, Defs.Zone.CONTAINMENT, Vector2i(10, 10), Vector2i(14, 15))
-	_b(game, T.DOOR, Defs.Door.CONTAINMENT, Vector2i(12, 16), Vector2i(12, 16))
-	# D-class cells (one valid, one with standard door)
-	for i in 3:
-		var x := 17 + i * 4
-		_b(game, T.FLOOR, Defs.Floor.CONCRETE, Vector2i(x + 1, 11), Vector2i(x + 3, 15))
-		_b(game, T.WALL, Defs.Wall.CONCRETE, Vector2i(x, 10), Vector2i(x + 4, 16))
-		_b(game, T.ZONE, Defs.Zone.DCLASS, Vector2i(x + 1, 11), Vector2i(x + 3, 15))
-		_b(game, T.DOOR, Defs.Door.SECURITY if i < 2 else Defs.Door.STANDARD, Vector2i(x + 2, 16), Vector2i(x + 2, 16))
-	# Lab
-	_b(game, T.FLOOR, Defs.Floor.TILE, Vector2i(10, 21), Vector2i(17, 26))
-	_b(game, T.WALL, Defs.Wall.CONCRETE, Vector2i(9, 20), Vector2i(18, 27))
-	_b(game, T.ZONE, Defs.Zone.LAB, Vector2i(10, 21), Vector2i(17, 26))
-	_b(game, T.DOOR, Defs.Door.SECURITY, Vector2i(13, 20), Vector2i(13, 20))
-	# Office, unfinished (no door)
-	_b(game, T.FLOOR, Defs.Floor.CONCRETE, Vector2i(21, 21), Vector2i(26, 25))
-	_b(game, T.WALL, Defs.Wall.CONCRETE, Vector2i(20, 20), Vector2i(27, 26))
-	_b(game, T.ZONE, Defs.Zone.OFFICE, Vector2i(21, 21), Vector2i(26, 25))
+	game.pause_menu.open("Site-42")
+	await _shot("game_pause.png")
+	game.pause_menu.close()
+	game.queue_free()
 
-	game.select_tool(T.WALL)
-	game.camera.position = Vector2(24, 18) * Defs.TILE
-	game.camera.zoom = Vector2(1.25, 1.25)
-	for i in 10:
+	# Overviews of other locations
+	for id in ["amazon", "atoll", "siberia"]:
+		gs.pending_new = {"location": id, "name": "Site-%s" % id, "seed": 77}
+		var g: Node2D = load("res://scenes/game.tscn").instantiate()
+		root.add_child(g)
 		await process_frame
-	var img := root.get_texture().get_image()
-	img.save_png(out)
-	print("saved ", out)
+		g.camera.position = Vector2(g.facility.width, g.facility.height) * Defs.TILE / 2.0
+		g.camera.zoom = Vector2(0.42, 0.42)
+		await _shot("game_%s.png" % id)
+		g.queue_free()
 	quit()
 
 
+func _shot(file: String) -> void:
+	for i in 8:
+		await process_frame
+	var img := root.get_texture().get_image()
+	img.save_png(out_dir.path_join(file))
+	print("saved ", file)
+
+
 func _b(game: Node2D, tool: int, sub: int, a: Vector2i, b: Vector2i) -> void:
+	# Clear terrain first so the demo layout always fits
+	game.select_tool(game.Tool.ERASE)
+	game.select_subtype(game.Erase.TERRAIN)
+	game.build(a, b)
 	game.select_tool(tool)
 	game.select_subtype(sub)
 	game.build(a, b)

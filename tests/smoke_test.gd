@@ -6,7 +6,7 @@ var _failures := 0
 
 
 func _initialize() -> void:
-	var game: Node2D = load("res://scenes/main.tscn").instantiate()
+	var game: Node2D = load("res://scenes/game.tscn").instantiate()
 	root.add_child(game)
 	await process_frame
 	await process_frame
@@ -24,7 +24,9 @@ func check(cond: bool, what: String) -> void:
 
 
 func _run(game: Node2D) -> void:
+	var GameState: Node = root.get_node("GameState")
 	var T = game.Tool
+	game.set_facility(Facility.new(), Defs.START_MONEY)
 	var f: Facility = game.facility
 	var start_money: int = game.money
 
@@ -94,18 +96,57 @@ func _run(game: Node2D) -> void:
 	check(f.walls[f.idx(Vector2i(50, 50))] == 0, "nothing built when broke")
 	game.money = 20000
 
-	print("Save / load round trip:")
+	print("Save slots:")
+	game.site_name = "Test Site 99"
 	game.save_game()
-	var walls_before: PackedByteArray = f.walls.duplicate()
-	var money_saved: int = game.money
-	game.new_game()
-	check(game.facility.rooms.is_empty(), "new game is empty")
-	game.load_game()
-	check(game.facility.walls == walls_before, "walls restored")
-	check(game.money == money_saved, "money restored")
-	var loaded_room: Dictionary = game.facility.room_for_cell(Vector2i(12, 12))
+	var path: String = GameState.slot_path("Test Site 99")
+	check(path.ends_with("test_site_99.json"), "slot path is slugified: %s" % path)
+	var saves: Array = GameState.list_saves()
+	check(saves.any(func(sv: Dictionary) -> bool: return sv["path"] == path), "save appears in slot list")
+	var data: Dictionary = GameState.read_save(path)
+	var loaded := Facility.from_dict(data["facility"])
+	check(loaded.walls == f.walls, "walls restored")
+	check(int(data["money"]) == game.money, "money restored")
+	var loaded_room := loaded.room_for_cell(Vector2i(12, 12))
 	check(not loaded_room.is_empty() and loaded_room["issues"].is_empty(), "containment cell still operational after load")
+	GameState.delete_save(path)
+	check(not FileAccess.file_exists(path), "save deleted")
 
-	print("Rendering does not crash:")
-	game.view.queue_redraw()
-	game.overlay.queue_redraw()
+	print("Locations and terrain:")
+	for loc: Dictionary in Locations.LIST:
+		var g := Facility.generate(loc, 1234)
+		var blocked := 0
+		for v in g.terrain:
+			if v != 0:
+				blocked += 1
+		var center := Vector2i(g.width / 2, g.height / 2)
+		check(not g.is_blocked(center) and blocked > 0 and blocked < g.terrain.size() * 0.6,
+			"%s: %dx%d, %d%% blocked, centre clear" % [loc["id"], g.width, g.height, blocked * 100 / g.terrain.size()])
+	var g2 := Facility.generate(Locations.get_location("alps"), 7)
+	var g3 := Facility.generate(Locations.get_location("alps"), 7)
+	check(g2.terrain == g3.terrain, "generation is deterministic per seed")
+
+	var alps := Facility.generate(Locations.get_location("alps"), 99)
+	game.set_facility(alps, 50000)
+	var rock := Vector2i(-1, -1)
+	for i in alps.terrain.size():
+		if alps.terrain[i] == Defs.Terrain.OBSTACLE:
+			rock = Vector2i(i % alps.width, i / alps.width)
+			break
+	game.select_tool(T.FLOOR)
+	check(not game.build(rock, rock), "cannot build on rock")
+	game.select_tool(T.ERASE)
+	game.select_subtype(game.Erase.TERRAIN)
+	var m2: int = game.money
+	check(game.build(rock, rock), "clear rock with erase tool")
+	check(game.money == m2 - Locations.CLEAR_COST, "clearing costs $%d" % Locations.CLEAR_COST)
+	check(not alps.is_blocked(rock), "rock removed")
+	game.undo()
+	check(alps.is_blocked(rock) and game.money == m2, "undo restores rock and money")
+
+	print("Menus instantiate:")
+	for scene_path in ["res://scenes/main_menu.tscn", "res://scenes/new_game.tscn"]:
+		var sc: Node = load(scene_path).instantiate()
+		root.add_child(sc)
+		check(sc.is_inside_tree(), scene_path)
+		sc.queue_free()

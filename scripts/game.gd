@@ -1,8 +1,9 @@
 extends Node2D
 ## Main controller: owns the facility, handles build tools, money, undo and save/load.
+## Starts from GameState.pending_new / pending_load (set by the menus).
 
 enum Tool { INSPECT, FLOOR, WALL, DOOR, ZONE, ERASE }
-enum Erase { STRUCTURES, ZONES, FLOORS, ALL }
+enum Erase { STRUCTURES, ZONES, FLOORS, ALL, TERRAIN }
 
 const TOOL_INFO := [
 	["Inspect", "1"], ["Floor", "2"], ["Wall", "3"], ["Door", "4"], ["Zones", "5"], ["Erase", "6"],
@@ -19,6 +20,7 @@ const MAX_UNDO := 100
 
 var facility: Facility
 var money: int = Defs.START_MONEY
+var site_name := "Site-01"
 var tool: int = Tool.INSPECT
 var subtype: int = 0
 
@@ -29,15 +31,17 @@ var _dragging := false
 var _drag_start := Vector2i.ZERO
 var _plan: Dictionary = {}
 var _undo: Array[Dictionary] = []
+var _dirty := false
 
 var view: WorldView
 var overlay: Overlay
 var camera: FacilityCamera
 var hud: Hud
+var pause_menu: PauseMenu
 
 
 func _ready() -> void:
-	facility = Facility.new()
+	var welcome := _init_from_game_state()
 
 	view = WorldView.new()
 	view.facility = facility
@@ -48,8 +52,6 @@ func _ready() -> void:
 	add_child(overlay)
 
 	camera = FacilityCamera.new()
-	camera.world_size = Vector2(facility.width, facility.height) * Defs.TILE
-	camera.position = camera.world_size / 2.0
 	add_child(camera)
 	camera.make_current()
 
@@ -60,9 +62,46 @@ func _ready() -> void:
 	hud.subtype_selected.connect(select_subtype)
 	hud.action_requested.connect(_on_action)
 
+	pause_menu = PauseMenu.new()
+	pause_menu.is_dirty = func() -> bool: return _dirty
+	pause_menu.save_requested.connect(func() -> void:
+		save_game()
+		pause_menu.close())
+	add_child(pause_menu)
+
+	Settings.changed.connect(_apply_settings)
+	_apply_settings()
 	select_tool(Tool.INSPECT)
-	_refresh_all()
-	hud.flash("Welcome, Site Director. Build your first containment cell.", Color(0.95, 0.78, 0.15))
+	_on_facility_replaced()
+	hud.flash(welcome, UiStyle.ACCENT)
+
+
+## Builds the facility from what the menus asked for. Returns a welcome message.
+func _init_from_game_state() -> String:
+	var gs := GameState
+	if gs.pending_load != "":
+		var data := gs.read_save(gs.pending_load)
+		gs.pending_load = ""
+		var loaded: Facility = Facility.from_dict(data["facility"]) if not data.is_empty() else null
+		if loaded:
+			facility = loaded
+			money = int(data.get("money", Defs.START_MONEY))
+			site_name = String(data.get("site_name", "Site"))
+			return "%s loaded. Welcome back, Site Director." % site_name
+	var opts := gs.pending_new
+	gs.pending_new = {}
+	var loc := Locations.get_location(String(opts.get("location", Locations.DEFAULT_ID)))
+	facility = Facility.generate(loc, int(opts.get("seed", 1)))
+	money = int(loc["money"])
+	site_name = String(opts.get("name", "Site-01"))
+	return "%s established in %s. Build your first containment cell." % [site_name, loc["name"]]
+
+
+func _apply_settings() -> void:
+	view.show_grid = Settings.show_grid
+	view.queue_redraw()
+	camera.speed_multiplier = Settings.pan_speed
+	camera.edge_scroll = Settings.edge_scroll
 
 
 # ---------------------------------------------------------------- tools
@@ -123,6 +162,9 @@ func _subtype_options(t: int) -> Array:
 				{"id": Erase.ZONES, "label": "Zones", "color": Color(0.8, 0.3, 0.3)},
 				{"id": Erase.FLOORS, "label": "Floors", "color": Color(0.8, 0.3, 0.3)},
 				{"id": Erase.ALL, "label": "Everything", "color": Color(1.0, 0.2, 0.2)},
+				{"id": Erase.TERRAIN, "label": "Clear %s  $%d" % [facility.location()["obstacle"], Locations.CLEAR_COST],
+					"color": facility.location()["obstacle_color"],
+					"tooltip": "Remove natural obstacles so you can build. Water cannot be cleared."},
 			]
 	return out
 
@@ -158,6 +200,9 @@ func plan_action(a: Vector2i, b: Vector2i) -> Dictionary:
 			continue
 		var before := facility.get_cell(c)
 		var after := before.duplicate()
+		if tool != Tool.ERASE and facility.is_blocked(c):
+			blocked.append(c)
+			continue
 		match tool:
 			Tool.FLOOR:
 				after["floor"] = subtype
@@ -184,17 +229,21 @@ func plan_action(a: Vector2i, b: Vector2i) -> Dictionary:
 					after["zone"] = 0
 				if subtype == Erase.FLOORS or subtype == Erase.ALL:
 					after["floor"] = 0
+				if subtype == Erase.TERRAIN and before["terrain"] == Defs.Terrain.OBSTACLE:
+					after["terrain"] = Defs.Terrain.OPEN
 		if _same_cell(before, after):
 			continue
 		var delta := Defs.cell_value(after) - Defs.cell_value(before)
 		cost += delta if delta > 0 else int(delta * Defs.REFUND_RATE)
+		if after["terrain"] != before["terrain"]:
+			cost += Locations.CLEAR_COST
 		changes.append({"cell": c, "before": before, "after": after})
 	return {"changes": changes, "cost": cost, "blocked": blocked}
 
 
 static func _same_cell(a: Dictionary, b: Dictionary) -> bool:
 	return a["floor"] == b["floor"] and a["wall"] == b["wall"] \
-		and a["door"] == b["door"] and a["zone"] == b["zone"]
+		and a["door"] == b["door"] and a["zone"] == b["zone"] and a["terrain"] == b["terrain"]
 
 
 ## Plans and applies an action. Returns true if anything was built.
@@ -205,7 +254,7 @@ func build(a: Vector2i, b: Vector2i) -> bool:
 	if changes.is_empty():
 		var blocked: Array = plan["blocked"]
 		if not blocked.is_empty():
-			hud.flash("Doors must be placed in a wall, between two wall segments.", Color(1, 0.5, 0.4))
+			hud.flash(_blocked_reason(blocked[0]), Color(1, 0.5, 0.4))
 		return false
 	var cost: int = plan["cost"]
 	if cost > money:
@@ -215,6 +264,7 @@ func build(a: Vector2i, b: Vector2i) -> bool:
 		facility.set_cell(ch["cell"], ch["after"])
 	money -= cost
 	_undo.append({"changes": changes, "cost": cost})
+	_dirty = true
 	if _undo.size() > MAX_UNDO:
 		_undo.pop_front()
 	_after_change()
@@ -231,8 +281,17 @@ func undo() -> void:
 		var ch: Dictionary = changes[i]
 		facility.set_cell(ch["cell"], ch["before"])
 	money += int(entry["cost"])
+	_dirty = true
 	_after_change()
 	hud.flash("Undone")
+
+
+func _blocked_reason(c: Vector2i) -> String:
+	if facility.is_blocked(c):
+		if facility.terrain[facility.idx(c)] == Defs.Terrain.WATER:
+			return "Can't build on water"
+		return "Blocked by %s. Clear it with Erase (6)." % facility.location()["obstacle"]
+	return "Doors must be placed in a wall, between two wall segments."
 
 
 func _after_change() -> void:
@@ -287,17 +346,17 @@ func _unhandled_input(event: InputEvent) -> void:
 		elif k.keycode == KEY_E:
 			_cycle_subtype(1)
 		elif k.keycode == KEY_ESCAPE:
+			get_viewport().set_input_as_handled()
 			if _dragging:
 				_cancel_drag()
-			else:
+			elif tool != Tool.INSPECT:
 				select_tool(Tool.INSPECT)
+			else:
+				pause_menu.open(site_name)
 		elif k.keycode == KEY_G:
-			view.show_grid = not view.show_grid
-			view.queue_redraw()
+			Settings.set_value("show_grid", not Settings.show_grid)
 		elif k.keycode == KEY_F5:
 			save_game()
-		elif k.keycode == KEY_F9:
-			load_game()
 
 
 func _clamped_hover() -> Vector2i:
@@ -315,10 +374,8 @@ func _on_action(action: String) -> void:
 			undo()
 		"save":
 			save_game()
-		"load":
-			load_game()
-		"new":
-			new_game()
+		"menu":
+			pause_menu.open(site_name)
 
 
 # ---------------------------------------------------------------- preview / info
@@ -345,7 +402,7 @@ func _update_cursor_text() -> void:
 	if changes.is_empty():
 		var blocked: Array = _plan["blocked"]
 		if not blocked.is_empty():
-			text = "Needs walls on both sides"
+			text = "Blocked" if facility.is_blocked(blocked[0]) else "Needs walls on both sides"
 			col = Color(1, 0.5, 0.4)
 	elif cost >= 0:
 		text = "$%d" % cost
@@ -424,6 +481,10 @@ func _update_info() -> void:
 		var c := facility.get_cell(_hover)
 		lines.append("")
 		lines.append("[b]Tile %d, %d[/b]" % [_hover.x, _hover.y])
+		if c["terrain"] == Defs.Terrain.OBSTACLE:
+			lines.append("[color=#ffaa66]%s[/color] (clear to build)" % facility.location()["obstacle"])
+		elif c["terrain"] == Defs.Terrain.WATER:
+			lines.append("[color=#66aaff]Water[/color] (unbuildable)")
 		lines.append("Floor: %s" % Defs.FLOORS[c["floor"]]["name"])
 		if c["wall"] != 0:
 			lines.append("Wall: %s" % Defs.WALLS[c["wall"]]["name"])
@@ -444,49 +505,42 @@ func _update_info() -> void:
 					lines.append("[color=#ff7766]- %s[/color]" % issue)
 
 	lines.append("")
-	lines.append("[color=#888888]LMB drag: build   RMB/Esc: cancel\nWASD/MMB: pan   Wheel: zoom\nQ/E: variant   Ctrl+Z: undo   G: grid\nF5: save   F9: load[/color]")
+	lines.append("[color=#888888]LMB drag: build   RMB/Esc: cancel\nWASD/MMB: pan   Wheel: zoom\nQ/E: variant   Ctrl+Z: undo   G: grid\nF5: save   Esc: menu[/color]")
 	hud.set_info("\n".join(lines))
 
 
 # ---------------------------------------------------------------- save / load
 
 func save_game() -> void:
-	var data := facility.to_dict()
-	data["money"] = money
-	var f := FileAccess.open(Defs.SAVE_PATH, FileAccess.WRITE)
-	if f == null:
-		hud.flash("Save failed: %s" % error_string(FileAccess.get_open_error()), Color(1, 0.4, 0.4))
+	var data := {
+		"version": Defs.SAVE_VERSION,
+		"site_name": site_name,
+		"money": money,
+		"saved_at": Time.get_unix_time_from_system(),
+		"facility": facility.to_dict(),
+	}
+	var err := GameState.write_save(GameState.slot_path(site_name), data)
+	if err != OK:
+		hud.flash("Save failed: %s" % error_string(err), UiStyle.DANGER)
 		return
-	f.store_string(JSON.stringify(data))
-	f.close()
-	hud.flash("Facility saved", Color(0.6, 1, 0.6))
+	_dirty = false
+	hud.flash("%s saved" % site_name, UiStyle.GOOD)
 
 
-func load_game() -> void:
-	if not FileAccess.file_exists(Defs.SAVE_PATH):
-		hud.flash("No saved facility found", Color(1, 0.6, 0.4))
-		return
-	var parsed: Variant = JSON.parse_string(FileAccess.get_file_as_string(Defs.SAVE_PATH))
-	if not parsed is Dictionary:
-		hud.flash("Save file is corrupted", Color(1, 0.4, 0.4))
-		return
-	var loaded := Facility.from_dict(parsed)
-	if loaded == null:
-		hud.flash("Save file is corrupted", Color(1, 0.4, 0.4))
-		return
-	_set_facility(loaded, int(parsed.get("money", Defs.START_MONEY)))
-	hud.flash("Facility loaded", Color(0.6, 1, 0.6))
-
-
-func new_game() -> void:
-	_set_facility(Facility.new(), Defs.START_MONEY)
-	hud.flash("New site started")
-
-
-func _set_facility(f: Facility, cash: int) -> void:
+## Replaces the facility (used by tests and future scenario loading).
+func set_facility(f: Facility, cash: int) -> void:
 	_cancel_drag()
 	facility = f
-	view.facility = f
 	money = cash
 	_undo.clear()
+	_dirty = false
+	_on_facility_replaced()
+
+
+func _on_facility_replaced() -> void:
+	view.facility = facility
+	camera.world_size = Vector2(facility.width, facility.height) * Defs.TILE
+	camera.position = camera.world_size / 2.0
+	hud.set_site(site_name, facility.location()["name"])
+	hud.set_subtypes(_subtype_options(tool), subtype)
 	_after_change()

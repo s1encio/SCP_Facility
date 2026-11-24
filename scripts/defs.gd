@@ -7,14 +7,15 @@ const MAP_W := 100
 const MAP_H := 70
 const START_MONEY := 25000
 const REFUND_RATE := 0.5
-const SAVE_PATH := "user://facility_save.json"
+const SAVE_DIR := "user://saves"
+const SAVE_VERSION := 2
 
 enum Floor { GROUND, CONCRETE, TILE, REINFORCED }
 enum Wall { NONE, CONCRETE, REINFORCED }
 enum Door { NONE, STANDARD, SECURITY, CONTAINMENT }
+enum Terrain { OPEN, OBSTACLE, WATER }
 enum Zone { NONE, CORRIDOR, CONTAINMENT, DCLASS, OFFICE, LAB, SECURITY, MEDICAL, STORAGE }
 
-const GROUND_COLOR := Color(0.16, 0.18, 0.16)
 
 const FLOORS := {
 	Floor.GROUND: {"name": "Bare Ground", "cost": 0, "color": Color(0.16, 0.18, 0.16)},

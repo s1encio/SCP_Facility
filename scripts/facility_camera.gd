@@ -9,6 +9,9 @@ const MIN_ZOOM := 0.2
 const MAX_ZOOM := 3.0
 
 var world_size := Vector2.ZERO
+var speed_multiplier := 1.0
+var edge_scroll := false
+const EDGE_MARGIN := 12.0
 var _dragging := false
 
 
@@ -24,8 +27,21 @@ func _process(delta: float) -> void:
 		dir.y -= 1
 	if Input.is_key_pressed(KEY_S) or Input.is_key_pressed(KEY_DOWN):
 		dir.y += 1
+	if edge_scroll and get_window().has_focus():
+		var mp := get_viewport().get_mouse_position()
+		var vs := get_viewport_rect().size
+		var inside := Rect2(Vector2.ZERO, vs).has_point(mp)
+		if inside:
+			if mp.x < EDGE_MARGIN:
+				dir.x -= 1
+			elif mp.x > vs.x - EDGE_MARGIN:
+				dir.x += 1
+			if mp.y < EDGE_MARGIN:
+				dir.y -= 1
+			elif mp.y > vs.y - EDGE_MARGIN:
+				dir.y += 1
 	if dir != Vector2.ZERO:
-		var speed := PAN_SPEED * (2.0 if Input.is_key_pressed(KEY_SHIFT) else 1.0)
+		var speed := speed_multiplier * PAN_SPEED * (2.0 if Input.is_key_pressed(KEY_SHIFT) else 1.0)
 		position += dir.normalized() * speed * delta / zoom.x
 		_clamp()
 

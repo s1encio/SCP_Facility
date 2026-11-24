@@ -12,6 +12,7 @@ const ACCENT := Color(0.95, 0.78, 0.15)
 
 var _root: Control
 var _money_label: Label
+var _site_label: Label
 var _message_label: Label
 var _tool_bar: HBoxContainer
 var _sub_bar: HBoxContainer
@@ -26,6 +27,7 @@ func _ready() -> void:
 	_root = Control.new()
 	_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_root.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_root.theme = UiStyle.theme()
 	add_child(_root)
 	_build_top_bar()
 	_build_bottom_bar()
@@ -74,6 +76,10 @@ func _build_top_bar() -> void:
 	title.add_theme_font_size_override("font_size", 18)
 	row.add_child(title)
 
+	_site_label = Label.new()
+	_site_label.add_theme_color_override("font_color", Color(0.75, 0.77, 0.8))
+	row.add_child(_site_label)
+
 	_money_label = Label.new()
 	_money_label.add_theme_font_size_override("font_size", 18)
 	row.add_child(_money_label)
@@ -83,7 +89,7 @@ func _build_top_bar() -> void:
 	_message_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	row.add_child(_message_label)
 
-	for pair: Array in [["Undo", "undo"], ["Save", "save"], ["Load", "load"], ["New", "new"]]:
+	for pair: Array in [["Undo", "undo"], ["Save", "save"], ["Menu", "menu"]]:
 		var b := Button.new()
 		b.text = pair[0]
 		b.focus_mode = Control.FOCUS_NONE
@@ -141,8 +147,9 @@ func set_tools(tools: Array) -> void:
 
 
 func highlight_tool(tool: int) -> void:
-	if tool >= 0 and tool < _tool_buttons.size():
-		_tool_buttons[tool].set_pressed_no_signal(true)
+	# set_pressed_no_signal bypasses the ButtonGroup, so update every button.
+	for i in _tool_buttons.size():
+		_tool_buttons[i].set_pressed_no_signal(i == tool)
 
 
 ## options: Array of {"id": int, "label": String, "color": Color, "tooltip": String}
@@ -188,8 +195,12 @@ func set_subtypes(options: Array, selected: int) -> void:
 	_sub_bar.add_child(hint)
 
 
+func set_site(site_name: String, location_name: String) -> void:
+	_site_label.text = "%s  ·  %s" % [site_name, location_name]
+
+
 func set_money(amount: int) -> void:
-	_money_label.text = "$%s" % _fmt(amount)
+	_money_label.text = UiStyle.format_money(amount)
 	_money_label.add_theme_color_override("font_color",
 		Color(0.5, 0.95, 0.5) if amount >= 0 else Color(1, 0.4, 0.4))
 
@@ -210,12 +221,3 @@ func set_cursor_text(text: String, screen_pos: Vector2, color: Color = Color.WHI
 	_cursor_label.text = text
 	_cursor_label.add_theme_color_override("font_color", color)
 	_cursor_label.position = screen_pos + Vector2(18, 14)
-
-
-static func _fmt(n: int) -> String:
-	var s := str(absi(n))
-	var out := ""
-	while s.length() > 3:
-		out = "," + s.substr(s.length() - 3) + out
-		s = s.substr(0, s.length() - 3)
-	return ("-" if n < 0 else "") + s + out
