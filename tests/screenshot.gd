@@ -77,6 +77,29 @@ func _initialize() -> void:
 	game.camera.zoom = Vector2(3.0, 3.0) * 2.0
 	await _shot("game_door_zoom.png")
 
+	# Lift at the end of the corridor, then an underground wing
+	_b(game, T.LIFT, 0, c + Vector2i(11, 2), c + Vector2i(11, 2))
+	game.select_tool(T.INSPECT)
+	game.camera.position = Vector2(c + Vector2i(4, 0)) * Defs.TILE
+	game.camera.zoom = Vector2(1.1, 1.1)
+	await _shot("game_surface_lift.png")
+	game.set_level(1)
+	var u := c + Vector2i(11, 2)
+	_b(game, T.FLOOR, Defs.Floor.CONCRETE, u + Vector2i(-12, 2), u + Vector2i(1, 4))
+	_b(game, T.ZONE, Defs.Zone.CORRIDOR, u + Vector2i(-12, 2), u + Vector2i(1, 4))
+	_b(game, T.FLOOR, Defs.Floor.REINFORCED, u + Vector2i(-11, -5), u + Vector2i(-7, -1))
+	_b(game, T.WALL, Defs.Wall.REINFORCED, u + Vector2i(-12, -6), u + Vector2i(-6, 1))
+	_b(game, T.ZONE, Defs.Zone.CONTAINMENT, u + Vector2i(-11, -5), u + Vector2i(-7, -1))
+	_b(game, T.DOOR, Defs.Door.CONTAINMENT, u + Vector2i(-10, 1), u + Vector2i(-10, 1))
+	_b(game, T.FLOOR, Defs.Floor.CONCRETE, u + Vector2i(-4, -4), u + Vector2i(-1, -1))
+	_b(game, T.WALL, Defs.Wall.CONCRETE, u + Vector2i(-5, -5), u + Vector2i(0, 1))
+	_b(game, T.ZONE, Defs.Zone.DCLASS, u + Vector2i(-4, -4), u + Vector2i(-1, -1))
+	_b(game, T.DOOR, Defs.Door.SECURITY, u + Vector2i(-3, 1), u + Vector2i(-3, 1))
+	game.select_tool(T.INSPECT)
+	game.camera.position = Vector2(u + Vector2i(-5, 0)) * Defs.TILE
+	game.camera.zoom = Vector2(1.1, 1.1)
+	await _shot("game_underground.png")
+	game.set_level(0)
 	game.save_game()
 	game.pause_menu.open("Site-42")
 	await _shot("game_pause.png")

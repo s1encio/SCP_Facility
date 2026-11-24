@@ -69,7 +69,10 @@ func read_save(path: String) -> Dictionary:
 	if not FileAccess.file_exists(path):
 		return {}
 	var parsed: Variant = JSON.parse_string(FileAccess.get_file_as_string(path))
-	if not parsed is Dictionary or not (parsed as Dictionary).has("facility"):
+	if not parsed is Dictionary:
+		return {}
+	var d: Dictionary = parsed
+	if not (d.has("facility") or d.has("levels")):
 		return {}
 	return parsed
 
@@ -87,7 +90,7 @@ func list_saves() -> Array[Dictionary]:
 		var data := read_save(path)
 		if data.is_empty():
 			continue
-		var fac: Dictionary = data["facility"]
+		var fac: Dictionary = data["levels"][0] if data.has("levels") else data["facility"]
 		out.append({
 			"path": path,
 			"name": String(data.get("site_name", file.get_basename())),

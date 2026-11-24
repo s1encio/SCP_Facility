@@ -11,6 +11,8 @@ extends Node2D
 const SHADER := preload("res://shaders/facility.gdshader")
 const GROUND_STYLES := {"grass": 0, "sand": 1, "snow": 2}
 const OBSTACLE_STYLES := {"rock": 0, "trees": 1, "ice": 2}
+const UNDERGROUND_FLOOR := Color(0.25, 0.235, 0.22)
+const UNDERGROUND_ROCK := Color(0.3, 0.285, 0.27)
 const MATERIALS := {
 	"tex_wall_face": "res://assets/textures/wall_face.png",
 	"tex_wall_cap": "res://assets/textures/wall_cap.png",
@@ -23,6 +25,7 @@ static var _door_fronts := {}
 static var _panel_tex: Texture2D
 static var _reader_tex: Texture2D
 static var _gate_tex: Texture2D
+static var _lift_tex: Texture2D
 static var _logo_tex: Texture2D
 const LOGO_PATH := "res://assets/logo.png"
 const MOTTO := "SECURE. CONTAIN. PROTECT."
@@ -89,6 +92,7 @@ func _ready() -> void:
 		_gate_tex = _texture_or_custom("door_gate.png")
 		_panel_tex = _texture_or_custom("door_panel.png")
 		_reader_tex = _texture_or_custom("door_reader.png")
+		_lift_tex = _texture_or_custom("lift_platform.png")
 		if ResourceLoader.exists(LOGO_PATH):
 			_logo_tex = _mipmapped(LOGO_PATH)
 	refresh()
@@ -154,11 +158,23 @@ func refresh() -> void:
 
 	var loc := facility.location()
 	_material.set_shader_parameter("map_size", Vector2(w, h))
-	_material.set_shader_parameter("ground_color", loc["ground"])
-	_material.set_shader_parameter("obstacle_color", loc["obstacle_color"])
-	_material.set_shader_parameter("water_color", loc["water_color"])
-	_material.set_shader_parameter("ground_style", GROUND_STYLES.get(loc.get("ground_style", "grass"), 0))
-	_material.set_shader_parameter("obstacle_style", OBSTACLE_STYLES.get(loc.get("style", "rock"), 0))
+	if facility.depth > 0:
+		# Underground: excavated rock floor, solid bedrock, no sky
+		_material.set_shader_parameter("ground_color", UNDERGROUND_FLOOR)
+		_material.set_shader_parameter("obstacle_color", UNDERGROUND_ROCK)
+		_material.set_shader_parameter("water_color", loc["water_color"])
+		_material.set_shader_parameter("ground_style", 3)
+		_material.set_shader_parameter("obstacle_style", 0)
+		_material.set_shader_parameter("outdoor", false)
+		_material.set_shader_parameter("ambient", 0.82)
+	else:
+		_material.set_shader_parameter("ground_color", loc["ground"])
+		_material.set_shader_parameter("obstacle_color", loc["obstacle_color"])
+		_material.set_shader_parameter("water_color", loc["water_color"])
+		_material.set_shader_parameter("ground_style", GROUND_STYLES.get(loc.get("ground_style", "grass"), 0))
+		_material.set_shader_parameter("obstacle_style", OBSTACLE_STYLES.get(loc.get("style", "rock"), 0))
+		_material.set_shader_parameter("outdoor", true)
+		_material.set_shader_parameter("ambient", 1.0)
 	_ground.position = Vector2.ZERO
 	_ground.size = Vector2(w, h) * Defs.TILE
 	_decor.queue_redraw()
@@ -186,6 +202,9 @@ func _draw_decor(ci: CanvasItem) -> void:
 			_draw_gate(ci, c, span)
 		else:
 			_draw_door(ci, Rect2(Vector2(c) * t, Vector2(t, t)), door, c)
+	for i in facility.lifts.size():
+		if facility.lifts[i] == 1:
+			_draw_lift(ci, Vector2i(i % w, i / w))
 	if _zone_view > 0.01:
 		_draw_rooms(ci, _zone_view)
 	ci.draw_rect(Rect2(Vector2.ZERO, Vector2(facility.width, facility.height) * t),
@@ -342,6 +361,35 @@ func _draw_gate(ci: CanvasItem, c: Vector2i, span: int) -> void:
 		_draw_control(ci, Defs.Door.CONTAINMENT, r, origin.y + t * (1.0 - WALL_FACE_H), side, t * 0.26)
 	else:
 		_draw_door(ci, Rect2(origin, Vector2(t, t * span)), Defs.Door.CONTAINMENT, c)
+
+
+## 2x2 lift shaft: grated platform in a hazard-striped frame, guide rails,
+## a call panel and an arrow showing where the lift goes.
+func _draw_lift(ci: CanvasItem, anchor: Vector2i) -> void:
+	var t := float(Defs.TILE)
+	var r := Rect2(Vector2(anchor) * t, Vector2(t, t) * 2.0)
+	ci.draw_rect(Rect2(r.position + Vector2(4, 5), r.size), Color(0, 0, 0, 0.3))
+	if _lift_tex:
+		ci.draw_texture_rect(_lift_tex, r, false)
+	# Direction marker: down on the surface, up underground
+	var font: Font = UiStyle.FONT_HEAD
+	var going_down := facility.depth == 0
+	var c := r.get_center()
+	var s := t * 0.28
+	var tri := PackedVector2Array()
+	if going_down:
+		tri = PackedVector2Array([c + Vector2(-s, -s * 0.45), c + Vector2(s, -s * 0.45), c + Vector2(0, s * 0.75)])
+	else:
+		tri = PackedVector2Array([c + Vector2(-s, s * 0.45), c + Vector2(s, s * 0.45), c + Vector2(0, -s * 0.75)])
+	ci.draw_colored_polygon(tri, Color(0.85, 0.65, 0.13, 0.9))
+	var label := "B1" if going_down else "SURFACE"
+	_draw_small_text(ci, label, c + Vector2(0, t * 0.62), t * (0.38 if going_down else 0.9),
+		Color(0.85, 0.65, 0.13, 0.95), font)
+	_draw_small_text(ci, "LIFT", c - Vector2(0, t * 0.6), t * 0.55, Color(0.9, 0.88, 0.82, 0.85), font)
+	# Call panel on the frame
+	if _panel_tex:
+		var pw := t * 0.18
+		ci.draw_texture_rect(_panel_tex, Rect2(r.end - Vector2(pw + 3, pw * 1.42 + 3), Vector2(pw, pw * 1.42)), false)
 
 
 ## A door leaf: worn metal with a lit top edge, dark bottom edge and grime.

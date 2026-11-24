@@ -2,11 +2,11 @@ extends Node2D
 ## Main controller: owns the facility, handles build tools, money, undo and save/load.
 ## Starts from GameState.pending_new / pending_load (set by the menus).
 
-enum Tool { INSPECT, FLOOR, WALL, DOOR, ZONE, ERASE }
+enum Tool { INSPECT, FLOOR, WALL, DOOR, ZONE, ERASE, LIFT }
 enum Erase { STRUCTURES, ZONES, FLOORS, ALL, TERRAIN }
 
 const TOOL_INFO := [
-	["Inspect", "1"], ["Floor", "2"], ["Wall", "3"], ["Door", "4"], ["Zones", "5"], ["Erase", "6"],
+	["Inspect", "1"], ["Floor", "2"], ["Wall", "3"], ["Door", "4"], ["Zones", "5"], ["Erase", "6"], ["Lift", "7"],
 ]
 const DEFAULT_SUBTYPE := {
 	Tool.INSPECT: 0,
@@ -15,9 +15,13 @@ const DEFAULT_SUBTYPE := {
 	Tool.DOOR: Defs.Door.STANDARD,
 	Tool.ZONE: Defs.Zone.CORRIDOR,
 	Tool.ERASE: Erase.STRUCTURES,
+	Tool.LIFT: 0,
 }
 const MAX_UNDO := 100
 
+## All levels of the site: [surface, sublevel 1, ...]. `facility` is the one being viewed.
+var levels: Array[Facility] = []
+var level := 0
 var facility: Facility
 var money: int = Defs.START_MONEY
 var site_name := "Site-01"
@@ -85,19 +89,66 @@ func _init_from_game_state() -> String:
 	if gs.pending_load != "":
 		var data := gs.read_save(gs.pending_load)
 		gs.pending_load = ""
-		var loaded: Facility = Facility.from_dict(data["facility"]) if not data.is_empty() else null
-		if loaded:
-			facility = loaded
+		var loaded := _levels_from_save(data)
+		if not loaded.is_empty():
+			_set_levels(loaded)
 			money = int(data.get("money", Defs.START_MONEY))
 			site_name = String(data.get("site_name", "Site"))
 			return "%s loaded. Welcome back, Site Director." % site_name
 	var opts := gs.pending_new
 	gs.pending_new = {}
 	var loc := Locations.get_location(String(opts.get("location", Locations.DEFAULT_ID)))
-	facility = Facility.generate(loc, int(opts.get("seed", 1)))
+	var surface := Facility.generate(loc, int(opts.get("seed", 1)))
+	_set_levels([surface, Facility.make_underground(surface)])
 	money = int(loc["money"])
 	site_name = String(opts.get("name", "Site-01"))
 	return "%s established in %s. Build your first containment cell." % [site_name, loc["name"]]
+
+
+## Reads the levels from a save. Older saves (one level) get an empty sublevel added.
+static func _levels_from_save(data: Dictionary) -> Array[Facility]:
+	var out: Array[Facility] = []
+	if data.is_empty():
+		return out
+	if data.has("levels"):
+		for d: Dictionary in data["levels"]:
+			var f := Facility.from_dict(d)
+			if f == null:
+				out.clear()
+				return out
+			out.append(f)
+	elif data.has("facility"):
+		var surface := Facility.from_dict(data["facility"])
+		if surface:
+			out.append(surface)
+	if out.size() == 1:
+		out.append(Facility.make_underground(out[0]))
+	return out
+
+
+func _set_levels(new_levels: Array) -> void:
+	levels.clear()
+	for f: Facility in new_levels:
+		levels.append(f)
+	level = 0
+	facility = levels[0]
+
+
+## Switches the view to another level (0 = surface).
+func set_level(i: int) -> void:
+	i = clampi(i, 0, levels.size() - 1)
+	if i == level:
+		return
+	_cancel_drag()
+	level = i
+	facility = levels[i]
+	view.facility = facility
+	view.refresh()
+	hud.set_level(level, levels.size())
+	hud.set_site(site_name, "%s  //  %s" % [facility.location()["name"], Defs.LEVEL_NAMES[level]])
+	hud.set_subtypes(_subtype_options(tool), subtype)
+	_update_plan()
+	hud.flash("Viewing %s" % Defs.LEVEL_NAMES[level], UiStyle.ACCENT)
 
 
 func _apply_settings() -> void:
@@ -181,11 +232,27 @@ func _subtype_options(t: int) -> Array:
 				{"id": Erase.ZONES, "label": "Zones", "color": Color(0.8, 0.3, 0.3)},
 				{"id": Erase.FLOORS, "label": "Floors", "color": Color(0.8, 0.3, 0.3)},
 				{"id": Erase.ALL, "label": "Everything", "color": Color(1.0, 0.2, 0.2)},
-				{"id": Erase.TERRAIN, "label": "Clear %s  $%d" % [facility.location()["obstacle"], Locations.CLEAR_COST],
-					"color": facility.location()["obstacle_color"],
-					"tooltip": "Remove natural obstacles so you can build. Water cannot be cleared."},
+				_terrain_erase_option(),
 			]
+		Tool.LIFT:
+			out = [{"id": 0, "label": "Lift Shaft 2x2  $%d" % Defs.LIFT_COST, "color": Color(0.85, 0.65, 0.13),
+				"tooltip": "Connects the surface and the sublevel. Placed on every level at the same spot."}]
 	return out
+
+
+func _terrain_erase_option() -> Dictionary:
+	if facility.depth > 0:
+		return {"id": Erase.TERRAIN, "label": "Excavate Bedrock  $%d" % Defs.EXCAVATE_COST,
+			"color": Color(0.4, 0.38, 0.36),
+			"tooltip": "Dig out bedrock. Building floors or walls underground also excavates automatically."}
+	return {"id": Erase.TERRAIN, "label": "Clear %s  $%d" % [facility.location()["obstacle"], Locations.CLEAR_COST],
+		"color": facility.location()["obstacle_color"],
+		"tooltip": "Remove natural obstacles so you can build. Water cannot be cleared."}
+
+
+## Cost of removing one obstacle tile on the current level.
+func _clear_cost() -> int:
+	return Defs.EXCAVATE_COST if facility.depth > 0 else Locations.CLEAR_COST
 
 
 # ---------------------------------------------------------------- planning
@@ -198,6 +265,11 @@ func _cells_for(a: Vector2i, b: Vector2i) -> Array[Vector2i]:
 	if tool == Tool.DOOR:
 		cells.append(b)
 		return cells
+	if tool == Tool.LIFT:
+		for dy in 2:
+			for dx in 2:
+				cells.append(b + Vector2i(dx, dy))
+		return cells
 	var lo := Vector2i(mini(a.x, b.x), mini(a.y, b.y))
 	var hi := Vector2i(maxi(a.x, b.x), maxi(a.y, b.y))
 	for y in range(lo.y, hi.y + 1):
@@ -209,19 +281,22 @@ func _cells_for(a: Vector2i, b: Vector2i) -> Array[Vector2i]:
 
 
 ## Works out what a build action would change. Returns
-## {"changes": [{"cell", "before", "after"}], "cost": int, "blocked": Array[Vector2i]}
+## {"changes": [{"level", "cell", "before", "after"}], "cost": int, "blocked": Array[Vector2i]}
 func plan_action(a: Vector2i, b: Vector2i) -> Dictionary:
+	if tool == Tool.LIFT:
+		return _plan_lift(b)
 	var changes: Array[Dictionary] = []
 	var blocked: Array[Vector2i] = []
 	var cost := 0
 	var cells := _cells_for(a, b)
+	var erasing_structures := tool == Tool.ERASE and (subtype == Erase.STRUCTURES or subtype == Erase.ALL)
 	if tool == Tool.DOOR and subtype == Defs.Door.CONTAINMENT and not cells.is_empty():
 		var gate := facility.gate_cells_at(cells[0])
 		if gate.is_empty():
 			blocked.append(cells[0])
 			return {"changes": changes, "cost": 0, "blocked": blocked}
 		cells = gate
-	elif tool == Tool.ERASE and (subtype == Erase.STRUCTURES or subtype == Erase.ALL):
+	elif erasing_structures:
 		# Gates are removed as a whole
 		var seen := {}
 		for c in cells:
@@ -231,14 +306,27 @@ func plan_action(a: Vector2i, b: Vector2i) -> Dictionary:
 				if not seen.has(g):
 					seen[g] = true
 					cells.append(g)
+	var lift_anchors := {}
+	var underground := facility.depth > 0
 	for c in cells:
 		if not facility.in_bounds(c):
 			continue
 		var before := facility.get_cell(c)
 		var after := before.duplicate()
-		if tool != Tool.ERASE and facility.is_blocked(c):
-			blocked.append(c)
-			continue
+		var on_lift: bool = before["lift"] != 0
+		if tool != Tool.ERASE:
+			if on_lift:
+				if tool != Tool.ZONE:
+					blocked.append(c)
+				continue
+			if facility.is_blocked(c):
+				# Underground, floors and walls dig out the bedrock automatically
+				var can_dig: bool = underground and before["terrain"] == Defs.Terrain.OBSTACLE \
+					and (tool == Tool.FLOOR or tool == Tool.WALL)
+				if not can_dig:
+					blocked.append(c)
+					continue
+				after["terrain"] = Defs.Terrain.OPEN
 		match tool:
 			Tool.FLOOR:
 				after["floor"] = subtype
@@ -258,12 +346,14 @@ func plan_action(a: Vector2i, b: Vector2i) -> Dictionary:
 					continue
 				after["zone"] = subtype
 			Tool.ERASE:
-				if subtype == Erase.STRUCTURES or subtype == Erase.ALL:
+				if erasing_structures:
 					after["wall"] = 0
 					after["door"] = 0
+					if on_lift:
+						lift_anchors[facility.lift_anchor(c)] = true
 				if subtype == Erase.ZONES or subtype == Erase.ALL:
 					after["zone"] = 0
-				if subtype == Erase.FLOORS or subtype == Erase.ALL:
+				if (subtype == Erase.FLOORS or subtype == Erase.ALL) and not on_lift:
 					after["floor"] = 0
 				if subtype == Erase.TERRAIN and before["terrain"] == Defs.Terrain.OBSTACLE:
 					after["terrain"] = Defs.Terrain.OPEN
@@ -272,14 +362,75 @@ func plan_action(a: Vector2i, b: Vector2i) -> Dictionary:
 		var delta := Defs.cell_value(after) - Defs.cell_value(before)
 		cost += delta if delta > 0 else int(delta * Defs.REFUND_RATE)
 		if after["terrain"] != before["terrain"]:
-			cost += Locations.CLEAR_COST
-		changes.append({"cell": c, "before": before, "after": after})
+			cost += _clear_cost()
+		changes.append({"level": level, "cell": c, "before": before, "after": after})
+	# Removing a lift removes its whole shaft on every level
+	for anchor: Vector2i in lift_anchors:
+		if anchor.x < 0:
+			continue
+		cost -= int(Defs.LIFT_COST * Defs.REFUND_RATE)
+		for li in levels.size():
+			for dy in 2:
+				for dx in 2:
+					var c := anchor + Vector2i(dx, dy)
+					var existing := -1
+					for k in changes.size():
+						if changes[k]["level"] == li and changes[k]["cell"] == c:
+							existing = k
+							break
+					if existing >= 0:
+						changes[existing]["after"]["lift"] = 0
+					else:
+						var before := levels[li].get_cell(c)
+						var after := before.duplicate()
+						after["lift"] = 0
+						changes.append({"level": li, "cell": c, "before": before, "after": after})
+	return {"changes": changes, "cost": cost, "blocked": blocked}
+
+
+## A 2x2 lift shaft at `anchor`, placed on every level at once.
+func _plan_lift(anchor: Vector2i) -> Dictionary:
+	var changes: Array[Dictionary] = []
+	var blocked: Array[Vector2i] = []
+	var cost := Defs.LIFT_COST
+	var ok := true
+	for li in levels.size():
+		var f := levels[li]
+		for dy in 2:
+			for dx in 2:
+				var c := anchor + Vector2i(dx, dy)
+				if not f.in_bounds(c):
+					ok = false
+					continue
+				var before := f.get_cell(c)
+				var bad: bool = before["wall"] != 0 or before["door"] != 0 or before["lift"] != 0 \
+					or before["terrain"] == Defs.Terrain.WATER \
+					or (f.depth == 0 and before["terrain"] == Defs.Terrain.OBSTACLE)
+				if bad:
+					ok = false
+					continue
+				var after := before.duplicate()
+				after["lift"] = 1 if dx == 0 and dy == 0 else 2
+				after["floor"] = Defs.Floor.REINFORCED
+				after["zone"] = 0
+				if before["terrain"] == Defs.Terrain.OBSTACLE:
+					after["terrain"] = Defs.Terrain.OPEN
+					cost += Defs.EXCAVATE_COST
+				cost += maxi(0, Defs.cell_value(after) - Defs.cell_value(before))
+				changes.append({"level": li, "cell": c, "before": before, "after": after})
+	if not ok:
+		changes.clear()
+		for dy in 2:
+			for dx in 2:
+				blocked.append(anchor + Vector2i(dx, dy))
+		return {"changes": changes, "cost": 0, "blocked": blocked}
 	return {"changes": changes, "cost": cost, "blocked": blocked}
 
 
 static func _same_cell(a: Dictionary, b: Dictionary) -> bool:
 	return a["floor"] == b["floor"] and a["wall"] == b["wall"] \
-		and a["door"] == b["door"] and a["zone"] == b["zone"] and a["terrain"] == b["terrain"]
+		and a["door"] == b["door"] and a["zone"] == b["zone"] and a["terrain"] == b["terrain"] \
+		and a.get("lift", 0) == b.get("lift", 0)
 
 
 ## Plans and applies an action. Returns true if anything was built.
@@ -297,9 +448,9 @@ func build(a: Vector2i, b: Vector2i) -> bool:
 		hud.flash("Insufficient funds: need $%d, have $%d" % [cost, money], Color(1, 0.4, 0.4))
 		return false
 	for ch: Dictionary in changes:
-		facility.set_cell(ch["cell"], ch["after"])
+		levels[ch["level"]].set_cell(ch["cell"], ch["after"])
 	money -= cost
-	_undo.append({"changes": changes, "cost": cost})
+	_undo.append({"changes": changes, "cost": cost, "level": level})
 	_dirty = true
 	if _undo.size() > MAX_UNDO:
 		_undo.pop_front()
@@ -315,17 +466,25 @@ func undo() -> void:
 	var changes: Array = entry["changes"]
 	for i in range(changes.size() - 1, -1, -1):
 		var ch: Dictionary = changes[i]
-		facility.set_cell(ch["cell"], ch["before"])
+		levels[ch["level"]].set_cell(ch["cell"], ch["before"])
 	money += int(entry["cost"])
+	if int(entry.get("level", level)) != level:
+		set_level(int(entry["level"]))
 	_dirty = true
 	_after_change()
 	hud.flash("Undone")
 
 
 func _blocked_reason(c: Vector2i) -> String:
+	if tool == Tool.LIFT:
+		return "A lift needs a clear 2x2 area on every level (no walls, doors, water or obstacles on the surface)."
+	if facility.is_lift(c):
+		return "That's a lift shaft. Remove it with Erase > Walls & Doors."
 	if facility.is_blocked(c):
 		if facility.terrain[facility.idx(c)] == Defs.Terrain.WATER:
 			return "Can't build on water"
+		if facility.depth > 0:
+			return "Solid bedrock. Excavate it with Erase (6), or build floors/walls to dig automatically."
 		return "Blocked by %s. Clear it with Erase (6)." % facility.location()["obstacle"]
 	if tool == Tool.DOOR and subtype == Defs.Door.CONTAINMENT:
 		return "A containment gate needs 2 straight wall tiles, away from corners."
@@ -333,7 +492,8 @@ func _blocked_reason(c: Vector2i) -> String:
 
 
 func _after_change() -> void:
-	facility.recompute_rooms()
+	for f in levels:
+		f.recompute_rooms()
 	_refresh_all()
 
 
@@ -377,7 +537,11 @@ func _unhandled_input(event: InputEvent) -> void:
 		var k := event as InputEventKey
 		if k.keycode == KEY_Z and (k.ctrl_pressed or k.meta_pressed):
 			undo()
-		elif k.keycode >= KEY_1 and k.keycode <= KEY_6:
+		elif k.keycode == KEY_PAGEUP:
+			set_level(level - 1)
+		elif k.keycode == KEY_PAGEDOWN:
+			set_level(level + 1)
+		elif k.keycode >= KEY_1 and k.keycode <= KEY_7:
 			select_tool(k.keycode - KEY_1)
 		elif k.keycode == KEY_Q:
 			_cycle_subtype(-1)
@@ -410,6 +574,9 @@ func _cancel_drag() -> void:
 
 
 func _on_action(action: String) -> void:
+	if action.begins_with("level:"):
+		set_level(int(action.substr(6)))
+		return
 	match action:
 		"undo":
 			undo()
@@ -421,6 +588,10 @@ func _on_action(action: String) -> void:
 			set_zones_view(false)
 		"view_zones":
 			set_zones_view(true)
+		"level_up":
+			set_level(level - 1)
+		"level_down":
+			set_level(level + 1)
 
 
 # ---------------------------------------------------------------- preview / info
@@ -447,7 +618,16 @@ func _update_cursor_text() -> void:
 	if changes.is_empty():
 		var blocked: Array = _plan["blocked"]
 		if not blocked.is_empty():
-			text = "Blocked" if facility.is_blocked(blocked[0]) else ("Needs 2 straight wall tiles" if tool == Tool.DOOR and subtype == Defs.Door.CONTAINMENT else "Needs walls on both sides")
+			if tool == Tool.LIFT:
+				text = "Needs clear 2x2 on all levels"
+			elif facility.is_lift(blocked[0]):
+				text = "Lift shaft"
+			elif facility.is_blocked(blocked[0]):
+				text = "Blocked"
+			elif tool == Tool.DOOR and subtype == Defs.Door.CONTAINMENT:
+				text = "Needs 2 straight wall tiles"
+			else:
+				text = "Needs walls on both sides"
 			col = Color(1, 0.5, 0.4)
 	elif cost >= 0:
 		text = "$%d" % cost
@@ -473,6 +653,8 @@ func _draw_overlay(ci: CanvasItem) -> void:
 			fill = Color(1, 0.2, 0.2)
 		fill.a = 0.45
 		for ch: Dictionary in _plan["changes"]:
+			if ch["level"] != level:
+				continue
 			var c: Vector2i = ch["cell"]
 			ci.draw_rect(Rect2(Vector2(c) * t, Vector2(t, t)), fill)
 		for c: Vector2i in _plan["blocked"]:
@@ -506,6 +688,8 @@ func _tool_color() -> Color:
 			return c
 		Tool.ERASE:
 			return Color(1, 0.35, 0.3)
+		Tool.LIFT:
+			return Color(0.95, 0.75, 0.2)
 	return Color.WHITE
 
 
@@ -522,6 +706,8 @@ func _update_info() -> void:
 			problems += 1
 		if z == Defs.Zone.CONTAINMENT and issues.is_empty():
 			valid_cells += 1
+	lines.append(_kv("LEVEL", String(Defs.LEVEL_NAMES[level]).to_upper(), "#d9a620"))
+	lines.append(_kv("LIFTS", str(facility.lift_count), "#dcd9c9" if facility.lift_count > 0 else "#d64541"))
 	lines.append(_kv("ROOMS", str(facility.rooms.size())))
 	lines.append(_kv("CONTAINMENT READY", str(valid_cells), "#d9a620" if valid_cells > 0 else "#7d7e79"))
 	lines.append(_kv("ROOMS WITH ISSUES", str(problems), "#d64541" if problems > 0 else "#7d7e79"))
@@ -530,7 +716,11 @@ func _update_info() -> void:
 		var c := facility.get_cell(_hover)
 		lines.append("")
 		lines.append("[color=#7d7e79]// TILE %03d-%03d[/color]" % [_hover.x, _hover.y])
-		if c["terrain"] == Defs.Terrain.OBSTACLE:
+		if c["lift"] != 0:
+			lines.append("[color=#d9a620]LIFT SHAFT[/color]  [color=#7d7e79](CONNECTS ALL LEVELS)[/color]")
+		if c["terrain"] == Defs.Terrain.OBSTACLE and facility.depth > 0:
+			lines.append("[color=#d9a620]BEDROCK[/color]  [color=#7d7e79](EXCAVATE TO BUILD)[/color]")
+		elif c["terrain"] == Defs.Terrain.OBSTACLE:
 			lines.append("[color=#d9a620]%s[/color]  [color=#7d7e79](CLEAR TO BUILD)[/color]" % String(facility.location()["obstacle"]).to_upper())
 		elif c["terrain"] == Defs.Terrain.WATER:
 			lines.append("[color=#6fa8d6]WATER[/color]  [color=#7d7e79](UNBUILDABLE)[/color]")
@@ -555,7 +745,7 @@ func _update_info() -> void:
 					lines.append("[color=#e0716c]  ! %s[/color]" % issue)
 
 	lines.append("")
-	lines.append("[color=#5d5e5a][font_size=13]LMB BUILD  RMB/ESC CANCEL  WASD PAN\nWHEEL ZOOM  Q/E VARIANT  CTRL+Z UNDO\nTAB ZONES VIEW  G GRID  F5 SAVE  ESC MENU[/font_size][/color]")
+	lines.append("[color=#5d5e5a][font_size=13]LMB BUILD  RMB/ESC CANCEL  WASD PAN\nWHEEL ZOOM  Q/E VARIANT  CTRL+Z UNDO\nTAB ZONES VIEW  PGUP/PGDN LEVEL  G GRID\nF5 SAVE  ESC MENU[/font_size][/color]")
 	hud.set_info("\n".join(lines))
 
 
@@ -571,7 +761,7 @@ func save_game() -> void:
 		"site_name": site_name,
 		"money": money,
 		"saved_at": Time.get_unix_time_from_system(),
-		"facility": facility.to_dict(),
+		"levels": levels.map(func(f: Facility) -> Dictionary: return f.to_dict()),
 	}
 	var err := GameState.write_save(GameState.slot_path(site_name), data)
 	if err != OK:
@@ -584,7 +774,7 @@ func save_game() -> void:
 ## Replaces the facility (used by tests and future scenario loading).
 func set_facility(f: Facility, cash: int) -> void:
 	_cancel_drag()
-	facility = f
+	_set_levels([f, Facility.make_underground(f)])
 	money = cash
 	_undo.clear()
 	_dirty = false
@@ -595,6 +785,7 @@ func _on_facility_replaced() -> void:
 	view.facility = facility
 	camera.world_size = Vector2(facility.width, facility.height) * Defs.TILE
 	camera.position = camera.world_size / 2.0
-	hud.set_site(site_name, facility.location()["name"])
+	hud.set_site(site_name, "%s  //  %s" % [facility.location()["name"], Defs.LEVEL_NAMES[level]])
+	hud.set_level(level, levels.size())
 	hud.set_subtypes(_subtype_options(tool), subtype)
 	_after_change()

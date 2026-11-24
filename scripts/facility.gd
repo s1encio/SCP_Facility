@@ -2,7 +2,8 @@ class_name Facility
 extends RefCounted
 ## Grid data model of the facility. Pure data, no rendering.
 ##
-## Every cell has five layers: terrain, floor, wall, door and zone.
+## One Facility is one level of the site (surface or a sublevel underground).
+## Every cell has six layers: terrain, floor, wall, door, zone and lift.
 ## Terrain (rock, jungle, water...) blocks building until cleared.
 ## Walls and doors are mutually exclusive; zones only exist on open cells.
 ## Rooms are connected areas of the same zone, recomputed after edits.
@@ -14,7 +15,13 @@ var walls := PackedByteArray()
 var doors := PackedByteArray()
 var zones := PackedByteArray()
 var terrain := PackedByteArray()
+## Lift shaft tiles: 0 = none, 1 = top-left tile of a 2x2 lift, 2 = other lift tiles.
+var lifts := PackedByteArray()
 var location_id: String = Locations.DEFAULT_ID
+## 0 = surface, 1 = first sublevel, ...
+var depth := 0
+## Number of lifts on this level (lifts span all levels, so this is the same everywhere).
+var lift_count := 0
 
 ## Each room: {"id", "zone", "cells": Array[Vector2i], "center": Vector2, "issues": Array[String]}
 var rooms: Array[Dictionary] = []
@@ -31,6 +38,8 @@ func _init(w: int = Defs.MAP_W, h: int = Defs.MAP_H) -> void:
 	zones.resize(n)
 	terrain.resize(n)
 	terrain.fill(0)
+	lifts.resize(n)
+	lifts.fill(0)
 	floors.fill(0)
 	walls.fill(0)
 	doors.fill(0)
@@ -49,7 +58,8 @@ func idx(c: Vector2i) -> int:
 
 func get_cell(c: Vector2i) -> Dictionary:
 	var i := idx(c)
-	return {"floor": floors[i], "wall": walls[i], "door": doors[i], "zone": zones[i], "terrain": terrain[i]}
+	return {"floor": floors[i], "wall": walls[i], "door": doors[i], "zone": zones[i], "terrain": terrain[i],
+		"lift": lifts[i]}
 
 
 func set_cell(c: Vector2i, d: Dictionary) -> void:
@@ -59,6 +69,7 @@ func set_cell(c: Vector2i, d: Dictionary) -> void:
 	doors[i] = d["door"]
 	zones[i] = d["zone"]
 	terrain[i] = d.get("terrain", terrain[i])
+	lifts[i] = d.get("lift", lifts[i])
 
 
 func is_solid(c: Vector2i) -> bool:
@@ -74,6 +85,28 @@ func is_blocked(c: Vector2i) -> bool:
 
 func location() -> Dictionary:
 	return Locations.get_location(location_id)
+
+
+func is_lift(c: Vector2i) -> bool:
+	return in_bounds(c) and lifts[idx(c)] != 0
+
+
+## Top-left tile of the 2x2 lift covering c, or (-1, -1).
+func lift_anchor(c: Vector2i) -> Vector2i:
+	for off: Vector2i in [Vector2i(0, 0), Vector2i(-1, 0), Vector2i(0, -1), Vector2i(-1, -1)]:
+		var a := c + off
+		if in_bounds(a) and lifts[idx(a)] == 1:
+			return a
+	return Vector2i(-1, -1)
+
+
+## Builds an empty sublevel under `surface`: same size and location, solid bedrock everywhere.
+static func make_underground(surface: Facility, level_depth: int = 1) -> Facility:
+	var f := Facility.new(surface.width, surface.height)
+	f.location_id = surface.location_id
+	f.depth = level_depth
+	f.terrain.fill(Defs.Terrain.OBSTACLE)
+	return f
 
 
 ## A door must sit in a wall line: solid on both left+right, or both up+down.
@@ -130,6 +163,7 @@ func room_for_cell(c: Vector2i) -> Dictionary:
 func recompute_rooms() -> void:
 	rooms.clear()
 	room_at.fill(-1)
+	lift_count = lifts.count(1)
 	for y in height:
 		for x in width:
 			var i := y * width + x
@@ -173,6 +207,9 @@ func _evaluate_room(room: Dictionary) -> Array[String]:
 	var cells: Array[Vector2i] = room["cells"]
 	var id: int = room["id"]
 	var issues: Array[String] = []
+
+	if depth > 0 and lift_count == 0:
+		issues.append("No lift connection to the surface")
 
 	var min_area: int = def["min_area"]
 	if cells.size() < min_area:
@@ -226,12 +263,14 @@ func to_dict() -> Dictionary:
 	return {
 		"width": width,
 		"location": location_id,
+		"depth": depth,
 		"height": height,
 		"floors": Marshalls.raw_to_base64(floors),
 		"walls": Marshalls.raw_to_base64(walls),
 		"doors": Marshalls.raw_to_base64(doors),
 		"zones": Marshalls.raw_to_base64(zones),
 		"terrain": Marshalls.raw_to_base64(terrain),
+		"lifts": Marshalls.raw_to_base64(lifts),
 	}
 
 
@@ -246,6 +285,9 @@ static func from_dict(d: Dictionary) -> Facility:
 	}
 	if d.has("terrain"):
 		layers["terrain"] = Marshalls.base64_to_raw(d["terrain"])
+	if d.has("lifts"):
+		layers["lifts"] = Marshalls.base64_to_raw(d["lifts"])
+	f.depth = int(d.get("depth", 0))
 	f.location_id = String(d.get("location", Locations.DEFAULT_ID))
 	for key: String in layers:
 		var raw: PackedByteArray = layers[key]
@@ -258,6 +300,8 @@ static func from_dict(d: Dictionary) -> Facility:
 	f.zones = layers["zones"]
 	if layers.has("terrain"):
 		f.terrain = layers["terrain"]
+	if layers.has("lifts"):
+		f.lifts = layers["lifts"]
 	f.recompute_rooms()
 	return f
 

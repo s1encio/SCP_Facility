@@ -443,6 +443,45 @@ def keycard_reader():
     print("wrote door_reader.png", w, "x", h)
 
 
+def lift_platform():
+    """2x2-tile freight lift seen from above: heavy frame, hazard band, steel grating,
+    guide rails on two sides."""
+    s = 256
+    yy, xx = np.mgrid[0:s, 0:s].astype(np.float32)
+    d = np.minimum(np.minimum(xx, s - 1 - xx), np.minimum(yy, s - 1 - yy))
+    grain = noise(s, s, 2.3, 600)
+    h = np.zeros((s, s), np.float32)
+    alb = np.zeros((s, s, 3), np.float32)
+    # Frame
+    frame = d < 14
+    alb[frame] = (col([0.2, 0.205, 0.21]) * (0.85 + 0.25 * grain)[..., None])[frame]
+    h[frame] = (0.8 + 0.2 * smoothstep(0, 4, d))[frame]
+    # Hazard band
+    band = (d >= 14) & (d < 26)
+    stripe = (((xx + yy) // 12) % 2) == 0
+    hz = np.where(stripe[..., None], col([0.75, 0.57, 0.1]), col([0.06, 0.06, 0.06])) * (0.8 + 0.3 * grain)[..., None]
+    alb[band] = hz[band]
+    h[band] = 0.55
+    # Shaft gap, then grating
+    gap = (d >= 26) & (d < 30)
+    alb[gap] = 0.02
+    h[gap] = 0.0
+    inner = d >= 30
+    bars = (np.abs(((xx - 30) % 10) - 5) < 2.2) | (np.abs(((yy - 30) % 30) - 15) < 2.0)
+    grate = np.where(bars[..., None], col([0.38, 0.39, 0.41]), col([0.04, 0.04, 0.045]))
+    grate *= (0.8 + 0.3 * grain)[..., None]
+    alb[inner] = grate[inner]
+    h[inner] = np.where(bars, 0.5, 0.05)[inner]
+    # Guide rails left and right
+    for rx in (34, s - 44):
+        rail = inner & (xx >= rx) & (xx < rx + 10)
+        alb[rail] = (col([0.46, 0.47, 0.49]) * (0.85 + 0.2 * noise(s, s, 1.0, 601, ax=1, ay=10))[..., None])[rail]
+        h[rail] = 0.85
+    rgb = alb * shade(h, 3.0, wrap=False)[..., None]
+    rgb += col([0.08, 0.08, 0.08]) * (scratches(s, s, 60, 602, (5, 30), 1, alpha=0.5) * (bars | ~inner))[..., None]
+    save("lift_platform.png", rgb)
+
+
 def button_panel():
     """Wall-mounted door control box: small screen and a red push button."""
     w, h = 48, 68
@@ -479,4 +518,5 @@ if __name__ == "__main__":
         door_front(kind)
     gate_front()
     keycard_reader()
+    lift_platform()
     button_panel()

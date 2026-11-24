@@ -8,7 +8,13 @@ const MAP_H := 70
 const START_MONEY := 25000
 const REFUND_RATE := 0.5
 const SAVE_DIR := "user://saves"
-const SAVE_VERSION := 2
+const SAVE_VERSION := 3
+
+## Levels: index 0 is the surface, 1.. are sublevels underground.
+const LEVEL_NAMES := ["Surface", "Sublevel 1"]
+const LEVEL_SHORT := ["SURFACE", "B1"]
+const LIFT_COST := 2500        ## per lift (spans every level)
+const EXCAVATE_COST := 30      ## per bedrock tile dug out underground
 
 enum Floor { GROUND, CONCRETE, TILE, REINFORCED }
 enum Wall { NONE, CONCRETE, REINFORCED }

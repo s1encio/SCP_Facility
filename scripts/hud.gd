@@ -21,6 +21,8 @@ var _tool_buttons: Array[Button] = []
 var _view_build: Button
 var _view_zones: Button
 var _view_hint: Label
+var _level_buttons: Array[Button] = []
+var _level_row: HBoxContainer
 var _message_time := 0.0
 
 
@@ -150,6 +152,14 @@ func _build_bottom_bar() -> void:
 	_tool_bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	tool_row.add_child(_tool_bar)
 
+	# Level switch
+	_level_row = HBoxContainer.new()
+	_level_row.add_theme_constant_override("separation", 6)
+	tool_row.add_child(_level_row)
+	var sep := Control.new()
+	sep.custom_minimum_size.x = 18
+	tool_row.add_child(sep)
+
 	# Map mode switch
 	_view_hint = UiStyle.label("", 12, UiStyle.AMBER)
 	_view_hint.size_flags_vertical = Control.SIZE_SHRINK_CENTER
@@ -176,6 +186,33 @@ func _view_button(text: String, action: String, group: ButtonGroup) -> Button:
 	b.custom_minimum_size = Vector2(92, 38)
 	b.pressed.connect(func() -> void: action_requested.emit(action))
 	return b
+
+
+## Builds/updates the level buttons (Surface, B1, ...).
+func set_level(current: int, count: int) -> void:
+	if _level_buttons.size() != count:
+		for b in _level_buttons:
+			b.queue_free()
+		_level_buttons.clear()
+		for c in _level_row.get_children():
+			c.queue_free()
+		var lbl := UiStyle.label("LEVEL [PGUP/PGDN]", 13, UiStyle.MUTED)
+		lbl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		_level_row.add_child(lbl)
+		var group := ButtonGroup.new()
+		for i in count:
+			var b := Button.new()
+			b.text = Defs.LEVEL_SHORT[i] if i < Defs.LEVEL_SHORT.size() else "B%d" % i
+			b.toggle_mode = true
+			b.button_group = group
+			b.focus_mode = Control.FOCUS_NONE
+			b.custom_minimum_size = Vector2(84, 38)
+			var target := i
+			b.pressed.connect(func() -> void: action_requested.emit("level:%d" % target))
+			_level_row.add_child(b)
+			_level_buttons.append(b)
+	for i in _level_buttons.size():
+		_level_buttons[i].set_pressed_no_signal(i == current)
 
 
 ## zones: whether zones are currently shown; forced: shown because the Zones tool is active.

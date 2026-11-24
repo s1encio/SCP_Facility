@@ -12,7 +12,9 @@ uniform vec2 map_size = vec2(100.0, 70.0);
 uniform vec3 ground_color = vec3(0.3, 0.35, 0.25);
 uniform vec3 obstacle_color = vec3(0.4, 0.4, 0.42);
 uniform vec3 water_color = vec3(0.15, 0.35, 0.5);
-uniform int ground_style = 0;    // 0 grass, 1 sand, 2 snow
+uniform int ground_style = 0;    // 0 grass, 1 sand, 2 snow, 3 excavated rock (underground)
+uniform bool outdoor = true;     // false underground: no cloud shadows
+uniform float ambient = 1.0;     // overall light level
 uniform int obstacle_style = 0;  // 0 rock, 1 trees, 2 ice
 uniform bool show_grid = true;
 uniform vec4 zone_colors[9];
@@ -120,6 +122,13 @@ vec3 ground(vec2 p) {
 		c *= 0.965 + 0.05 * ripple;
 		c *= 0.95 + 0.08 * fine;
 		c *= 0.97 + 0.06 * noise(p * 22.0);
+	} else if (ground_style == 3) {   // excavated rock floor: gravel and dust
+		c *= 0.82 + 0.3 * big;
+		c *= 0.9 + 0.2 * noise(p * 5.0);
+		c += (hash(floor(p * 30.0)) - 0.5) * 0.04;
+		c *= 1.0 - 0.15 * smoothstep(0.6, 0.85, fbm(p * 1.3 + 9.0));
+		// Tool marks left by the excavation
+		c *= 0.96 + 0.05 * sin(p.x * 9.0 + p.y * 4.0 + fbm(p * 0.8) * 6.0);
 	} else {                          // snow
 		c *= 0.93 + 0.1 * big;
 		c = mix(c, c * vec3(0.86, 0.93, 1.06), smoothstep(0.4, 0.75, mid));
@@ -411,8 +420,11 @@ void fragment() {
 		}
 	}
 	// Drifting cloud shadows
-	float cloud = smoothstep(0.48, 0.74, fbm(p * 0.04 + vec2(TIME * 0.011, TIME * 0.005)));
-	col *= 1.0 - cloud * 0.2;
+	if (outdoor) {
+		float cloud = smoothstep(0.48, 0.74, fbm(p * 0.04 + vec2(TIME * 0.011, TIME * 0.005)));
+		col *= 1.0 - cloud * 0.2;
+	}
+	col *= ambient;
 	// Colour grade: slightly desaturated, cooler in the shadows, a touch more contrast
 	float lum = dot(col, vec3(0.299, 0.587, 0.114));
 	col = mix(vec3(lum), col, 0.8);

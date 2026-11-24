@@ -13,6 +13,10 @@ You lay floors, raise walls, install doors and zone rooms, then keep the site ru
 
 ![Close-up of rooms](docs/closeup.png)
 
+![Surface with a lift down to B1](docs/surface_lift.png)
+
+![Sublevel 1: rooms dug out of bedrock](docs/underground.png)
+
 ![Zones map mode](docs/zones_view.png)
 
 ![Containment gate and keycard door](docs/doors.png)
@@ -38,6 +42,8 @@ You lay floors, raise walls, install doors and zone rooms, then keep the site ru
 | Mouse wheel | Zoom toward the cursor |
 | `Ctrl+Z` | Undo |
 | `Tab` | Switch map mode: Build / Zones |
+| `PgUp` / `PgDn` | Switch level: Surface / Sublevel 1 |
+| `7` | Lift tool |
 | `G` | Toggle grid |
 | `F5` | Save (in game) |
 
@@ -69,6 +75,12 @@ You lay floors, raise walls, install doors and zone rooms, then keep the site ru
 | Antarctic Ice Shelf | Extreme | $15,000 | Pressure ridges, very low funding |
 
 Obstacles block building until you clear them with **Erase → Clear** ($40 per tile). Water can't be built on.
+
+**Levels**
+- Every site has a **Surface** and an underground **Sublevel 1**, the same size and aligned
+- The sublevel starts as solid bedrock. Building floors or walls digs it out automatically ($30 per tile), or use Erase → Excavate
+- **Lifts** (tool `7`, $2,500) are 2×2 shafts placed on every level at once. They connect the levels; underground rooms are flagged until at least one lift exists
+- Switch levels with `PgUp`/`PgDn` or the level buttons in the toolbar
 
 **Build mode**
 
@@ -134,6 +146,7 @@ godot --headless --path . --script res://tests/smoke_test.gd
 
 - [x] Build mode: floors, walls, doors, zones, room validation, budget, undo, save/load
 - [x] Main menu, settings, save slots, world-map site selection with terrain
+- [x] Underground sublevel with excavation, lifts between levels
 - [ ] Staff and D-class agents with pathfinding through doors
 - [ ] Needs and schedules (sleep, food, shifts)
 - [ ] First SCP: containment requirements, breach conditions, breach events
