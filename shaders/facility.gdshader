@@ -285,8 +285,40 @@ vec3 floor_col(int f, vec2 p, ivec2 c) {
 	return col;
 }
 
-// Walls are drawn in 2.5D: a top cap, plus a front face where the south side is open.
-const float FACE_H = 0.36;
+// Walls are drawn in 2.5D: a plain top cap, plus a front face where the south side is open.
+// The face is a painted wall: off-white upper wall, a bolted metal rail, dark lower skirting.
+const float FACE_H = 0.52;
+
+vec3 wall_face(int w, vec2 p, float fy) {
+	// fy: 0 = top edge of the face, 1 = where it meets the floor
+	vec3 paint = w == 2 ? vec3(0.44, 0.45, 0.46) : vec3(0.74, 0.72, 0.68);
+	vec3 skirting = w == 2 ? vec3(0.16, 0.17, 0.18) : vec3(0.22, 0.22, 0.22);
+	vec3 rail = vec3(0.36, 0.37, 0.38);
+	float rail_top = 0.56;
+	float rail_bot = 0.65;
+	vec3 c;
+	if (fy < rail_top) {
+		c = paint;
+		// Grime: soft blotches and faint vertical streaks running down from the top
+		c *= 0.9 + 0.12 * fbm(p * vec2(1.2, 3.0));
+		c -= 0.08 * smoothstep(0.55, 0.85, fbm(vec2(p.x * 7.0, fy * 1.5)));
+		c *= 1.0 - 0.15 * (1.0 - smoothstep(0.0, 0.25, fy));   // darker under the cap
+	} else if (fy < rail_bot) {
+		float ry = (fy - rail_top) / (rail_bot - rail_top);
+		c = rail * (1.15 - 0.4 * ry);
+		float bolt = 1.0 - smoothstep(0.025, 0.045, length(vec2((fract(p.x * 1.5) - 0.5) * 0.66, (ry - 0.5) * (rail_bot - rail_top) * FACE_H)));
+		c += bolt * 0.18;
+		c *= 1.0 - 0.4 * (1.0 - smoothstep(0.0, 0.2, ry));  // seam above the rail
+	} else {
+		float sy = (fy - rail_bot) / (1.0 - rail_bot);
+		c = skirting * (1.0 + 0.25 * (1.0 - sy));
+		c *= 0.92 + 0.12 * noise(p * vec2(6.0, 30.0));
+		c -= 0.04 * smoothstep(0.6, 0.85, fbm(p * 4.0));          // scuffs
+	}
+	c *= 0.96 + 0.06 * noise(p * vec2(25.0, 60.0));
+	c *= 1.0 - smoothstep(0.85, 1.0, fy) * 0.45;                    // contact shadow at the floor
+	return c;
+}
 
 vec3 wall_col(int w, vec2 p, ivec2 c) {
 	vec2 l = fract(p);
@@ -294,67 +326,27 @@ vec3 wall_col(int w, vec2 p, ivec2 c) {
 	bool open_s = !is_solid(c + ivec2(0, 1));
 	bool open_w = !is_solid(c + ivec2(-1, 0));
 	bool open_e = !is_solid(c + ivec2(1, 0));
-	bool horiz = !open_w || !open_e || (open_n && open_s);
-	vec3 base = w == 2 ? wall_reinforced : wall_concrete;
 
-	// Front face
 	if (open_s && l.y > 1.0 - FACE_H) {
-		float fy = (l.y - (1.0 - FACE_H)) / FACE_H;   // 0 = top edge of face, 1 = floor
-		vec3 fc = base * (0.62 - 0.2 * fy);
-		if (w == 1) {
-			// Concrete block coursing, staggered joints
-			float course = fy * 2.0;
-			float row = floor(course);
-			float bx = fract(p.x * 1.5 + row * 0.5);
-			float mortar = max(1.0 - smoothstep(0.0, 0.08, fract(course)), 1.0 - smoothstep(0.0, 0.035, bx));
-			fc *= 1.0 - mortar * 0.28;
-			fc *= 0.92 + 0.12 * noise(p * vec2(18.0, 40.0));
-		} else {
-			// Steel face with a hazard band and a bolt line
-			float stripe = step(0.5, fract((p.x * 1.0 + fy * 0.4) * 3.0));
-			float band = step(0.38, fy) * step(fy, 0.72);
-			fc = mix(fc, mix(vec3(0.72, 0.55, 0.09) * 0.8, vec3(0.06), stripe), band);
-			float bolt = 1.0 - smoothstep(0.02, 0.04, length(vec2(fract(p.x * 2.0) - 0.5, fy - 0.18) * vec2(0.5, 0.36) * 2.0));
-			fc += bolt * 0.1;
-		}
-		fc *= 1.0 - smoothstep(0.82, 1.0, fy) * 0.45;   // contact shadow at the floor
-		fc = mix(fc, fc * 1.35, 1.0 - smoothstep(0.0, 0.08, fy));  // lit top edge
-		return fc;
+		return wall_face(w, p, (l.y - (1.0 - FACE_H)) / FACE_H);
 	}
 
-	// Top cap
+	// Plain matte cap with a soft bevel and a little grime
 	float cap_bottom = open_s ? 1.0 - FACE_H : 1.0;
-	vec3 col = base * (0.96 + 0.07 * noise(p * 11.0) + 0.06 * (fbm(p * 1.4) - 0.5));
-	float b = 0.12;
+	vec3 base = w == 2 ? wall_reinforced : wall_concrete;
+	vec3 col = base * (0.95 + 0.08 * (fbm(p * 0.9) - 0.5) + 0.03 * noise(p * 14.0));
+	float b = 0.1;
 	float shade = 0.0;
-	if (open_w) shade += (1.0 - smoothstep(0.0, b, l.x)) * 0.2;
-	if (open_n) shade += (1.0 - smoothstep(0.0, b, l.y)) * 0.25;
-	if (open_e) shade -= (1.0 - smoothstep(0.0, b, 1.0 - l.x)) * 0.3;
-	if (open_s) shade += (1.0 - smoothstep(0.0, 0.07, cap_bottom - l.y)) * 0.25;  // lit cap edge
+	if (open_w) shade += (1.0 - smoothstep(0.0, b, l.x)) * 0.14;
+	if (open_n) shade += (1.0 - smoothstep(0.0, b, l.y)) * 0.18;
+	if (open_e) shade -= (1.0 - smoothstep(0.0, b, 1.0 - l.x)) * 0.22;
+	if (open_s) shade += (1.0 - smoothstep(0.0, 0.05, cap_bottom - l.y)) * 0.22;
 	col *= 1.0 + shade;
-	float along = horiz ? p.x : p.y;
-	float across = horiz ? l.y : l.x;
-	if (w == 1) {
-		// Block joints across the run, and a slight centre crown
-		float joint = smoothstep(0.465, 0.5, abs(fract(along * 1.5) - 0.5));
-		col *= 1.0 - joint * 0.22;
-		col *= 1.0 + 0.05 * (0.5 - abs(across - 0.5));
-	} else {
-		// Steel capping plates with a centre seam and bolts
-		float seam = 1.0 - smoothstep(0.0, 0.025, abs(across - 0.5));
-		col *= 1.0 - seam * 0.35;
-		float pl = smoothstep(0.47, 0.5, abs(fract(along) - 0.5));
-		col *= 1.0 - pl * 0.4;
-		vec2 bp = vec2(fract(along * 2.0) - 0.5, abs(across - 0.5) - 0.25);
-		float bolt = 1.0 - smoothstep(0.03, 0.06, length(bp * vec2(0.5, 1.0)));
-		col += bolt * 0.12;
-	}
-	// Dark outline on exposed edges
 	float rim = 0.0;
-	if (open_w) rim = max(rim, 1.0 - smoothstep(0.0, 0.03, l.x));
-	if (open_n) rim = max(rim, 1.0 - smoothstep(0.0, 0.03, l.y));
-	if (open_e) rim = max(rim, 1.0 - smoothstep(0.0, 0.03, 1.0 - l.x));
-	return mix(col, col * 0.3, rim);
+	if (open_w) rim = max(rim, 1.0 - smoothstep(0.0, 0.025, l.x));
+	if (open_n) rim = max(rim, 1.0 - smoothstep(0.0, 0.025, l.y));
+	if (open_e) rim = max(rim, 1.0 - smoothstep(0.0, 0.025, 1.0 - l.x));
+	return mix(col, col * 0.35, rim);
 }
 
 float wall_shadow(vec2 p) {

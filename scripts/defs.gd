@@ -26,8 +26,8 @@ const FLOORS := {
 
 const WALLS := {
 	Wall.NONE: {"name": "None", "cost": 0, "color": Color(0, 0, 0, 0)},
-	Wall.CONCRETE: {"name": "Concrete Wall", "cost": 25, "color": Color(0.62, 0.62, 0.58)},
-	Wall.REINFORCED: {"name": "Reinforced Wall", "cost": 80, "color": Color(0.22, 0.27, 0.33)},
+	Wall.CONCRETE: {"name": "Concrete Wall", "cost": 25, "color": Color(0.4, 0.4, 0.39)},
+	Wall.REINFORCED: {"name": "Reinforced Wall", "cost": 80, "color": Color(0.22, 0.235, 0.25)},
 }
 
 const DOORS := {

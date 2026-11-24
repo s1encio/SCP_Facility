@@ -129,98 +129,101 @@ func _draw_decor(ci: CanvasItem) -> void:
 		Color(0.95, 0.78, 0.15, 0.5), false, 3.0)
 
 
+const GUNMETAL := Color(0.19, 0.195, 0.2)
+const FRAME_METAL := Color(0.14, 0.145, 0.15)
+const TRIM_RED := Color(0.5, 0.1, 0.09)
+
+
 func _draw_door(ci: CanvasItem, r: Rect2, door: int, c: Vector2i) -> void:
 	var t := r.size.x
 	var h := t / 2.0
 	var horizontal := facility.door_is_horizontal(c)
-	# Use the wall type next to the door for the frame colour
-	var side := c + (Vector2i.LEFT if horizontal else Vector2i.UP)
-	var wall_type := int(facility.walls[facility.idx(side)]) if facility.in_bounds(side) else 1
-	var wall_col: Color = Defs.WALLS[maxi(wall_type, 1)]["color"]
 
 	# Shadow (world space, falls bottom-right like everything else)
-	ci.draw_rect(Rect2(r.position + Vector2(4, 5), r.size - Vector2(4, 4)), Color(0, 0, 0, 0.18))
-	# Draw in door-local space: passage runs along local Y, leaves span local X.
+	ci.draw_rect(Rect2(r.position + Vector2(3, 5), r.size - Vector2(3, 4)), Color(0, 0, 0, 0.2))
+	# Draw in door-local space: the passage runs along local Y, the leaves span local X.
 	ci.draw_set_transform(r.get_center(), 0.0 if horizontal else PI / 2.0, Vector2.ONE)
 
-	var thick: float = {Defs.Door.STANDARD: 0.2, Defs.Door.SECURITY: 0.3, Defs.Door.CONTAINMENT: 0.5}[door] * t
-	var jamb := 5.0 if door != Defs.Door.CONTAINMENT else 7.0
+	var heavy := door == Defs.Door.CONTAINMENT
+	var thick: float = {Defs.Door.STANDARD: 0.22, Defs.Door.SECURITY: 0.28, Defs.Door.CONTAINMENT: 0.46}[door] * t
+	var jamb := 4.0 if not heavy else 6.0
 
-	# Threshold plate
-	var plate := Rect2(-h + jamb, -h, t - jamb * 2, t)
-	ci.draw_rect(plate, Color(0.2, 0.21, 0.22))
-	for k in 5:
-		var y := -h + (k + 0.5) * t / 5.0
-		ci.draw_line(Vector2(plate.position.x + 2, y), Vector2(plate.end.x - 2, y), Color(0.27, 0.28, 0.3), 1.0)
-	ci.draw_rect(plate, Color(0.1, 0.1, 0.11), false, 1.0)
+	# Floor threshold: worn dark steel strip
+	var plate := Rect2(-h + jamb, -h + 2, t - jamb * 2, t - 4)
+	ci.draw_rect(plate, Color(0.17, 0.175, 0.18))
+	ci.draw_rect(Rect2(plate.position.x, -thick / 2.0 - 3, plate.size.x, thick + 6), Color(0.11, 0.11, 0.115))
+	ci.draw_rect(plate, Color(0.08, 0.08, 0.085), false, 1.0)
 
-	# Jambs (wall-coloured posts with a lit top edge)
-	var jamb_h := thick + 10.0
+	# Frame: dark metal jambs and, for the heavy gate, a header with a red trim band
+	var frame_h := thick + (12.0 if heavy else 8.0)
 	for sx in [-1.0, 1.0]:
-		var jr := Rect2(Vector2(-h if sx < 0 else h - jamb, -jamb_h / 2.0), Vector2(jamb, jamb_h))
-		ci.draw_rect(jr, wall_col.darkened(0.15))
-		ci.draw_rect(Rect2(jr.position, Vector2(jr.size.x, 2)), wall_col.lightened(0.2))
-		ci.draw_rect(jr, wall_col.darkened(0.6), false, 1.0)
+		var jr := Rect2(Vector2(-h if sx < 0 else h - jamb, -frame_h / 2.0), Vector2(jamb, frame_h))
+		ci.draw_rect(jr, FRAME_METAL)
+		ci.draw_rect(Rect2(jr.position, Vector2(jr.size.x, 1.5)), FRAME_METAL.lightened(0.35))
+		ci.draw_rect(jr, Color(0.04, 0.04, 0.045), false, 1.0)
+	if heavy:
+		var header := Rect2(-h, -frame_h / 2.0, t, 4)
+		ci.draw_rect(header, FRAME_METAL.lightened(0.05))
+		ci.draw_rect(Rect2(-h + jamb, -frame_h / 2.0 + 1, t - jamb * 2, 2), TRIM_RED)
 
 	var lx := -h + jamb
 	var lw := t - jamb * 2.0
 	var leaf := Rect2(lx, -thick / 2.0, lw, thick)
 	match door:
 		Defs.Door.STANDARD:
-			var wood := Color(0.5, 0.34, 0.2)
-			ci.draw_rect(leaf, wood)
-			for k in 3:
-				var y := leaf.position.y + (k + 1) * leaf.size.y / 4.0
-				ci.draw_line(Vector2(leaf.position.x + 1, y), Vector2(leaf.end.x - 1, y + 0.5), wood.darkened(0.25), 1.0)
-			ci.draw_rect(Rect2(leaf.position, Vector2(leaf.size.x, 1.5)), wood.lightened(0.25))
-			ci.draw_circle(Vector2(leaf.end.x - 5, 0), 1.8, Color(0.85, 0.8, 0.6))
-			ci.draw_rect(leaf, wood.darkened(0.55), false, 1.0)
+			_draw_leaf(ci, leaf, GUNMETAL)
+			# Recessed panel line and a small lever handle
+			ci.draw_rect(leaf.grow(-2.0), GUNMETAL.darkened(0.25), false, 1.0)
+			ci.draw_line(Vector2(leaf.end.x - 6, 0), Vector2(leaf.end.x - 3, 0), Color(0.55, 0.55, 0.56), 1.5)
+			_draw_button_panel(ci, Vector2(h + 1, frame_h / 2.0 - 2), false)
 		Defs.Door.SECURITY:
-			var steel := Color(0.48, 0.52, 0.57)
-			for half in [Rect2(lx, leaf.position.y, lw / 2.0, thick), Rect2(lx + lw / 2.0, leaf.position.y, lw / 2.0, thick)]:
-				ci.draw_rect(half, steel)
-				ci.draw_rect(Rect2(half.position, Vector2(half.size.x, 2)), steel.lightened(0.3))
-				ci.draw_rect(Rect2(half.position + Vector2(0, half.size.y - 2), Vector2(half.size.x, 2)), steel.darkened(0.35))
-				ci.draw_rect(half, steel.darkened(0.6), false, 1.0)
-			# Blue status strip and centre seam
-			ci.draw_rect(Rect2(lx + 2, -1, lw - 4, 2), Color(0.3, 0.65, 1.0, 0.9))
-			ci.draw_line(Vector2(0, -thick / 2.0), Vector2(0, thick / 2.0), Color(0.08, 0.08, 0.1), 1.5)
-			# Card reader on the jamb
-			var reader := Rect2(Vector2(-h - 1, thick / 2.0 + 3), Vector2(6, 8))
-			ci.draw_rect(reader, Color(0.1, 0.1, 0.11))
-			ci.draw_rect(reader, Color(0.35, 0.35, 0.38), false, 1.0)
-			ci.draw_circle(reader.position + Vector2(3, 2.5), 1.3, Color(0.35, 1.0, 0.45))
+			var half_w := lw / 2.0
+			_draw_leaf(ci, Rect2(lx, leaf.position.y, half_w, thick), GUNMETAL)
+			_draw_leaf(ci, Rect2(lx + half_w, leaf.position.y, half_w, thick), GUNMETAL)
+			ci.draw_line(Vector2(0, -thick / 2.0), Vector2(0, thick / 2.0), Color(0.03, 0.03, 0.035), 1.5)
+			# Thin red trim along the leading edge
+			ci.draw_rect(Rect2(lx + 2, -thick / 2.0 + 1.5, lw - 4, 1.2), Color(TRIM_RED, 0.9))
+			_draw_button_panel(ci, Vector2(h + 1, frame_h / 2.0 - 3), true)
 		Defs.Door.CONTAINMENT:
-			var yellow := Color(0.85, 0.66, 0.1)
-			ci.draw_rect(leaf, yellow.darkened(0.1))
-			# Diagonal hazard stripes, clipped to the leaf
-			var stripe_step := 7.0
-			var x := leaf.position.x - leaf.size.y
-			while x < leaf.end.x:
-				var poly := PackedVector2Array([
-					Vector2(x, leaf.end.y), Vector2(x + leaf.size.y, leaf.position.y),
-					Vector2(x + leaf.size.y + stripe_step * 0.5, leaf.position.y), Vector2(x + stripe_step * 0.5, leaf.end.y)])
-				var clipped := Geometry2D.intersect_polygons(poly, PackedVector2Array([
-					leaf.position, Vector2(leaf.end.x, leaf.position.y), leaf.end, Vector2(leaf.position.x, leaf.end.y)]))
-				for cp in clipped:
-					ci.draw_colored_polygon(cp, Color(0.07, 0.07, 0.07))
-				x += stripe_step
-			# Interlocking chevron seam between the two leaves
-			var zig := PackedVector2Array()
-			var n := 4
-			for k in n + 1:
-				var y := leaf.position.y + k * leaf.size.y / n
-				zig.append(Vector2(-2.5 if k % 2 == 0 else 2.5, y))
-			ci.draw_polyline(zig, Color(0.05, 0.05, 0.05), 2.0)
-			ci.draw_rect(Rect2(leaf.position, Vector2(leaf.size.x, 2)), Color(1, 1, 1, 0.25))
-			ci.draw_rect(leaf, Color(0.05, 0.05, 0.05), false, 1.5)
-			# Hydraulic housings and a red warning lamp
-			for sx in [-1.0, 1.0]:
-				var hx := -h + 1.0 if sx < 0 else h - 6.0
-				ci.draw_rect(Rect2(hx, -thick / 2.0 - 7, 5, 4), Color(0.25, 0.27, 0.3))
-				ci.draw_rect(Rect2(hx, thick / 2.0 + 3, 5, 4), Color(0.25, 0.27, 0.3))
-			ci.draw_circle(Vector2(-h + 3.5, thick / 2.0 + 9), 2.2, Color(1.0, 0.18, 0.15))
+			var half_w := lw / 2.0
+			var dark := Color(0.12, 0.12, 0.125)
+			for side in [-1.0, 1.0]:
+				var hl := Rect2(lx if side < 0 else lx + half_w, leaf.position.y, half_w, thick)
+				_draw_leaf(ci, hl, dark)
+				# Angled red trim converging on the centre seam
+				var inner_x := hl.end.x - 2.0 if side < 0 else hl.position.x + 2.0
+				var outer_x := hl.position.x + 3.0 if side < 0 else hl.end.x - 3.0
+				var top := hl.position.y + 3.0
+				var bot := hl.end.y - 3.0
+				var mid := 0.0
+				ci.draw_polyline(PackedVector2Array([Vector2(outer_x, top), Vector2(inner_x, mid), Vector2(outer_x, bot)]), TRIM_RED, 2.0)
+				ci.draw_line(Vector2(outer_x, top), Vector2(outer_x, bot), Color(TRIM_RED, 0.6), 1.0)
+			ci.draw_line(Vector2(0, -thick / 2.0), Vector2(0, thick / 2.0), Color(0.02, 0.02, 0.02), 2.0)
+			_draw_button_panel(ci, Vector2(h + 1, frame_h / 2.0 - 3), true)
 	ci.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
+
+## A door leaf: worn metal with a lit top edge, dark bottom edge and grime.
+func _draw_leaf(ci: CanvasItem, r: Rect2, col: Color) -> void:
+	ci.draw_rect(r, col)
+	ci.draw_rect(Rect2(r.position, Vector2(r.size.x, 1.5)), col.lightened(0.3))
+	ci.draw_rect(Rect2(r.position + Vector2(0, r.size.y - 1.5), Vector2(r.size.x, 1.5)), col.darkened(0.45))
+	var seed_x := int(r.position.x * 7.0 + r.size.y * 3.0)
+	for k in 3:
+		var gx := r.position.x + fmod(float((seed_x + k * 37) % 97), maxf(r.size.x - 4.0, 1.0)) + 1.0
+		ci.draw_rect(Rect2(gx, r.position.y + 2, 2, r.size.y - 4), Color(0, 0, 0, 0.12))
+	ci.draw_rect(r, Color(0.03, 0.03, 0.035), false, 1.0)
+
+
+## Small wall-mounted control box with a red push button (and a reader screen).
+func _draw_button_panel(ci: CanvasItem, pos: Vector2, with_screen: bool) -> void:
+	var box := Rect2(pos, Vector2(6, 9 if with_screen else 7))
+	ci.draw_rect(Rect2(box.position + Vector2(1, 1.5), box.size), Color(0, 0, 0, 0.35))
+	ci.draw_rect(box, Color(0.1, 0.1, 0.105))
+	ci.draw_rect(box, Color(0.3, 0.3, 0.31), false, 1.0)
+	if with_screen:
+		ci.draw_rect(Rect2(box.position + Vector2(1.5, 1.5), Vector2(3, 2.5)), Color(0.32, 0.38, 0.34))
+	ci.draw_circle(box.position + Vector2(3, box.size.y - 2.5), 1.4, Color(0.75, 0.12, 0.1))
 
 
 func _draw_rooms(ci: CanvasItem, alpha: float) -> void:

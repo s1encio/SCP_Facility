@@ -15,7 +15,7 @@ You lay floors, raise walls, install doors and zone rooms, then keep the site ru
 
 ![Zones map mode](docs/zones_view.png)
 
-![Doors: blast door, security door, standard door](docs/doors.png)
+![Doors: heavy containment gate and security door](docs/doors.png)
 
 ## Running it
 
