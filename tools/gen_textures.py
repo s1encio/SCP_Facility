@@ -254,6 +254,166 @@ def door_metal():
     save("door_metal.png", rgb)
 
 
+# ---------------------------------------------------------------- doors (front views)
+
+DOOR_W, DOOR_H = 256, 174   # one tile wide, wall-face high (face = 0.68 tile)
+
+
+def _rect(x0, y0, x1, y1, soft=0.8):
+    """Soft rectangle mask plus distance-to-edge (px) inside it."""
+    yy, xx = np.mgrid[0:DOOR_H, 0:DOOR_W].astype(np.float32)
+    d = np.minimum(np.minimum(xx - x0, x1 - xx), np.minimum(yy - y0, y1 - yy))
+    return smoothstep(-soft, soft, d), d
+
+
+def _segment(p0, p1, width):
+    yy, xx = np.mgrid[0:DOOR_H, 0:DOOR_W].astype(np.float32)
+    p0, p1 = np.array(p0, np.float32), np.array(p1, np.float32)
+    d = p1 - p0
+    t = np.clip(((xx - p0[0]) * d[0] + (yy - p0[1]) * d[1]) / (d @ d), 0, 1)
+    dist = np.hypot(xx - (p0[0] + t * d[0]), yy - (p0[1] + t * d[1]))
+    return smoothstep(width / 2 + 0.7, width / 2 - 0.7, dist)
+
+
+def _paint(alb, h, mask, colour, height=None):
+    m = mask[..., None]
+    alb[:] = alb * (1 - m) + np.asarray(colour, np.float32) * m if np.ndim(colour) == 1 else alb * (1 - m) + colour * m
+    if height is not None:
+        h[:] = h * (1 - mask) + height * mask
+
+
+def door_front(kind):
+    W, H = DOOR_W, DOOR_H
+    seed = {"standard": 100, "security": 200, "gate": 300}[kind]
+    yy, xx = np.mgrid[0:H, 0:W].astype(np.float32)
+    grain = noise(H, W, 2.3, seed)
+    fine = noise(H, W, 0.8, seed + 1)
+    alb = np.zeros((H, W, 3), np.float32) + 0.05
+    h = np.zeros((H, W), np.float32)
+
+    frame_w = {"standard": 16, "security": 16, "gate": 24}[kind]
+    # Outer frame / surround, bevelled
+    frame_m, fd = _rect(0, -10, W, H + 10)
+    frame_col = col([0.2, 0.205, 0.21]) * (0.85 + 0.25 * grain)[..., None]
+    _paint(alb, h, frame_m, frame_col, 0.8 + 0.2 * smoothstep(0, 6, fd))
+    # Opening (dark gap around the leaf)
+    open_m, _ = _rect(frame_w, frame_w, W - frame_w, H + 10)
+    _paint(alb, h, open_m, col([0.025, 0.025, 0.03]), 0.0)
+
+    lx0, lx1, ly0 = frame_w + 4, W - frame_w - 4, frame_w + 3
+    leaf_m, ld = _rect(lx0, ly0, lx1, H + 10)
+    leaf_base = {"standard": 0.23, "security": 0.24, "gate": 0.14}[kind]
+    leaf_col = col([leaf_base, leaf_base * 1.01, leaf_base * 1.04]) * (0.82 + 0.3 * grain * (0.9 + 0.2 * fine))[..., None]
+    _paint(alb, h, leaf_m, leaf_col, 0.5 + 0.1 * smoothstep(0, 4, ld))
+
+    if kind == "standard":
+        # Hinge-side and latch-side strips with small brackets
+        for sx in (lx0 + 2, lx1 - 9):
+            strip, _ = _rect(sx, ly0 + 2, sx + 7, H - 24)
+            _paint(alb, h, strip, col([0.17, 0.175, 0.18]) * (0.9 + 0.2 * grain)[..., None], 0.75)
+            for by in range(int(ly0) + 18, H - 30, 40):
+                br, _ = _rect(sx - 1, by, sx + 8, by + 7)
+                _paint(alb, h, br, col([0.3, 0.3, 0.31]), 0.9)
+        # Recessed centre panel
+        pm, pd = _rect(lx0 + 26, ly0 + 18, lx1 - 26, H - 40)
+        edge = smoothstep(0, 2.5, pd) * pm
+        h -= (pm - edge) * 0.0 + (pm * 0.08)
+        alb *= (1 - 0.12 * (pm - edge))[..., None]
+        # Small push-plate
+        pp, _ = _rect(lx1 - 40, ly0 + 60, lx1 - 26, ly0 + 92)
+        _paint(alb, h, pp, col([0.42, 0.42, 0.43]) * (0.8 + 0.3 * noise(H, W, 1.0, seed + 5, ax=1, ay=8))[..., None], 0.7)
+
+    elif kind == "security":
+        # Two sliding leaves with a centre seam
+        seam, _ = _rect(W / 2 - 2, ly0, W / 2 + 2, H + 10)
+        _paint(alb, h, seam, col([0.015, 0.015, 0.02]), 0.1)
+        for gy in (0.3, 0.68):
+            g, _ = _rect(lx0 + 4, H * gy, lx1 - 4, H * gy + 2)
+            _paint(alb, h, g * (1 - seam), col([0.08, 0.08, 0.09]), 0.35)
+        # Vision slits
+        for cx in (W / 2 - 26, W / 2 + 14):
+            wm, wd = _rect(cx, ly0 + 16, cx + 12, ly0 + 58)
+            glass = col([0.1, 0.13, 0.15]) + col([0.25, 0.3, 0.32]) * smoothstep(3, 0, np.abs((xx - cx) - (yy - ly0 - 16) * 0.3 - 3))[..., None]
+            _paint(alb, h, wm, glass, 0.4)
+        # Red band
+        band, _ = _rect(lx0 + 2, H * 0.47, lx1 - 2, H * 0.47 + 6)
+        _paint(alb, h, band * (1 - seam), col([0.46, 0.08, 0.07]) * (0.85 + 0.25 * fine)[..., None], 0.55)
+        # Hazard kick strip
+        kick, _ = _rect(lx0, H - 22, lx1, H)
+        stripe = (((xx + yy) // 10) % 2) == 0
+        hz = np.where(stripe[..., None], col([0.7, 0.54, 0.1]), col([0.06, 0.06, 0.06])) * (0.8 + 0.3 * grain)[..., None]
+        _paint(alb, h, kick * (1 - seam), hz, 0.55)
+
+    else:  # containment gate
+        # Pillars and header with red band
+        for px in (2, W - frame_w + 2):
+            pil, _ = _rect(px, 0, px + frame_w - 6, H + 10)
+            groove, _ = _rect(px + 6, 0, px + 8, H + 10)
+            _paint(alb, h, groove * pil, col([0.06, 0.06, 0.07]), 0.6)
+        hb, _ = _rect(frame_w, frame_w - 10, W - frame_w, frame_w - 3)
+        _paint(alb, h, hb, col([0.42, 0.07, 0.06]) * (0.8 + 0.3 * fine)[..., None], 0.9)
+        seam, _ = _rect(W / 2 - 3, ly0, W / 2 + 3, H + 10)
+        _paint(alb, h, seam, col([0.01, 0.01, 0.01]), 0.1)
+        # Inset panel outline on each leaf
+        for x0, x1 in ((lx0 + 8, W / 2 - 10), (W / 2 + 10, lx1 - 8)):
+            pm, pd = _rect(x0, ly0 + 10, x1, H - 12)
+            outline = pm * (1 - smoothstep(1.0, 2.5, pd))
+            _paint(alb, h, outline, col([0.07, 0.07, 0.075]), 0.4)
+        # Angled red trim converging on the seam ("> <")
+        mid = (ly0 + H) / 2
+        red = col([0.48, 0.08, 0.07]) * (0.8 + 0.3 * fine)[..., None]
+        for side in (-1, 1):
+            outer = lx0 + 16 if side < 0 else lx1 - 16
+            inner = W / 2 - 14 if side < 0 else W / 2 + 14
+            m = np.maximum(_segment((outer, ly0 + 16), (inner, mid), 7),
+                           _segment((inner, mid), (outer, H - 16), 7))
+            _paint(alb, h, m, red, 0.65)
+            m2 = np.maximum(_segment((outer, ly0 + 16), (outer, H - 16), 3), 0)
+            _paint(alb, h, m2, red * 0.7, 0.6)
+        # Heavy threshold
+        th, _ = _rect(frame_w, H - 8, W - frame_w, H)
+        _paint(alb, h, th, col([0.3, 0.3, 0.31]) * (0.8 + 0.3 * noise(H, W, 1.0, seed + 9, ax=10, ay=1))[..., None], 0.6)
+
+    if kind != "security":
+        # Brushed kick plate
+        kick, _ = _rect(lx0 + 2, H - 24, lx1 - 2, H - 3)
+        if kind == "gate":
+            kick = kick * (1 - _rect(W / 2 - 3, 0, W / 2 + 3, H)[0])
+        _paint(alb, h, kick, col([0.34, 0.345, 0.35]) * (0.8 + 0.3 * noise(H, W, 1.0, seed + 7, ax=12, ay=1))[..., None], 0.62)
+
+    # Wear: scratches, grime rising from the floor, darker top under the header
+    alb += col([0.14, 0.14, 0.15]) * (scratches(H, W, 70, seed + 3, (4, 28), 1, alpha=0.6) * leaf_m)[..., None]
+    alb *= (1 - 0.35 * smoothstep(H * 0.65, H, yy) * smoothstep(0.4, 0.7, noise(H, W, 1.6, seed + 4)))[..., None]
+    alb *= (1 - 0.3 * smoothstep(frame_w + 20, 0, yy))[..., None]
+    rgb = alb * shade(h, 4.0, wrap=False)[..., None]
+    rgb *= (1 - 0.35 * smoothstep(H * 0.9, H, yy))[..., None]   # contact shadow at the floor
+    save("door_%s.png" % kind, rgb)
+
+
+def button_panel():
+    """Wall-mounted door control box: small screen and a red push button."""
+    w, h = 48, 68
+    yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
+    d = np.minimum(np.minimum(xx, w - 1 - xx), np.minimum(yy, h - 1 - yy))
+    height = smoothstep(0, 4, d)
+    alb = np.zeros((h, w, 3), np.float32) + col([0.14, 0.14, 0.15]) * (0.85 + 0.3 * noise(h, w, 2.0, 400))[..., None]
+    scr = (xx > 10) & (xx < 38) & (yy > 9) & (yy < 27)
+    alb[scr] = [0.2, 0.27, 0.22]
+    height[scr] = 0.6
+    r = np.hypot(xx - 24, yy - 46)
+    btn = r < 10
+    alb[btn] = [0.55, 0.08, 0.07]
+    height = np.where(btn, 0.9 + np.sqrt(np.clip(1 - (r / 10) ** 2, 0, 1)) * 0.6, height)
+    rim = (r >= 10) & (r < 12.5)
+    alb[rim] = [0.06, 0.06, 0.06]
+    rgb = alb * shade(height, 3.0, wrap=False)[..., None]
+    a = np.where(d >= 0, 255, 0).astype(np.uint8)
+    img = Image.fromarray((np.clip(rgb, 0, 1) * 255 + 0.5).astype(np.uint8), "RGB")
+    img.putalpha(Image.fromarray(a))
+    img.save(os.path.join(OUT, "door_panel.png"))
+    print("wrote door_panel.png", w, "x", h)
+
+
 if __name__ == "__main__":
     os.makedirs(OUT, exist_ok=True)
     wall_cap()
@@ -262,3 +422,6 @@ if __name__ == "__main__":
     tile_floor()
     steel_floor()
     door_metal()
+    for kind in ("standard", "security", "gate"):
+        door_front(kind)
+    button_panel()

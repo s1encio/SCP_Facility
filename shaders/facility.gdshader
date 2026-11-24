@@ -344,7 +344,18 @@ void fragment() {
 	int z = ival(cv.a);
 	vec3 col;
 
-	if (w > 0) {
+	int dr = ival(cv.b);
+	bool door_in_hwall = dr > 0 && is_solid(c + ivec2(-1, 0)) && is_solid(c + ivec2(1, 0));
+	if (door_in_hwall && fract(p.y) < 1.0 - FACE_H) {
+		// Wall top continues over doors in horizontal walls (the door front is drawn on top).
+		int nw = max(ival(cell(c + ivec2(-1, 0)).g), 1);
+		vec3 base = nw == 2 ? wall_reinforced : wall_concrete;
+		col = texture(tex_wall_cap, p).rgb * base * 1.45;
+		col *= 1.0 + (1.0 - smoothstep(0.0, 0.1, fract(p.y))) * 0.18 * (is_solid(c + ivec2(0, -1)) ? 0.0 : 1.0);
+		col *= 1.0 + (1.0 - smoothstep(0.0, 0.05, (1.0 - FACE_H) - fract(p.y))) * 0.22;
+		float lw2 = dot(col, vec3(0.299, 0.587, 0.114));
+		col = mix(col, vec3(lw2 * 0.7), zone_view * 0.6);
+	} else if (w > 0) {
 		col = wall_col(w, p, c);
 		float lw = dot(col, vec3(0.299, 0.587, 0.114));
 		col = mix(col, vec3(lw * 0.7), zone_view * 0.6);

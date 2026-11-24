@@ -19,6 +19,10 @@ const MATERIALS := {
 	"tex_steel": "res://assets/textures/floor_steel.png",
 }
 static var _door_tex: Texture2D
+static var _door_fronts := {}
+static var _panel_tex: Texture2D
+## Must match FACE_H in shaders/facility.gdshader: share of a tile taken by a wall's front face.
+const WALL_FACE_H := 0.68
 
 const LABEL_OK := Color(1, 1, 1, 0.92)
 const LABEL_BAD := Color(1, 0.55, 0.5)
@@ -58,6 +62,7 @@ func _ready() -> void:
 	_decor = Overlay.new()
 	_decor.draw_callback = _draw_decor
 	_decor.texture_repeat = CanvasItem.TEXTURE_REPEAT_ENABLED
+	_decor.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	add_child(_decor)
 	var zone_colors: Array[Color] = []
 	for z in Defs.ZONES.size():
@@ -70,6 +75,12 @@ func _ready() -> void:
 		_material.set_shader_parameter(param, _mipmapped(MATERIALS[param]))
 	if _door_tex == null:
 		_door_tex = _mipmapped("res://assets/textures/door_metal.png")
+		_door_fronts = {
+			Defs.Door.STANDARD: _mipmapped("res://assets/textures/door_standard.png"),
+			Defs.Door.SECURITY: _mipmapped("res://assets/textures/door_security.png"),
+			Defs.Door.CONTAINMENT: _mipmapped("res://assets/textures/door_gate.png"),
+		}
+		_panel_tex = _mipmapped("res://assets/textures/door_panel.png")
 	refresh()
 
 
@@ -161,6 +172,9 @@ func _draw_door(ci: CanvasItem, r: Rect2, door: int, c: Vector2i) -> void:
 	var t := r.size.x
 	var h := t / 2.0
 	var horizontal := facility.door_is_horizontal(c)
+	if horizontal and _door_fronts.has(door):
+		_draw_door_front(ci, r, door, c)
+		return
 
 	# Shadow (world space, falls bottom-right like everything else)
 	ci.draw_rect(Rect2(r.position + Vector2(3, 5), r.size - Vector2(3, 4)), Color(0, 0, 0, 0.2))
@@ -224,6 +238,27 @@ func _draw_door(ci: CanvasItem, r: Rect2, door: int, c: Vector2i) -> void:
 			ci.draw_line(Vector2(0, -thick / 2.0), Vector2(0, thick / 2.0), Color(0.02, 0.02, 0.02), 2.0)
 			_draw_button_panel(ci, Vector2(h + 1, frame_h / 2.0 - 3), true)
 	ci.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
+
+## Door in a horizontal wall: seen from the front, filling the wall-face band of the tile.
+func _draw_door_front(ci: CanvasItem, r: Rect2, door: int, c: Vector2i) -> void:
+	var t := r.size.x
+	var face_top := r.position.y + t * (1.0 - WALL_FACE_H)
+	var face := Rect2(r.position.x, face_top, t, t * WALL_FACE_H)
+	ci.draw_texture_rect(_door_fronts[door], face, false)
+	# Thin dark line where the header meets the door frame
+	ci.draw_line(Vector2(face.position.x, face_top), Vector2(face.end.x, face_top), Color(0, 0, 0, 0.5), 1.0)
+	# Control box on the wall face to the right of the door (or left if that side has a door)
+	var right := c + Vector2i.RIGHT
+	var side := 1.0
+	if facility.in_bounds(right) and facility.doors[facility.idx(right)] != 0:
+		side = -1.0
+	var pw := t * 0.2
+	var ph := pw * 68.0 / 48.0
+	var px := (r.end.x + t * 0.08) if side > 0 else (r.position.x - t * 0.08 - pw)
+	var panel := Rect2(px, face_top + t * WALL_FACE_H * 0.18, pw, ph)
+	ci.draw_rect(Rect2(panel.position + Vector2(1.5, 2), panel.size), Color(0, 0, 0, 0.35))
+	ci.draw_texture_rect(_panel_tex, panel, false)
 
 
 ## A door leaf: worn metal with a lit top edge, dark bottom edge and grime.
