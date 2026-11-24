@@ -1,0 +1,492 @@
+extends Node2D
+## Main controller: owns the facility, handles build tools, money, undo and save/load.
+
+enum Tool { INSPECT, FLOOR, WALL, DOOR, ZONE, ERASE }
+enum Erase { STRUCTURES, ZONES, FLOORS, ALL }
+
+const TOOL_INFO := [
+	["Inspect", "1"], ["Floor", "2"], ["Wall", "3"], ["Door", "4"], ["Zones", "5"], ["Erase", "6"],
+]
+const DEFAULT_SUBTYPE := {
+	Tool.INSPECT: 0,
+	Tool.FLOOR: Defs.Floor.CONCRETE,
+	Tool.WALL: Defs.Wall.CONCRETE,
+	Tool.DOOR: Defs.Door.STANDARD,
+	Tool.ZONE: Defs.Zone.CORRIDOR,
+	Tool.ERASE: Erase.STRUCTURES,
+}
+const MAX_UNDO := 100
+
+var facility: Facility
+var money: int = Defs.START_MONEY
+var tool: int = Tool.INSPECT
+var subtype: int = 0
+
+var _subtype_memory := DEFAULT_SUBTYPE.duplicate()
+var _hover := Vector2i(-1, -1)
+var _hover_valid := false
+var _dragging := false
+var _drag_start := Vector2i.ZERO
+var _plan: Dictionary = {}
+var _undo: Array[Dictionary] = []
+
+var view: WorldView
+var overlay: Overlay
+var camera: FacilityCamera
+var hud: Hud
+
+
+func _ready() -> void:
+	facility = Facility.new()
+
+	view = WorldView.new()
+	view.facility = facility
+	add_child(view)
+
+	overlay = Overlay.new()
+	overlay.draw_callback = _draw_overlay
+	add_child(overlay)
+
+	camera = FacilityCamera.new()
+	camera.world_size = Vector2(facility.width, facility.height) * Defs.TILE
+	camera.position = camera.world_size / 2.0
+	add_child(camera)
+	camera.make_current()
+
+	hud = Hud.new()
+	add_child(hud)
+	hud.set_tools(TOOL_INFO)
+	hud.tool_selected.connect(select_tool)
+	hud.subtype_selected.connect(select_subtype)
+	hud.action_requested.connect(_on_action)
+
+	select_tool(Tool.INSPECT)
+	_refresh_all()
+	hud.flash("Welcome, Site Director. Build your first containment cell.", Color(0.95, 0.78, 0.15))
+
+
+# ---------------------------------------------------------------- tools
+
+func select_tool(t: int) -> void:
+	_cancel_drag()
+	tool = t
+	subtype = _subtype_memory[t]
+	hud.highlight_tool(t)
+	hud.set_subtypes(_subtype_options(t), subtype)
+	_update_plan()
+
+
+func select_subtype(s: int) -> void:
+	subtype = s
+	_subtype_memory[tool] = s
+	_update_plan()
+
+
+func _cycle_subtype(step: int) -> void:
+	var opts := _subtype_options(tool)
+	if opts.is_empty():
+		return
+	var ids: Array = opts.map(func(o: Dictionary) -> int: return o["id"])
+	var i := ids.find(subtype)
+	var next: int = ids[(i + step + ids.size()) % ids.size()]
+	select_subtype(next)
+	hud.set_subtypes(opts, next)
+
+
+func _subtype_options(t: int) -> Array:
+	var out: Array = []
+	match t:
+		Tool.FLOOR:
+			for k: int in [Defs.Floor.CONCRETE, Defs.Floor.TILE, Defs.Floor.REINFORCED]:
+				var d: Dictionary = Defs.FLOORS[k]
+				out.append({"id": k, "label": "%s  $%d" % [d["name"], d["cost"]], "color": d["color"],
+					"tooltip": "Drag to fill a rectangle."})
+		Tool.WALL:
+			for k: int in [Defs.Wall.CONCRETE, Defs.Wall.REINFORCED]:
+				var d: Dictionary = Defs.WALLS[k]
+				out.append({"id": k, "label": "%s  $%d" % [d["name"], d["cost"]], "color": d["color"],
+					"tooltip": "Drag to build a rectangular outline (or a straight line)."})
+		Tool.DOOR:
+			for k: int in [Defs.Door.STANDARD, Defs.Door.SECURITY, Defs.Door.CONTAINMENT]:
+				var d: Dictionary = Defs.DOORS[k]
+				out.append({"id": k, "label": "%s  $%d" % [d["name"], d["cost"]], "color": d["color"],
+					"tooltip": "Click a wall between two other walls."})
+		Tool.ZONE:
+			for k: int in Defs.ZONES:
+				if k == Defs.Zone.NONE:
+					continue
+				var d: Dictionary = Defs.ZONES[k]
+				out.append({"id": k, "label": d["name"], "color": d["color"], "tooltip": d["desc"]})
+		Tool.ERASE:
+			out = [
+				{"id": Erase.STRUCTURES, "label": "Walls & Doors", "color": Color(0.8, 0.3, 0.3)},
+				{"id": Erase.ZONES, "label": "Zones", "color": Color(0.8, 0.3, 0.3)},
+				{"id": Erase.FLOORS, "label": "Floors", "color": Color(0.8, 0.3, 0.3)},
+				{"id": Erase.ALL, "label": "Everything", "color": Color(1.0, 0.2, 0.2)},
+			]
+	return out
+
+
+# ---------------------------------------------------------------- planning
+
+## Cells covered by the current tool for a drag from a to b.
+func _cells_for(a: Vector2i, b: Vector2i) -> Array[Vector2i]:
+	var cells: Array[Vector2i] = []
+	if tool == Tool.INSPECT:
+		return cells
+	if tool == Tool.DOOR:
+		cells.append(b)
+		return cells
+	var lo := Vector2i(mini(a.x, b.x), mini(a.y, b.y))
+	var hi := Vector2i(maxi(a.x, b.x), maxi(a.y, b.y))
+	for y in range(lo.y, hi.y + 1):
+		for x in range(lo.x, hi.x + 1):
+			if tool == Tool.WALL and x != lo.x and x != hi.x and y != lo.y and y != hi.y:
+				continue  # walls: outline only
+			cells.append(Vector2i(x, y))
+	return cells
+
+
+## Works out what a build action would change. Returns
+## {"changes": [{"cell", "before", "after"}], "cost": int, "blocked": Array[Vector2i]}
+func plan_action(a: Vector2i, b: Vector2i) -> Dictionary:
+	var changes: Array[Dictionary] = []
+	var blocked: Array[Vector2i] = []
+	var cost := 0
+	for c in _cells_for(a, b):
+		if not facility.in_bounds(c):
+			continue
+		var before := facility.get_cell(c)
+		var after := before.duplicate()
+		match tool:
+			Tool.FLOOR:
+				after["floor"] = subtype
+			Tool.WALL:
+				after["wall"] = subtype
+				after["door"] = 0
+				after["zone"] = 0
+			Tool.DOOR:
+				if not facility.can_place_door(c):
+					blocked.append(c)
+					continue
+				after["door"] = subtype
+				after["wall"] = 0
+				after["zone"] = 0
+			Tool.ZONE:
+				if facility.is_solid(c):
+					continue
+				after["zone"] = subtype
+			Tool.ERASE:
+				if subtype == Erase.STRUCTURES or subtype == Erase.ALL:
+					after["wall"] = 0
+					after["door"] = 0
+				if subtype == Erase.ZONES or subtype == Erase.ALL:
+					after["zone"] = 0
+				if subtype == Erase.FLOORS or subtype == Erase.ALL:
+					after["floor"] = 0
+		if _same_cell(before, after):
+			continue
+		var delta := Defs.cell_value(after) - Defs.cell_value(before)
+		cost += delta if delta > 0 else int(delta * Defs.REFUND_RATE)
+		changes.append({"cell": c, "before": before, "after": after})
+	return {"changes": changes, "cost": cost, "blocked": blocked}
+
+
+static func _same_cell(a: Dictionary, b: Dictionary) -> bool:
+	return a["floor"] == b["floor"] and a["wall"] == b["wall"] \
+		and a["door"] == b["door"] and a["zone"] == b["zone"]
+
+
+## Plans and applies an action. Returns true if anything was built.
+## Public so tests (and later, AI/scripts) can build without the mouse.
+func build(a: Vector2i, b: Vector2i) -> bool:
+	var plan := plan_action(a, b)
+	var changes: Array = plan["changes"]
+	if changes.is_empty():
+		var blocked: Array = plan["blocked"]
+		if not blocked.is_empty():
+			hud.flash("Doors must be placed in a wall, between two wall segments.", Color(1, 0.5, 0.4))
+		return false
+	var cost: int = plan["cost"]
+	if cost > money:
+		hud.flash("Insufficient funds: need $%d, have $%d" % [cost, money], Color(1, 0.4, 0.4))
+		return false
+	for ch: Dictionary in changes:
+		facility.set_cell(ch["cell"], ch["after"])
+	money -= cost
+	_undo.append({"changes": changes, "cost": cost})
+	if _undo.size() > MAX_UNDO:
+		_undo.pop_front()
+	_after_change()
+	return true
+
+
+func undo() -> void:
+	if _undo.is_empty():
+		hud.flash("Nothing to undo")
+		return
+	var entry: Dictionary = _undo.pop_back()
+	var changes: Array = entry["changes"]
+	for i in range(changes.size() - 1, -1, -1):
+		var ch: Dictionary = changes[i]
+		facility.set_cell(ch["cell"], ch["before"])
+	money += int(entry["cost"])
+	_after_change()
+	hud.flash("Undone")
+
+
+func _after_change() -> void:
+	facility.recompute_rooms()
+	_refresh_all()
+
+
+func _refresh_all() -> void:
+	view.queue_redraw()
+	hud.set_money(money)
+	_update_plan()
+
+
+# ---------------------------------------------------------------- input
+
+func _process(_delta: float) -> void:
+	var mp := get_global_mouse_position()
+	var cell := Vector2i(floori(mp.x / Defs.TILE), floori(mp.y / Defs.TILE))
+	var over_ui := get_viewport().gui_get_hovered_control() != null
+	var valid := facility.in_bounds(cell) and (not over_ui or _dragging)
+	if cell != _hover or valid != _hover_valid:
+		_hover = cell
+		_hover_valid = valid
+		_update_plan()
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if event is InputEventMouseButton:
+		var mb := event as InputEventMouseButton
+		if mb.button_index == MOUSE_BUTTON_LEFT:
+			if mb.pressed and _hover_valid and tool != Tool.INSPECT:
+				_dragging = true
+				_drag_start = _hover
+				_update_plan()
+			elif not mb.pressed and _dragging:
+				_dragging = false
+				build(_drag_start, _clamped_hover())
+				_update_plan()
+		elif mb.button_index == MOUSE_BUTTON_RIGHT and mb.pressed:
+			if _dragging:
+				_cancel_drag()
+			else:
+				select_tool(Tool.INSPECT)
+	elif event is InputEventKey and event.pressed and not event.echo:
+		var k := event as InputEventKey
+		if k.keycode == KEY_Z and (k.ctrl_pressed or k.meta_pressed):
+			undo()
+		elif k.keycode >= KEY_1 and k.keycode <= KEY_6:
+			select_tool(k.keycode - KEY_1)
+		elif k.keycode == KEY_Q:
+			_cycle_subtype(-1)
+		elif k.keycode == KEY_E:
+			_cycle_subtype(1)
+		elif k.keycode == KEY_ESCAPE:
+			if _dragging:
+				_cancel_drag()
+			else:
+				select_tool(Tool.INSPECT)
+		elif k.keycode == KEY_G:
+			view.show_grid = not view.show_grid
+			view.queue_redraw()
+		elif k.keycode == KEY_F5:
+			save_game()
+		elif k.keycode == KEY_F9:
+			load_game()
+
+
+func _clamped_hover() -> Vector2i:
+	return _hover.clamp(Vector2i.ZERO, Vector2i(facility.width - 1, facility.height - 1))
+
+
+func _cancel_drag() -> void:
+	_dragging = false
+	_update_plan()
+
+
+func _on_action(action: String) -> void:
+	match action:
+		"undo":
+			undo()
+		"save":
+			save_game()
+		"load":
+			load_game()
+		"new":
+			new_game()
+
+
+# ---------------------------------------------------------------- preview / info
+
+func _update_plan() -> void:
+	if tool != Tool.INSPECT and (_hover_valid or _dragging):
+		var start := _drag_start if _dragging else _hover
+		_plan = plan_action(start, _clamped_hover())
+	else:
+		_plan = {}
+	overlay.queue_redraw()
+	_update_cursor_text()
+	_update_info()
+
+
+func _update_cursor_text() -> void:
+	if _plan.is_empty() or (not _dragging and not _hover_valid):
+		hud.set_cursor_text("", Vector2.ZERO)
+		return
+	var changes: Array = _plan["changes"]
+	var cost: int = _plan["cost"]
+	var text := ""
+	var col := Color.WHITE
+	if changes.is_empty():
+		var blocked: Array = _plan["blocked"]
+		if not blocked.is_empty():
+			text = "Needs walls on both sides"
+			col = Color(1, 0.5, 0.4)
+	elif cost >= 0:
+		text = "$%d" % cost
+		col = Color(0.6, 1, 0.6) if cost <= money else Color(1, 0.4, 0.4)
+	else:
+		text = "+$%d refund" % -cost
+		col = Color(0.6, 0.85, 1)
+	if _dragging:
+		var a := _drag_start
+		var b := _clamped_hover()
+		text = "%dx%d   %s" % [absi(b.x - a.x) + 1, absi(b.y - a.y) + 1, text]
+	hud.set_cursor_text(text, get_viewport().get_mouse_position(), col)
+
+
+func _draw_overlay(ci: CanvasItem) -> void:
+	var t := float(Defs.TILE)
+	if not _hover_valid and not _dragging:
+		return
+	if not _plan.is_empty():
+		var cost: int = _plan["cost"]
+		var fill := _tool_color()
+		if cost > money:
+			fill = Color(1, 0.2, 0.2)
+		fill.a = 0.45
+		for ch: Dictionary in _plan["changes"]:
+			var c: Vector2i = ch["cell"]
+			ci.draw_rect(Rect2(Vector2(c) * t, Vector2(t, t)), fill)
+		for c: Vector2i in _plan["blocked"]:
+			ci.draw_rect(Rect2(Vector2(c) * t, Vector2(t, t)), Color(1, 0.2, 0.2, 0.35))
+		if _dragging:
+			var a := _drag_start
+			var b := _clamped_hover()
+			var lo := Vector2(mini(a.x, b.x), mini(a.y, b.y)) * t
+			var hi := Vector2(maxi(a.x, b.x) + 1, maxi(a.y, b.y) + 1) * t
+			ci.draw_rect(Rect2(lo, hi - lo), Color(1, 1, 1, 0.6), false, 1.5)
+	if _hover_valid:
+		ci.draw_rect(Rect2(Vector2(_hover) * t, Vector2(t, t)), Color(1, 1, 1, 0.9), false, 2.0)
+		if tool == Tool.INSPECT:
+			var room := facility.room_for_cell(_hover)
+			if not room.is_empty():
+				for c: Vector2i in room["cells"]:
+					ci.draw_rect(Rect2(Vector2(c) * t, Vector2(t, t)), Color(1, 1, 1, 0.08))
+
+
+func _tool_color() -> Color:
+	match tool:
+		Tool.FLOOR:
+			return Defs.FLOORS[subtype]["color"].lightened(0.3)
+		Tool.WALL:
+			return Defs.WALLS[subtype]["color"].lightened(0.3)
+		Tool.DOOR:
+			return Defs.DOORS[subtype]["color"]
+		Tool.ZONE:
+			var c: Color = Defs.ZONES[subtype]["color"]
+			c.a = 1.0
+			return c
+		Tool.ERASE:
+			return Color(1, 0.35, 0.3)
+	return Color.WHITE
+
+
+func _update_info() -> void:
+	var lines: PackedStringArray = []
+	lines.append("[b][color=#f2c727]SITE OVERVIEW[/color][/b]")
+	var counts := {}
+	var valid_cells := 0
+	for room: Dictionary in facility.rooms:
+		var z: int = room["zone"]
+		var issues: Array = room["issues"]
+		counts[z] = int(counts.get(z, 0)) + 1
+		if z == Defs.Zone.CONTAINMENT and issues.is_empty():
+			valid_cells += 1
+	lines.append("Rooms: %d    Containment ready: %d" % [facility.rooms.size(), valid_cells])
+
+	if _hover_valid:
+		var c := facility.get_cell(_hover)
+		lines.append("")
+		lines.append("[b]Tile %d, %d[/b]" % [_hover.x, _hover.y])
+		lines.append("Floor: %s" % Defs.FLOORS[c["floor"]]["name"])
+		if c["wall"] != 0:
+			lines.append("Wall: %s" % Defs.WALLS[c["wall"]]["name"])
+		if c["door"] != 0:
+			lines.append("Door: %s" % Defs.DOORS[c["door"]]["name"])
+		var room := facility.room_for_cell(_hover)
+		if not room.is_empty():
+			var def: Dictionary = Defs.ZONES[room["zone"]]
+			var issues: Array = room["issues"]
+			var cells: Array = room["cells"]
+			lines.append("")
+			lines.append("[b]%s[/b]  (%d tiles)" % [def["name"], cells.size()])
+			lines.append("[color=#aaaaaa]%s[/color]" % def["desc"])
+			if issues.is_empty():
+				lines.append("[color=#7ee07e]Operational[/color]")
+			else:
+				for issue: String in issues:
+					lines.append("[color=#ff7766]- %s[/color]" % issue)
+
+	lines.append("")
+	lines.append("[color=#888888]LMB drag: build   RMB/Esc: cancel\nWASD/MMB: pan   Wheel: zoom\nQ/E: variant   Ctrl+Z: undo   G: grid\nF5: save   F9: load[/color]")
+	hud.set_info("\n".join(lines))
+
+
+# ---------------------------------------------------------------- save / load
+
+func save_game() -> void:
+	var data := facility.to_dict()
+	data["money"] = money
+	var f := FileAccess.open(Defs.SAVE_PATH, FileAccess.WRITE)
+	if f == null:
+		hud.flash("Save failed: %s" % error_string(FileAccess.get_open_error()), Color(1, 0.4, 0.4))
+		return
+	f.store_string(JSON.stringify(data))
+	f.close()
+	hud.flash("Facility saved", Color(0.6, 1, 0.6))
+
+
+func load_game() -> void:
+	if not FileAccess.file_exists(Defs.SAVE_PATH):
+		hud.flash("No saved facility found", Color(1, 0.6, 0.4))
+		return
+	var parsed: Variant = JSON.parse_string(FileAccess.get_file_as_string(Defs.SAVE_PATH))
+	if not parsed is Dictionary:
+		hud.flash("Save file is corrupted", Color(1, 0.4, 0.4))
+		return
+	var loaded := Facility.from_dict(parsed)
+	if loaded == null:
+		hud.flash("Save file is corrupted", Color(1, 0.4, 0.4))
+		return
+	_set_facility(loaded, int(parsed.get("money", Defs.START_MONEY)))
+	hud.flash("Facility loaded", Color(0.6, 1, 0.6))
+
+
+func new_game() -> void:
+	_set_facility(Facility.new(), Defs.START_MONEY)
+	hud.flash("New site started")
+
+
+func _set_facility(f: Facility, cash: int) -> void:
+	_cancel_drag()
+	facility = f
+	view.facility = f
+	money = cash
+	_undo.clear()
+	_after_change()

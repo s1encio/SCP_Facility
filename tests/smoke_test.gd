@@ -1,0 +1,111 @@
+extends SceneTree
+## Headless smoke test. Run with:
+##   godot --headless --path . --script res://tests/smoke_test.gd
+
+var _failures := 0
+
+
+func _initialize() -> void:
+	var game: Node2D = load("res://scenes/main.tscn").instantiate()
+	root.add_child(game)
+	await process_frame
+	await process_frame
+	_run(game)
+	print("\n%s (%d failure(s))" % ["SMOKE TEST PASSED" if _failures == 0 else "SMOKE TEST FAILED", _failures])
+	quit(1 if _failures > 0 else 0)
+
+
+func check(cond: bool, what: String) -> void:
+	if cond:
+		print("  ok   ", what)
+	else:
+		print("  FAIL ", what)
+		_failures += 1
+
+
+func _run(game: Node2D) -> void:
+	var T = game.Tool
+	var f: Facility = game.facility
+	var start_money: int = game.money
+
+	print("Containment cell, built correctly:")
+	game.select_tool(T.FLOOR)
+	game.select_subtype(Defs.Floor.REINFORCED)
+	check(game.build(Vector2i(10, 10), Vector2i(14, 14)), "lay 5x5 reinforced floor")
+	check(game.money == start_money - 25 * 30, "floor cost charged")
+	game.select_tool(T.WALL)
+	game.select_subtype(Defs.Wall.REINFORCED)
+	check(game.build(Vector2i(9, 9), Vector2i(15, 15)), "build 7x7 reinforced wall outline")
+	check(f.walls[f.idx(Vector2i(12, 12))] == 0, "wall outline leaves interior open")
+	check(f.walls[f.idx(Vector2i(9, 12))] == Defs.Wall.REINFORCED, "wall placed on outline")
+	game.select_tool(T.ZONE)
+	game.select_subtype(Defs.Zone.CONTAINMENT)
+	check(game.build(Vector2i(10, 10), Vector2i(14, 14)), "paint containment zone")
+	var room := f.room_for_cell(Vector2i(12, 12))
+	check(not room.is_empty(), "room detected")
+	check("Needs a door" in room["issues"], "room without door flags 'Needs a door'")
+
+	game.select_tool(T.DOOR)
+	game.select_subtype(Defs.Door.STANDARD)
+	check(not game.build(Vector2i(9, 9), Vector2i(9, 9)), "door rejected on wall corner")
+	check(game.build(Vector2i(12, 15), Vector2i(12, 15)), "standard door placed in wall")
+	room = f.room_for_cell(Vector2i(12, 12))
+	check(room["issues"].size() == 1 and String(room["issues"][0]).begins_with("Doors must be"),
+		"weak door flagged: %s" % [room["issues"]])
+	game.select_subtype(Defs.Door.CONTAINMENT)
+	check(game.build(Vector2i(12, 15), Vector2i(12, 15)), "upgrade to blast door")
+	room = f.room_for_cell(Vector2i(12, 12))
+	check(room["issues"].is_empty(), "containment cell operational: %s" % [room["issues"]])
+
+	print("D-class cell with problems:")
+	game.select_tool(T.WALL)
+	game.select_subtype(Defs.Wall.CONCRETE)
+	game.build(Vector2i(20, 9), Vector2i(23, 12))
+	game.select_tool(T.ZONE)
+	game.select_subtype(Defs.Zone.DCLASS)
+	game.build(Vector2i(21, 10), Vector2i(22, 11))
+	room = f.room_for_cell(Vector2i(21, 10))
+	var issues: Array = room["issues"]
+	check(issues.any(func(s: String) -> bool: return s.begins_with("Needs flooring")), "missing floor flagged")
+	check("Needs a door" in issues, "missing door flagged")
+
+	print("Open (unenclosed) office:")
+	game.select_subtype(Defs.Zone.OFFICE)
+	game.build(Vector2i(40, 40), Vector2i(43, 43))
+	room = f.room_for_cell(Vector2i(41, 41))
+	check("Not enclosed by walls" in room["issues"], "open room flagged")
+
+	print("Undo and refunds:")
+	var before_undo: int = game.money
+	game.undo()
+	check(f.room_for_cell(Vector2i(41, 41)).is_empty(), "undo removes office zone")
+	check(game.money == before_undo, "zone undo is free")
+	var m: int = game.money
+	game.select_tool(T.ERASE)
+	game.select_subtype(game.Erase.STRUCTURES)
+	game.build(Vector2i(20, 9), Vector2i(23, 12))
+	check(game.money > m, "erasing walls refunds money")
+	check(f.walls[f.idx(Vector2i(20, 9))] == 0, "walls erased")
+
+	print("Insufficient funds:")
+	game.money = 10
+	game.select_tool(T.WALL)
+	check(not game.build(Vector2i(50, 50), Vector2i(60, 60)), "build refused when broke")
+	check(f.walls[f.idx(Vector2i(50, 50))] == 0, "nothing built when broke")
+	game.money = 20000
+
+	print("Save / load round trip:")
+	game.save_game()
+	var walls_before: PackedByteArray = f.walls.duplicate()
+	var money_saved: int = game.money
+	game.new_game()
+	check(game.facility.rooms.is_empty(), "new game is empty")
+	game.load_game()
+	check(game.facility.walls == walls_before, "walls restored")
+	check(game.money == money_saved, "money restored")
+	var loaded_room: Dictionary = game.facility.room_for_cell(Vector2i(12, 12))
+	check(not loaded_room.is_empty() and loaded_room["issues"].is_empty(), "containment cell still operational after load")
+
+	print("Rendering does not crash:")
+	game.view.queue_redraw()
+	game.overlay.queue_redraw()
