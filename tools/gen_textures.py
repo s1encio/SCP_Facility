@@ -339,6 +339,110 @@ def door_front(kind):
     save("door_%s.png" % kind, rgb)
 
 
+def gate_front():
+    """Large containment gate, 2 tiles wide and 1.25 tiles tall (sticks up above the wall top).
+    Heavy surround, header beam with a red band, dark double leaves with angled red trim."""
+    W, H = 400, 250
+    yy, xx = np.mgrid[0:H, 0:W].astype(np.float32)
+
+    def rect(x0, y0, x1, y1, soft=0.8):
+        d = np.minimum(np.minimum(xx - x0, x1 - xx), np.minimum(yy - y0, y1 - yy))
+        return smoothstep(-soft, soft, d), d
+
+    def seg(p0, p1, width):
+        p0, p1 = np.array(p0, np.float32), np.array(p1, np.float32)
+        d = p1 - p0
+        t = np.clip(((xx - p0[0]) * d[0] + (yy - p0[1]) * d[1]) / (d @ d), 0, 1)
+        dist = np.hypot(xx - (p0[0] + t * d[0]), yy - (p0[1] + t * d[1]))
+        return smoothstep(width / 2 + 0.8, width / 2 - 0.8, dist)
+
+    def paint(mask, colour, height):
+        alb[:] = alb * (1 - mask[..., None]) + colour * mask[..., None]
+        h[:] = h * (1 - mask) + height * mask
+
+    grain = noise(H, W, 2.4, 500)
+    fine = noise(H, W, 0.9, 501)
+    alb = np.zeros((H, W, 3), np.float32)
+    h = np.zeros((H, W), np.float32)
+
+    # Surround: heavy grey-brown metal
+    m, d = rect(0, 0, W, H + 20)
+    paint(m, col([0.2, 0.195, 0.19]) * (0.8 + 0.3 * grain)[..., None], 0.7 + 0.3 * smoothstep(0, 6, d))
+    # Header beam across the top
+    hb, hd = rect(4, 6, W - 4, 44)
+    paint(hb, col([0.26, 0.255, 0.25]) * (0.8 + 0.3 * grain)[..., None], 1.0 + 0.2 * smoothstep(0, 4, hd))
+    # Pillars with grooves
+    for px in (10, W - 46):
+        pm, pd = rect(px, 44, px + 36, H + 20)
+        paint(pm, col([0.18, 0.175, 0.17]) * (0.8 + 0.3 * grain)[..., None], 0.85 + 0.15 * smoothstep(0, 4, pd))
+        for gx in (px + 10, px + 24):
+            g, _ = rect(gx, 50, gx + 2.5, H + 20)
+            paint(g * pm, col([0.06, 0.06, 0.06]), 0.6)
+    # Opening and recessed red band below the header
+    op, _ = rect(46, 44, W - 46, H + 20)
+    paint(op, col([0.03, 0.03, 0.03]), 0.0)
+    rb, _ = rect(46, 48, W - 46, 62)
+    paint(rb, col([0.42, 0.07, 0.06]) * (0.75 + 0.35 * fine)[..., None], 0.3)
+    # Double leaves
+    lx0, lx1, ly0 = 56, W - 56, 66
+    for x0, x1 in ((lx0, W / 2 - 3), (W / 2 + 3, lx1)):
+        lm, ld = rect(x0, ly0, x1, H + 20)
+        paint(lm, col([0.12, 0.12, 0.125]) * (0.8 + 0.3 * grain)[..., None], 0.5 + 0.1 * smoothstep(0, 4, ld))
+        # Inset panel outline
+        pm, pd = rect(x0 + 10, ly0 + 10, x1 - 10, H - 14)
+        paint(pm * (1 - smoothstep(1.0, 2.5, pd)), col([0.06, 0.06, 0.065]), 0.4)
+    # Angled red trim pointing at the seam
+    mid = (ly0 + H) / 2
+    red = col([0.4, 0.07, 0.06]) * (0.75 + 0.35 * fine)[..., None]
+    for side in (-1, 1):
+        outer = lx0 + 22 if side < 0 else lx1 - 22
+        inner = W / 2 - 18 if side < 0 else W / 2 + 18
+        tm = np.maximum(seg((outer, ly0 + 22), (inner, mid), 9), seg((inner, mid), (outer, H - 18), 9))
+        paint(tm, red, 0.62)
+    # Threshold
+    th, _ = rect(46, H - 10, W - 46, H + 20)
+    paint(th, col([0.3, 0.3, 0.3]) * (0.8 + 0.3 * noise(H, W, 1.0, 502, ax=10))[..., None], 0.55)
+
+    alb += col([0.07, 0.07, 0.07]) * scratches(H, W, 80, 503, (5, 35), 1, alpha=0.5)[..., None]
+    alb *= (1 - 0.3 * smoothstep(H * 0.7, H, yy) * smoothstep(0.45, 0.75, noise(H, W, 1.6, 504)))[..., None]
+    rgb = alb * shade(h, 3.5, wrap=False)[..., None]
+    rgb *= (1 - 0.3 * smoothstep(H * 0.92, H, yy))[..., None]
+    save("door_gate.png", rgb)
+
+
+def keycard_reader():
+    """Wall-mounted keycard reader: card slot, status LEDs, small screen."""
+    w, h = 48, 72
+    yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
+    d = np.minimum(np.minimum(xx, w - 1 - xx), np.minimum(yy, h - 1 - yy))
+    height = smoothstep(0, 4, d)
+    alb = np.zeros((h, w, 3), np.float32) + col([0.16, 0.16, 0.165]) * (0.85 + 0.3 * noise(h, w, 2.0, 410))[..., None]
+    scr = (xx > 9) & (xx < 39) & (yy > 8) & (yy < 24)
+    alb[scr] = [0.18, 0.24, 0.2]
+    height[scr] = 0.6
+    # Card slot: a dark horizontal slit with a metal rim
+    rim = (xx > 7) & (xx < 41) & (yy > 32) & (yy < 42)
+    slot = (xx > 10) & (xx < 38) & (yy > 35) & (yy < 39)
+    alb[rim] = [0.35, 0.35, 0.36]
+    height[rim] = 0.9
+    alb[slot] = [0.02, 0.02, 0.02]
+    height[slot] = 0.2
+    # Status LEDs: red and green
+    for cx, colour in ((17, [0.8, 0.12, 0.1]), (31, [0.15, 0.6, 0.25])):
+        r = np.hypot(xx - cx, yy - 54)
+        led = r < 3.5
+        alb[led] = colour
+        height = np.where(led, 0.9 + np.sqrt(np.clip(1 - (r / 3.5) ** 2, 0, 1)) * 0.4, height)
+    # Yellow clearance label
+    lab = (xx > 12) & (xx < 36) & (yy > 62) & (yy < 66)
+    alb[lab] = [0.65, 0.5, 0.1]
+    rgb = alb * shade(height, 3.0, wrap=False)[..., None]
+    img = Image.fromarray((np.clip(rgb, 0, 1) * 255 + 0.5).astype(np.uint8), "RGB")
+    img.putalpha(Image.fromarray(np.where(d >= 0, 255, 0).astype(np.uint8)))
+    img.save(os.path.join(OUT, "door_reader.png"))
+    print("wrote door_reader.png", w, "x", h)
+
+
 def button_panel():
     """Wall-mounted door control box: small screen and a red push button."""
     w, h = 48, 68
@@ -371,6 +475,8 @@ if __name__ == "__main__":
     tile_floor()
     steel_floor()
     door_metal()
-    for kind in ("standard", "security", "gate"):
+    for kind in ("standard", "security"):
         door_front(kind)
+    gate_front()
+    keycard_reader()
     button_panel()

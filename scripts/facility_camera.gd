@@ -6,7 +6,7 @@ extends Camera2D
 const PAN_SPEED := 900.0
 const ZOOM_STEP := 1.15
 const MIN_ZOOM := 0.2
-const MAX_ZOOM := 3.0
+const MAX_ZOOM := 5.0
 
 var world_size := Vector2.ZERO
 var speed_multiplier := 1.0

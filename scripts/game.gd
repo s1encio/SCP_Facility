@@ -160,10 +160,15 @@ func _subtype_options(t: int) -> Array:
 				out.append({"id": k, "label": "%s  $%d" % [d["name"], d["cost"]], "color": d["color"],
 					"tooltip": "Drag to build a rectangular outline (or a straight line)."})
 		Tool.DOOR:
-			for k: int in [Defs.Door.STANDARD, Defs.Door.SECURITY, Defs.Door.CONTAINMENT]:
+			for k: int in Defs.DOOR_ORDER:
 				var d: Dictionary = Defs.DOORS[k]
-				out.append({"id": k, "label": "%s  $%d" % [d["name"], d["cost"]], "color": d["color"],
-					"tooltip": "Click a wall between two other walls."})
+				var width: int = d["width"]
+				var tip := "Click a wall between two other walls."
+				if width > 1:
+					tip = "Spans %d wall tiles. Click a straight wall at least %d tiles from a corner." % [width, width]
+				tip += "  Control: %s." % ("keycard reader" if d["control"] == "keycard" else "push button")
+				out.append({"id": k, "label": "%s  $%d" % [d["name"], int(d["cost"]) * width], "color": d["color"],
+					"tooltip": tip})
 		Tool.ZONE:
 			for k: int in Defs.ZONES:
 				if k == Defs.Zone.NONE:
@@ -209,7 +214,24 @@ func plan_action(a: Vector2i, b: Vector2i) -> Dictionary:
 	var changes: Array[Dictionary] = []
 	var blocked: Array[Vector2i] = []
 	var cost := 0
-	for c in _cells_for(a, b):
+	var cells := _cells_for(a, b)
+	if tool == Tool.DOOR and subtype == Defs.Door.CONTAINMENT and not cells.is_empty():
+		var gate := facility.gate_cells_at(cells[0])
+		if gate.is_empty():
+			blocked.append(cells[0])
+			return {"changes": changes, "cost": 0, "blocked": blocked}
+		cells = gate
+	elif tool == Tool.ERASE and (subtype == Erase.STRUCTURES or subtype == Erase.ALL):
+		# Gates are removed as a whole
+		var seen := {}
+		for c in cells:
+			seen[c] = true
+		for c in cells.duplicate():
+			for g in facility.gate_run(c):
+				if not seen.has(g):
+					seen[g] = true
+					cells.append(g)
+	for c in cells:
 		if not facility.in_bounds(c):
 			continue
 		var before := facility.get_cell(c)
@@ -225,7 +247,7 @@ func plan_action(a: Vector2i, b: Vector2i) -> Dictionary:
 				after["door"] = 0
 				after["zone"] = 0
 			Tool.DOOR:
-				if not facility.can_place_door(c):
+				if subtype != Defs.Door.CONTAINMENT and not facility.can_place_door(c):
 					blocked.append(c)
 					continue
 				after["door"] = subtype
@@ -305,6 +327,8 @@ func _blocked_reason(c: Vector2i) -> String:
 		if facility.terrain[facility.idx(c)] == Defs.Terrain.WATER:
 			return "Can't build on water"
 		return "Blocked by %s. Clear it with Erase (6)." % facility.location()["obstacle"]
+	if tool == Tool.DOOR and subtype == Defs.Door.CONTAINMENT:
+		return "A containment gate needs 2 straight wall tiles, away from corners."
 	return "Doors must be placed in a wall, between two wall segments."
 
 
@@ -423,7 +447,7 @@ func _update_cursor_text() -> void:
 	if changes.is_empty():
 		var blocked: Array = _plan["blocked"]
 		if not blocked.is_empty():
-			text = "Blocked" if facility.is_blocked(blocked[0]) else "Needs walls on both sides"
+			text = "Blocked" if facility.is_blocked(blocked[0]) else ("Needs 2 straight wall tiles" if tool == Tool.DOOR and subtype == Defs.Door.CONTAINMENT else "Needs walls on both sides")
 			col = Color(1, 0.5, 0.4)
 	elif cost >= 0:
 		text = "$%d" % cost

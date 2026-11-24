@@ -21,6 +21,12 @@ const MATERIALS := {
 static var _door_tex: Texture2D
 static var _door_fronts := {}
 static var _panel_tex: Texture2D
+static var _reader_tex: Texture2D
+static var _gate_tex: Texture2D
+static var _logo_tex: Texture2D
+const LOGO_PATH := "res://assets/logo.png"
+const MOTTO := "SECURE. CONTAIN. PROTECT."
+const EMBLEM_COLOR := Color(0.62, 0.59, 0.56, 0.8)
 ## Must match FACE_H in shaders/facility.gdshader: share of a tile taken by a wall's front face.
 const WALL_FACE_H := 0.68
 
@@ -77,10 +83,14 @@ func _ready() -> void:
 		_door_tex = _mipmapped("res://assets/textures/door_metal.png")
 		_door_fronts = {
 			Defs.Door.STANDARD: _texture_or_custom("door_standard.png"),
+			Defs.Door.KEYCARD: _texture_or_custom("door_standard.png"),
 			Defs.Door.SECURITY: _texture_or_custom("door_security.png"),
-			Defs.Door.CONTAINMENT: _texture_or_custom("door_gate.png"),
 		}
+		_gate_tex = _texture_or_custom("door_gate.png")
 		_panel_tex = _texture_or_custom("door_panel.png")
+		_reader_tex = _texture_or_custom("door_reader.png")
+		if ResourceLoader.exists(LOGO_PATH):
+			_logo_tex = _mipmapped(LOGO_PATH)
 	refresh()
 
 
@@ -162,9 +172,20 @@ func _draw_decor(ci: CanvasItem) -> void:
 	var t := float(Defs.TILE)
 	var w := facility.width
 	for i in facility.doors.size():
-		if facility.doors[i] != 0:
-			var c := Vector2i(i % w, i / w)
-			_draw_door(ci, Rect2(Vector2(c) * t, Vector2(t, t)), int(facility.doors[i]), c)
+		if facility.doors[i] == 0:
+			continue
+		var c := Vector2i(i % w, i / w)
+		var door := int(facility.doors[i])
+		if door == Defs.Door.CONTAINMENT:
+			# Gates come in 2-tile pairs along the wall; the first tile of each pair draws it.
+			var run := facility.gate_run(c)
+			var k := run.find(c)
+			if k % 2 == 1:
+				continue
+			var span := 2 if k + 1 < run.size() else 1
+			_draw_gate(ci, c, span)
+		else:
+			_draw_door(ci, Rect2(Vector2(c) * t, Vector2(t, t)), door, c)
 	if _zone_view > 0.01:
 		_draw_rooms(ci, _zone_view)
 	ci.draw_rect(Rect2(Vector2.ZERO, Vector2(facility.width, facility.height) * t),
@@ -177,74 +198,61 @@ const TRIM_RED := Color(0.5, 0.1, 0.09)
 
 
 func _draw_door(ci: CanvasItem, r: Rect2, door: int, c: Vector2i) -> void:
-	var t := r.size.x
-	var h := t / 2.0
 	var horizontal := facility.door_is_horizontal(c)
 	if horizontal and _door_fronts.has(door):
 		_draw_door_front(ci, r, door, c)
 		return
-
-	# Shadow (world space, falls bottom-right like everything else)
+	# Top-down view (doors in vertical walls): we see the top edge of the door.
+	# Local space: the wall runs along local X (length), the passage along local Y.
+	var length := r.size.x if horizontal else r.size.y
+	var across := r.size.y if horizontal else r.size.x
+	var hl := length / 2.0
+	var ha := across / 2.0
 	ci.draw_rect(Rect2(r.position + Vector2(3, 5), r.size - Vector2(3, 4)), Color(0, 0, 0, 0.2))
-	# Draw in door-local space: the passage runs along local Y, the leaves span local X.
 	ci.draw_set_transform(r.get_center(), 0.0 if horizontal else PI / 2.0, Vector2.ONE)
 
 	var heavy := door == Defs.Door.CONTAINMENT
-	var thick: float = {Defs.Door.STANDARD: 0.22, Defs.Door.SECURITY: 0.28, Defs.Door.CONTAINMENT: 0.46}[door] * t
-	var jamb := 4.0 if not heavy else 6.0
+	var thick: float = {Defs.Door.STANDARD: 0.22, Defs.Door.KEYCARD: 0.22, Defs.Door.SECURITY: 0.3,
+		Defs.Door.CONTAINMENT: 0.5}.get(door, 0.22) * across
+	var jamb := 4.0 if not heavy else 7.0
 
-	# Floor threshold: worn dark steel strip
-	var plate := Rect2(-h + jamb, -h + 2, t - jamb * 2, t - 4)
+	var plate := Rect2(-hl + jamb, -ha + 2, length - jamb * 2, across - 4)
 	ci.draw_rect(plate, Color(0.17, 0.175, 0.18))
 	ci.draw_rect(Rect2(plate.position.x, -thick / 2.0 - 3, plate.size.x, thick + 6), Color(0.11, 0.11, 0.115))
 	ci.draw_rect(plate, Color(0.08, 0.08, 0.085), false, 1.0)
 
-	# Frame: dark metal jambs and, for the heavy gate, a header with a red trim band
 	var frame_h := thick + (12.0 if heavy else 8.0)
 	for sx in [-1.0, 1.0]:
-		var jr := Rect2(Vector2(-h if sx < 0 else h - jamb, -frame_h / 2.0), Vector2(jamb, frame_h))
+		var jr := Rect2(Vector2(-hl if sx < 0 else hl - jamb, -frame_h / 2.0), Vector2(jamb, frame_h))
 		ci.draw_rect(jr, FRAME_METAL)
 		ci.draw_rect(Rect2(jr.position, Vector2(jr.size.x, 1.5)), FRAME_METAL.lightened(0.35))
 		ci.draw_rect(jr, Color(0.04, 0.04, 0.045), false, 1.0)
 	if heavy:
-		var header := Rect2(-h, -frame_h / 2.0, t, 4)
-		ci.draw_rect(header, FRAME_METAL.lightened(0.05))
-		ci.draw_rect(Rect2(-h + jamb, -frame_h / 2.0 + 1, t - jamb * 2, 2), TRIM_RED)
+		ci.draw_rect(Rect2(-hl + jamb, -frame_h / 2.0 + 1, length - jamb * 2, 2), TRIM_RED)
 
-	var lx := -h + jamb
-	var lw := t - jamb * 2.0
-	var leaf := Rect2(lx, -thick / 2.0, lw, thick)
-	match door:
-		Defs.Door.STANDARD:
-			_draw_leaf(ci, leaf, GUNMETAL)
-			# Recessed panel line and a small lever handle
-			ci.draw_rect(leaf.grow(-2.0), GUNMETAL.darkened(0.25), false, 1.0)
-			ci.draw_line(Vector2(leaf.end.x - 6, 0), Vector2(leaf.end.x - 3, 0), Color(0.55, 0.55, 0.56), 1.5)
-			_draw_button_panel(ci, Vector2(h + 1, frame_h / 2.0 - 2), false)
-		Defs.Door.SECURITY:
-			var half_w := lw / 2.0
-			_draw_leaf(ci, Rect2(lx, leaf.position.y, half_w, thick), GUNMETAL)
-			_draw_leaf(ci, Rect2(lx + half_w, leaf.position.y, half_w, thick), GUNMETAL)
-			ci.draw_line(Vector2(0, -thick / 2.0), Vector2(0, thick / 2.0), Color(0.03, 0.03, 0.035), 1.5)
-			# Thin red trim along the leading edge
-			ci.draw_rect(Rect2(lx + 2, -thick / 2.0 + 1.5, lw - 4, 1.2), Color(TRIM_RED, 0.9))
-			_draw_button_panel(ci, Vector2(h + 1, frame_h / 2.0 - 3), true)
-		Defs.Door.CONTAINMENT:
-			var half_w := lw / 2.0
-			var dark := Color(0.12, 0.12, 0.125)
-			for side in [-1.0, 1.0]:
-				var hl := Rect2(lx if side < 0 else lx + half_w, leaf.position.y, half_w, thick)
-				_draw_leaf(ci, hl, dark)
-				# Angled red trim converging on the centre seam
-				var inner_x := hl.end.x - 2.0 if side < 0 else hl.position.x + 2.0
-				var outer_x := hl.position.x + 3.0 if side < 0 else hl.end.x - 3.0
-				var top := hl.position.y + 3.0
-				var bot := hl.end.y - 3.0
-				var mid := 0.0
-				ci.draw_polyline(PackedVector2Array([Vector2(outer_x, top), Vector2(inner_x, mid), Vector2(outer_x, bot)]), TRIM_RED, 2.0)
-				ci.draw_line(Vector2(outer_x, top), Vector2(outer_x, bot), Color(TRIM_RED, 0.6), 1.0)
-			ci.draw_line(Vector2(0, -thick / 2.0), Vector2(0, thick / 2.0), Color(0.02, 0.02, 0.02), 2.0)
-			_draw_button_panel(ci, Vector2(h + 1, frame_h / 2.0 - 3), true)
+	var lx := -hl + jamb
+	var lw := length - jamb * 2.0
+	if door == Defs.Door.STANDARD or door == Defs.Door.KEYCARD:
+		_draw_leaf(ci, Rect2(lx, -thick / 2.0, lw, thick), GUNMETAL)
+	else:
+		var half_w := lw / 2.0
+		var tone := GUNMETAL if door == Defs.Door.SECURITY else Color(0.12, 0.12, 0.125)
+		for side in [-1.0, 1.0]:
+			var hlf := Rect2(lx if side < 0 else lx + half_w, -thick / 2.0, half_w, thick)
+			_draw_leaf(ci, hlf, tone)
+			if heavy:
+				var inner_x := hlf.end.x - 3.0 if side < 0 else hlf.position.x + 3.0
+				var outer_x := hlf.position.x + 4.0 if side < 0 else hlf.end.x - 4.0
+				ci.draw_polyline(PackedVector2Array([Vector2(outer_x, -thick / 2.0 + 3), Vector2(inner_x, 0),
+					Vector2(outer_x, thick / 2.0 - 3)]), TRIM_RED, 2.0)
+		ci.draw_line(Vector2(0, -thick / 2.0), Vector2(0, thick / 2.0), Color(0.02, 0.02, 0.02), 1.5)
+	# Control on the wall beside the door
+	var keycard: bool = Defs.DOORS[door]["control"] == "keycard"
+	var tex := _reader_tex if keycard else _panel_tex
+	if tex:
+		var pw := 6.0
+		var ph := pw * float(tex.get_height()) / float(tex.get_width())
+		ci.draw_texture_rect(tex, Rect2(Vector2(hl + 1, frame_h / 2.0 - 2), Vector2(pw, ph)), false)
 	ci.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 
@@ -256,17 +264,84 @@ func _draw_door_front(ci: CanvasItem, r: Rect2, door: int, c: Vector2i) -> void:
 	ci.draw_texture_rect(_door_fronts[door], face, false)
 	# Thin dark line where the header meets the door frame
 	ci.draw_line(Vector2(face.position.x, face_top), Vector2(face.end.x, face_top), Color(0, 0, 0, 0.5), 1.0)
+	if door == Defs.Door.STANDARD or door == Defs.Door.KEYCARD:
+		var em := face.size.y * 0.46
+		_draw_emblem(ci, Vector2(face.get_center().x, face.position.y + face.size.y * 0.4), em)
+		_draw_small_text(ci, MOTTO, Vector2(face.get_center().x, face.position.y + face.size.y * 0.74),
+			face.size.x * 0.74, EMBLEM_COLOR)
 	# Control box on the wall face to the right of the door (or left if that side has a door)
 	var right := c + Vector2i.RIGHT
 	var side := 1.0
 	if facility.in_bounds(right) and facility.doors[facility.idx(right)] != 0:
 		side = -1.0
-	var pw := t * 0.2
-	var ph := pw * 68.0 / 48.0
+	_draw_control(ci, door, r, face_top, side, t * 0.2)
+
+
+## Wall-mounted control next to a door: push button or keycard reader.
+func _draw_control(ci: CanvasItem, door: int, r: Rect2, face_top: float, side: float, pw: float) -> void:
+	var t := float(Defs.TILE)
+	var keycard: bool = Defs.DOORS[door]["control"] == "keycard"
+	var tex := _reader_tex if keycard else _panel_tex
+	var ph := pw * float(tex.get_height()) / float(tex.get_width())
 	var px := (r.end.x + t * 0.08) if side > 0 else (r.position.x - t * 0.08 - pw)
-	var panel := Rect2(px, face_top + t * WALL_FACE_H * 0.18, pw, ph)
+	var panel := Rect2(px, face_top + t * WALL_FACE_H * 0.16, pw, ph)
 	ci.draw_rect(Rect2(panel.position + Vector2(1.5, 2), panel.size), Color(0, 0, 0, 0.35))
-	ci.draw_texture_rect(_panel_tex, panel, false)
+	ci.draw_texture_rect(tex, panel, false)
+
+
+## Foundation-style emblem: your own assets/logo.png if present, otherwise the game's hexagon mark.
+func _draw_emblem(ci: CanvasItem, center: Vector2, size: float) -> void:
+	if _logo_tex:
+		var k := size / maxf(_logo_tex.get_width(), _logo_tex.get_height())
+		var sz := Vector2(_logo_tex.get_width(), _logo_tex.get_height()) * k
+		ci.draw_texture_rect(_logo_tex, Rect2(center - sz / 2.0, sz), false, Color(1, 1, 1, 0.85))
+		return
+	var r := size / 2.0
+	var outer := PackedVector2Array()
+	var inner := PackedVector2Array()
+	for i in 7:
+		var a := TAU * i / 6.0 - PI / 2.0
+		outer.append(center + Vector2.from_angle(a) * r * 0.82)
+		inner.append(center + Vector2.from_angle(a) * r * 0.64)
+	var lw := maxf(size * 0.035, 0.5)
+	ci.draw_polyline(outer, EMBLEM_COLOR, lw, true)
+	ci.draw_polyline(inner, Color(EMBLEM_COLOR, EMBLEM_COLOR.a * 0.6), lw * 0.5, true)
+	for i in 6:
+		var dir := Vector2.from_angle(TAU * i / 6.0 - PI / 2.0)
+		ci.draw_line(center + dir * r * 0.84, center + dir * r, EMBLEM_COLOR, lw, true)
+	_draw_small_text(ci, "SCP", center + Vector2(0, r * 0.08), size * 0.5, EMBLEM_COLOR, UiStyle.FONT_HEAD)
+
+
+## Draws text centred at `pos`, scaled to fit `width` world pixels (stays crisp when zoomed in).
+func _draw_small_text(ci: CanvasItem, text: String, pos: Vector2, width: float, color: Color, font: Font = null) -> void:
+	if font == null:
+		font = UiStyle.FONT_MONO
+	var fs := 32
+	var tw := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+	var k := width / tw
+	ci.draw_set_transform(pos, 0.0, Vector2(k, k))
+	ci.draw_string(font, Vector2(-tw / 2.0, fs * 0.35), text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, color)
+	ci.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
+
+## Containment gate spanning `span` tiles from `c` along its wall.
+func _draw_gate(ci: CanvasItem, c: Vector2i, span: int) -> void:
+	var t := float(Defs.TILE)
+	var horizontal := facility.door_is_horizontal(c)
+	var origin := Vector2(c) * t
+	if horizontal:
+		# Front view: 2 tiles wide, taller than the wall so it reads as a big gate
+		var w := t * span
+		var hgt := t * 1.25
+		var rect := Rect2(origin.x, origin.y + t - hgt, w, hgt)
+		ci.draw_rect(Rect2(rect.position + Vector2(4, 4), rect.size), Color(0, 0, 0, 0.25))
+		ci.draw_texture_rect(_gate_tex, rect, false)
+		var r := Rect2(origin, Vector2(w, t))
+		var right := c + Vector2i(span, 0)
+		var side := -1.0 if facility.in_bounds(right) and facility.doors[facility.idx(right)] != 0 else 1.0
+		_draw_control(ci, Defs.Door.CONTAINMENT, r, origin.y + t * (1.0 - WALL_FACE_H), side, t * 0.26)
+	else:
+		_draw_door(ci, Rect2(origin, Vector2(t, t * span)), Defs.Door.CONTAINMENT, c)
 
 
 ## A door leaf: worn metal with a lit top edge, dark bottom edge and grime.

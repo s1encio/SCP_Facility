@@ -15,7 +15,9 @@ You lay floors, raise walls, install doors and zone rooms, then keep the site ru
 
 ![Zones map mode](docs/zones_view.png)
 
-![Doors: heavy containment gate and security door](docs/doors.png)
+![Containment gate and keycard door](docs/doors.png)
+
+![Keycard door close-up](docs/door_closeup.png)
 
 ## Running it
 
@@ -72,6 +74,7 @@ Obstacles block building until you clear them with **Erase → Clear** ($40 per 
 
 - 100×70 tile site with floors (concrete, clean tile, reinforced), walls (concrete, reinforced) and doors (standard, security, blast door)
 - Doors must sit in a wall line, between two wall segments
+- Door types: **Standard** (push button), **Keycard** (card reader), **Heavy Security** (card reader) and the 2-tile **Containment Gate**. Standard and keycard doors carry the facility emblem and motto; put your own logo at `assets/logo.png` to use it on doors and in the menu
 - Map modes: the normal **Build** view shows the facility as it looks; the **Zones** view (`Tab`, or automatically while using the Zones tool) colours rooms by type with labels and outlines problem rooms
 - Room zoning: Corridor, Containment Cell, D-Class Cell, Office, Research Lab, Security Post, Medical Bay, Storage
 - Live room validation: size, flooring, enclosure, wall strength and door grade. Rooms that fail their requirements get a red outline, and the info panel explains why.
@@ -83,11 +86,11 @@ Obstacles block building until you clear them with **Erase → Clear** ($40 per 
 | Room | Min size | Floor | Walls | Door |
 |---|---|---|---|---|
 | Corridor | 1 | any built floor | not required | not required |
-| Containment Cell | 9 | Reinforced | Reinforced | Blast Door |
-| D-Class Cell | 4 | any | Concrete+ | Security+ |
+| Containment Cell | 9 | Reinforced | Reinforced | Containment Gate |
+| D-Class Cell | 4 | any | Concrete+ | Heavy Security+ |
 | Office | 9 | any | Concrete+ | Standard+ |
-| Research Lab | 16 | Clean Tile | Concrete+ | Security+ |
-| Security Post | 6 | any | Concrete+ | Security+ |
+| Research Lab | 16 | Clean Tile | Concrete+ | Keycard+ |
+| Security Post | 6 | any | Concrete+ | Keycard+ |
 | Medical Bay | 12 | Clean Tile | Concrete+ | Standard+ |
 | Storage | 4 | any | Concrete+ | Standard+ |
 
@@ -142,7 +145,7 @@ godot --headless --path . --script res://tests/smoke_test.gd
 
 ## Custom logo
 
-The menu draws a built-in hexagon emblem. To use your own logo, put a PNG at `assets/logo.png`; the menu picks it up automatically.
+The menu and the doors draw a built-in hexagon emblem. To use your own logo, put a PNG (with transparency) at `assets/logo.png`; the menu and all standard/keycard doors pick it up automatically.
 
 ## Custom door textures
 

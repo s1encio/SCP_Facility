@@ -85,6 +85,36 @@ func can_place_door(c: Vector2i) -> bool:
 	return horizontal or vertical
 
 
+## All gate tiles connected to c along its wall line (gates are placed as 2-tile units).
+func gate_run(c: Vector2i) -> Array[Vector2i]:
+	var out: Array[Vector2i] = []
+	if not in_bounds(c) or doors[idx(c)] != Defs.Door.CONTAINMENT:
+		return out
+	var dir := Vector2i.RIGHT if door_is_horizontal(c) else Vector2i.DOWN
+	var start := c
+	while in_bounds(start - dir) and doors[idx(start - dir)] == Defs.Door.CONTAINMENT:
+		start -= dir
+	var cur := start
+	while in_bounds(cur) and doors[idx(cur)] == Defs.Door.CONTAINMENT:
+		out.append(cur)
+		cur += dir
+	return out
+
+
+## Where a 2-tile gate would go when placed at c: [c, c + dir], or [] if it doesn't fit.
+## The two tiles must currently be wall (or door) and be flanked by solid tiles on both ends.
+func gate_cells_at(c: Vector2i) -> Array[Vector2i]:
+	for dir: Vector2i in [Vector2i.RIGHT, Vector2i.DOWN]:
+		for start: Vector2i in [c, c - dir]:
+			var a := start
+			var b := start + dir
+			if is_solid(a) and is_solid(b) and is_solid(a - dir) and is_solid(b + dir):
+				var cells: Array[Vector2i] = [a, b]
+				return cells
+	var none: Array[Vector2i] = []
+	return none
+
+
 ## True if the door at c sits in a horizontal wall line (walls left and right).
 func door_is_horizontal(c: Vector2i) -> bool:
 	return is_solid(c + Vector2i.LEFT) and is_solid(c + Vector2i.RIGHT)
@@ -177,7 +207,7 @@ func _evaluate_room(room: Dictionary) -> Array[String]:
 						weak_walls[n] = true
 				elif doors[ni] != 0:
 					door_cells[n] = true
-					if doors[ni] < min_door:
+					if Defs.door_grade(doors[ni]) < Defs.door_grade(min_door):
 						weak_doors[n] = true
 				elif room_at[ni] != id:
 					open = true
