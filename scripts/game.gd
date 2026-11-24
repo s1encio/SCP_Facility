@@ -99,7 +99,6 @@ func _init_from_game_state() -> String:
 
 func _apply_settings() -> void:
 	view.show_grid = Settings.show_grid
-	view.queue_redraw()
 	camera.speed_multiplier = Settings.pan_speed
 	camera.edge_scroll = Settings.edge_scroll
 
@@ -300,7 +299,7 @@ func _after_change() -> void:
 
 
 func _refresh_all() -> void:
-	view.queue_redraw()
+	view.refresh()
 	hud.set_money(money)
 	_update_plan()
 

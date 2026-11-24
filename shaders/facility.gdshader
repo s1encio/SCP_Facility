@@ -1,0 +1,365 @@
+// Facility ground renderer.
+// Draws terrain, water, obstacles, floors, walls, shadows and zone tints procedurally
+// from two small data textures (one texel per tile), so no art assets are needed.
+shader_type canvas_item;
+
+// One texel per tile. R = floor, G = wall, B = door, A = zone  (raw byte values / 255)
+uniform sampler2D cells : filter_nearest, repeat_disable;
+// One texel per tile, sampled smoothly. R = water, G = obstacle
+uniform sampler2D mask : filter_linear, repeat_disable;
+uniform vec2 map_size = vec2(100.0, 70.0);
+
+uniform vec3 ground_color = vec3(0.3, 0.35, 0.25);
+uniform vec3 obstacle_color = vec3(0.4, 0.4, 0.42);
+uniform vec3 water_color = vec3(0.15, 0.35, 0.5);
+uniform int ground_style = 0;    // 0 grass, 1 sand, 2 snow
+uniform int obstacle_style = 0;  // 0 rock, 1 trees, 2 ice
+uniform bool show_grid = true;
+uniform vec4 zone_colors[9];
+
+uniform vec3 wall_concrete = vec3(0.68, 0.68, 0.65);
+uniform vec3 wall_reinforced = vec3(0.26, 0.31, 0.37);
+
+const vec3 SUN_DIR = vec3(-0.48, -0.58, 0.66);   // from the top-left
+const vec2 SHADOW_DIR = vec2(0.55, 0.75);       // shadows fall bottom-right
+
+// ------------------------------------------------------------------ noise
+
+float hash(vec2 p) {
+	p = fract(p * vec2(123.34, 456.21));
+	p += dot(p, p + 45.32);
+	return fract(p.x * p.y);
+}
+
+float noise(vec2 p) {
+	vec2 i = floor(p);
+	vec2 f = fract(p);
+	vec2 u = f * f * (3.0 - 2.0 * f);
+	return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), u.x),
+			   mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), u.x), u.y);
+}
+
+float fbm(vec2 p) {
+	float v = 0.0;
+	float a = 0.5;
+	for (int i = 0; i < 4; i++) {
+		v += a * noise(p);
+		p = p * 2.03 + vec2(17.1, 9.2);
+		a *= 0.5;
+	}
+	return v;
+}
+
+// ------------------------------------------------------------------ data access
+
+bool inside(ivec2 c) {
+	return c.x >= 0 && c.y >= 0 && c.x < int(map_size.x) && c.y < int(map_size.y);
+}
+
+vec4 cell(ivec2 c) {
+	return inside(c) ? texelFetch(cells, c, 0) : vec4(0.0);
+}
+
+int ival(float v) {
+	return int(v * 255.0 + 0.5);
+}
+
+bool is_wall(ivec2 c) {
+	return ival(cell(c).g) > 0;
+}
+
+bool is_solid(ivec2 c) {
+	vec4 v = cell(c);
+	return ival(v.g) > 0 || ival(v.b) > 0;
+}
+
+bool is_built(ivec2 c) {
+	vec4 v = cell(c);
+	return ival(v.r) > 0 || ival(v.g) > 0 || ival(v.b) > 0;
+}
+
+// Bilinear sample plus a small blur, so tile-shaped masks become rounded, organic shapes.
+vec2 mask_smooth(vec2 p) {
+	vec2 inv = 1.0 / map_size;
+	vec2 m = texture(mask, p * inv).rg * 2.0;
+	m += texture(mask, (p + vec2(0.55, 0.2)) * inv).rg;
+	m += texture(mask, (p + vec2(-0.2, 0.55)) * inv).rg;
+	m += texture(mask, (p + vec2(-0.55, -0.2)) * inv).rg;
+	m += texture(mask, (p + vec2(0.2, -0.55)) * inv).rg;
+	return m / 6.0;
+}
+
+float obstacle_at(ivec2 c) {
+	return inside(c) ? texelFetch(mask, c, 0).g : 0.0;
+}
+
+// ------------------------------------------------------------------ terrain
+
+vec3 ground(vec2 p) {
+	float big = fbm(p * 0.11);
+	float mid = fbm(p * 0.55 + 3.1);
+	float fine = noise(p * 9.0);
+	vec3 c = ground_color;
+	if (ground_style == 0) {          // grass / moss
+		c *= 0.8 + 0.42 * big;
+		c = mix(c, c * vec3(1.12, 1.02, 0.72), smoothstep(0.55, 0.78, mid) * 0.8);
+		c = mix(c, c * vec3(0.8, 0.9, 0.8), smoothstep(0.6, 0.3, mid) * 0.5);
+		c *= 0.88 + 0.22 * hash(floor(p * 16.0));
+		c *= 0.94 + 0.12 * fine;
+	} else if (ground_style == 1) {   // sand
+		c *= 0.88 + 0.26 * big;
+		float ripple = sin(p.x * 2.4 + p.y * 1.1 + fbm(p * 0.45) * 9.0);
+		c *= 0.965 + 0.05 * ripple;
+		c *= 0.95 + 0.08 * fine;
+		c *= 0.97 + 0.06 * hash(floor(p * 22.0));
+	} else {                          // snow
+		c *= 0.93 + 0.1 * big;
+		c = mix(c, c * vec3(0.86, 0.93, 1.06), smoothstep(0.4, 0.75, mid));
+		float drift = sin(p.x * 1.3 - p.y * 0.6 + fbm(p * 0.6) * 6.0);
+		c *= 0.985 + 0.025 * drift;
+		c += step(0.986, hash(floor(p * 26.0))) * 0.12;
+	}
+	return c;
+}
+
+vec3 water(vec2 p, float m) {
+	float depth = smoothstep(0.5, 1.0, m);
+	vec3 shallow = water_color * 1.45 + vec3(0.02, 0.07, 0.06);
+	vec3 deep = water_color * 0.62;
+	vec3 c = mix(shallow, deep, depth);
+	float t = TIME * 0.12;
+	float w = fbm(p * 1.1 + vec2(t, t * 0.6)) - fbm(p * 1.4 - vec2(t * 0.7, -t * 0.4));
+	c += w * 0.09;
+	float glint = noise(p * 3.2 + vec2(TIME * 0.25, 0.0)) * noise(p * 2.1 - vec2(0.0, TIME * 0.18));
+	c += smoothstep(0.45, 0.62, glint) * 0.12;
+	float edge = 0.56 + 0.025 * sin(TIME * 1.4 + p.x * 2.3 + p.y * 1.7);
+	float foam = 1.0 - smoothstep(0.5, edge, m);
+	c = mix(c, vec3(0.86, 0.91, 0.93), foam * (0.45 + 0.35 * noise(p * 7.0 + TIME * 0.4)));
+	return c;
+}
+
+float water_field(vec2 p) {
+	return mask_smooth(p).r + (fbm(p * 0.9 + 40.0) - 0.5) * 0.34;
+}
+
+// Rocky / icy obstacle height field
+float rock_h(vec2 p) {
+	float m = mask_smooth(p).g + (fbm(p * 0.85 + 11.0) - 0.5) * 0.38;
+	float body = smoothstep(0.42, 0.66, m);
+	float lumps = obstacle_style == 2 ? (0.6 + 0.8 * abs(fbm(p * 1.3 + 5.0) - 0.5) * 2.0)
+									  : (0.55 + 0.75 * fbm(p * 1.6 + 5.0));
+	return body * lumps;
+}
+
+vec4 rock(vec2 p) {
+	float h = rock_h(p);
+	if (h < 0.01) {
+		return vec4(0.0);
+	}
+	float e = 0.05;
+	float dx = rock_h(p + vec2(e, 0.0)) - rock_h(p - vec2(e, 0.0));
+	float dy = rock_h(p + vec2(0.0, e)) - rock_h(p - vec2(0.0, e));
+	vec3 n = normalize(vec3(-dx / (2.0 * e), -dy / (2.0 * e), 0.5));
+	float l = clamp(dot(n, normalize(SUN_DIR)), 0.0, 1.0);
+	vec3 base = obstacle_color * (0.82 + 0.3 * noise(p * 4.5));
+	vec3 c = base * (0.22 + 1.05 * l);
+	c *= mix(0.5, 1.0, smoothstep(0.03, 0.4, h));   // darker at the base of the rock
+	if (obstacle_style == 2) {
+		c = mix(c, vec3(0.92, 0.97, 1.0), 0.12) + pow(l, 10.0) * 0.3;
+	} else {
+		float crack = 1.0 - smoothstep(0.0, 0.035, abs(noise(p * 3.1) - 0.5));
+		c *= 1.0 - crack * 0.3;
+		c = mix(c, c * vec3(0.8, 0.95, 0.75), smoothstep(0.6, 0.8, fbm(p * 2.5)) * 0.4);  // lichen
+	}
+	return vec4(c, smoothstep(0.01, 0.1, h));
+}
+
+// Tree canopies: up to two trees per obstacle tile, drawn as shaded spheres.
+vec4 trees(vec2 p, bool coverage_only) {
+	ivec2 c0 = ivec2(floor(p));
+	float best = -1.0;
+	vec3 col = vec3(0.0);
+	for (int y = -1; y <= 1; y++) {
+		for (int x = -1; x <= 1; x++) {
+			ivec2 c = c0 + ivec2(x, y);
+			if (obstacle_at(c) < 0.5) {
+				continue;
+			}
+			vec2 fc = vec2(c);
+			for (int k = 0; k < 2; k++) {
+				float fk = float(k);
+				vec2 h = vec2(hash(fc + fk * 7.3), hash(fc * 1.7 + fk * 3.1));
+				vec2 center = fc + 0.2 + h * 0.6;
+				float r = 0.48 + 0.26 * hash(fc + fk * 1.9 + 0.5);
+				vec2 d = (p - center) / r;
+				float dd = dot(d, d);
+				float wobble = 0.1 * noise(p * 6.0 + fc);
+				if (dd < 1.0 - wobble) {
+					float height = sqrt(1.0 - dd) * r + h.x * 0.35;
+					if (height > best) {
+						best = height;
+						if (!coverage_only) {
+							vec3 n = normalize(vec3(d.x, d.y, sqrt(max(1.0 - dd, 0.0)) + 0.25));
+							float l = clamp(dot(n, normalize(SUN_DIR)), 0.0, 1.0);
+							float leaf = noise(p * 8.0 + fc * 3.0);
+							vec3 base = obstacle_color * (0.78 + 0.45 * hash(fc + fk + 0.3));
+							col = base * (0.4 + 0.85 * l) * (0.82 + 0.3 * leaf);
+							col *= mix(0.7, 1.0, smoothstep(1.0, 0.75, dd));
+						}
+					}
+				}
+			}
+		}
+	}
+	return vec4(col, best > -1.0 ? 1.0 : 0.0);
+}
+
+// ------------------------------------------------------------------ buildings
+
+vec3 floor_col(int f, vec2 p, ivec2 c) {
+	vec2 l = fract(p);
+	vec3 col;
+	if (f == 1) {            // poured concrete
+		col = vec3(0.5, 0.505, 0.51);
+		col *= 0.9 + 0.18 * fbm(p * 0.7);
+		col *= 0.95 + 0.08 * noise(p * 11.0);
+		col -= 0.05 * smoothstep(0.62, 0.8, fbm(p * 1.4 + 2.0));
+		vec2 s = fract(p * 0.5);
+		float seam = max(1.0 - smoothstep(0.0, 0.015, s.x), 1.0 - smoothstep(0.0, 0.015, s.y));
+		col *= 1.0 - seam * 0.2;
+	} else if (f == 2) {     // clean ceramic tile, 2x2 per tile
+		vec2 t = fract(p * 2.0);
+		vec2 id = floor(p * 2.0);
+		float grout = 1.0 - smoothstep(0.02, 0.06, t.x) * smoothstep(0.02, 0.06, t.y);
+		col = vec3(0.82, 0.85, 0.87) * (0.96 + 0.05 * hash(id));
+		col += 0.05 * (1.0 - (t.x + t.y) * 0.5);
+		col *= 0.98 + 0.04 * noise(p * 14.0);
+		col = mix(col, vec3(0.56, 0.58, 0.6), grout);
+	} else {                 // reinforced steel tread plate
+		col = vec3(0.3, 0.34, 0.39);
+		vec2 q = p * 6.0;
+		vec2 id = floor(q);
+		vec2 g = fract(q) - 0.5;
+		bool flip = mod(id.x + id.y, 2.0) > 0.5;
+		vec2 a = flip ? vec2(g.x + g.y, g.x - g.y) : vec2(g.x - g.y, g.x + g.y);
+		float bump = 1.0 - smoothstep(0.08, 0.16, length(a * vec2(0.6, 2.2)));
+		col += bump * 0.07 * (a.x < 0.0 ? 1.4 : 0.6);
+		col *= 0.9 + 0.12 * fbm(p * 2.0);
+		float seam = max(1.0 - smoothstep(0.0, 0.035, l.x), 1.0 - smoothstep(0.0, 0.035, l.y));
+		col *= 1.0 - seam * 0.4;
+		vec2 rv = abs(l - 0.5);
+		float rivet = 1.0 - smoothstep(0.025, 0.05, length(rv - vec2(0.38)));
+		col += rivet * 0.2;
+	}
+	// Curb shadow where the floor meets bare ground
+	float curb = 0.0;
+	if (!is_built(c + ivec2(-1, 0))) curb = max(curb, 1.0 - smoothstep(0.0, 0.06, l.x));
+	if (!is_built(c + ivec2(1, 0)))  curb = max(curb, 1.0 - smoothstep(0.0, 0.06, 1.0 - l.x));
+	if (!is_built(c + ivec2(0, -1))) curb = max(curb, 1.0 - smoothstep(0.0, 0.06, l.y));
+	if (!is_built(c + ivec2(0, 1)))  curb = max(curb, 1.0 - smoothstep(0.0, 0.06, 1.0 - l.y));
+	col *= 1.0 - curb * 0.35;
+	return col;
+}
+
+vec3 wall_col(int w, vec2 p, ivec2 c) {
+	vec2 l = fract(p);
+	vec3 base = w == 2 ? wall_reinforced : wall_concrete;
+	base *= 0.94 + 0.08 * noise(p * 9.0) + 0.05 * (fbm(p * 1.5) - 0.5);
+	float b = 0.2;
+	float shade = 0.0;
+	if (!is_solid(c + ivec2(-1, 0))) shade += (1.0 - smoothstep(0.0, b, l.x)) * 0.22;
+	if (!is_solid(c + ivec2(0, -1))) shade += (1.0 - smoothstep(0.0, b, l.y)) * 0.28;
+	if (!is_solid(c + ivec2(1, 0)))  shade -= (1.0 - smoothstep(0.0, b, 1.0 - l.x)) * 0.32;
+	if (!is_solid(c + ivec2(0, 1)))  shade -= (1.0 - smoothstep(0.0, b, 1.0 - l.y)) * 0.4;
+	// Thin dark outline on exposed faces
+	float rim = 0.0;
+	if (!is_solid(c + ivec2(-1, 0))) rim = max(rim, 1.0 - smoothstep(0.0, 0.03, l.x));
+	if (!is_solid(c + ivec2(0, -1))) rim = max(rim, 1.0 - smoothstep(0.0, 0.03, l.y));
+	if (!is_solid(c + ivec2(1, 0)))  rim = max(rim, 1.0 - smoothstep(0.0, 0.03, 1.0 - l.x));
+	if (!is_solid(c + ivec2(0, 1)))  rim = max(rim, 1.0 - smoothstep(0.0, 0.03, 1.0 - l.y));
+	vec3 col = base * (1.0 + shade);
+	if (w == 2) {
+		float bolt = 1.0 - smoothstep(0.05, 0.08, length(l - 0.5));
+		col += bolt * 0.1;
+		col *= 0.95 + 0.05 * step(0.5, fract((p.x + p.y) * 2.0));
+	}
+	return mix(col, col * 0.35, rim);
+}
+
+float wall_shadow(vec2 p) {
+	float s = 0.0;
+	for (int i = 1; i <= 6; i++) {
+		s += is_wall(ivec2(floor(p - SHADOW_DIR * 0.11 * float(i)))) ? 1.0 : 0.0;
+	}
+	return s / 6.0;
+}
+
+float ambient_occlusion(vec2 p, ivec2 c) {
+	vec2 l = fract(p);
+	float r = 0.3;
+	float a = 0.0;
+	if (is_wall(c + ivec2(-1, 0))) a = max(a, 1.0 - l.x / r);
+	if (is_wall(c + ivec2(1, 0)))  a = max(a, 1.0 - (1.0 - l.x) / r);
+	if (is_wall(c + ivec2(0, -1))) a = max(a, 1.0 - l.y / r);
+	if (is_wall(c + ivec2(0, 1)))  a = max(a, 1.0 - (1.0 - l.y) / r);
+	return clamp(a, 0.0, 1.0);
+}
+
+// ------------------------------------------------------------------ main
+
+void fragment() {
+	vec2 p = UV * map_size;
+	ivec2 c = ivec2(floor(p));
+	vec4 cv = cell(c);
+	int f = ival(cv.r);
+	int w = ival(cv.g);
+	int z = ival(cv.a);
+	vec3 col;
+
+	if (w > 0) {
+		col = wall_col(w, p, c);
+	} else {
+		if (f > 0) {
+			col = floor_col(f, p, c);
+		} else {
+			col = ground(p);
+			float wm = water_field(p);
+			if (wm > 0.5) {
+				col = water(p, wm);
+			} else {
+				col *= mix(1.0, 0.72, smoothstep(0.36, 0.5, wm));  // wet bank
+				if (obstacle_style == 1) {
+					col *= 1.0 - 0.4 * trees(p - SHADOW_DIR * 0.32, true).a;
+					vec4 t = trees(p, false);
+					col = mix(col, t.rgb, t.a);
+				} else {
+					col *= 1.0 - 0.45 * smoothstep(0.02, 0.3, rock_h(p - SHADOW_DIR * 0.42));
+					vec4 r = rock(p);
+					col = mix(col, r.rgb, r.a);
+				}
+			}
+		}
+		col *= 1.0 - 0.5 * wall_shadow(p);
+		if (f > 0) {
+			float ao = ambient_occlusion(p, c);
+			col *= 1.0 - 0.28 * ao * ao;
+		}
+		if (z > 0) {
+			vec4 zc = zone_colors[z];
+			col = mix(col, zc.rgb, zc.a * 0.55);
+			vec2 l = fract(p);
+			float edge = 0.0;
+			if (ival(cell(c + ivec2(-1, 0)).a) != z) edge = max(edge, 1.0 - smoothstep(0.03, 0.07, l.x));
+			if (ival(cell(c + ivec2(1, 0)).a) != z)  edge = max(edge, 1.0 - smoothstep(0.03, 0.07, 1.0 - l.x));
+			if (ival(cell(c + ivec2(0, -1)).a) != z) edge = max(edge, 1.0 - smoothstep(0.03, 0.07, l.y));
+			if (ival(cell(c + ivec2(0, 1)).a) != z)  edge = max(edge, 1.0 - smoothstep(0.03, 0.07, 1.0 - l.y));
+			col = mix(col, zc.rgb * 1.2, edge * min(zc.a * 2.5, 0.8));
+		}
+		if (show_grid) {
+			vec2 l = fract(p);
+			float g = max(1.0 - smoothstep(0.0, 0.02, l.x), 1.0 - smoothstep(0.0, 0.02, l.y));
+			col = mix(col, vec3(1.0), g * (f > 0 ? 0.06 : 0.03));
+		}
+	}
+	COLOR = vec4(col, 1.0);
+}

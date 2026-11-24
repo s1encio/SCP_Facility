@@ -46,6 +46,15 @@ func _initialize() -> void:
 	game.camera.position = Vector2(c) * Defs.TILE
 	game.camera.zoom = Vector2(0.8, 0.8)
 	await _shot("game_alps.png")
+	_b(game, T.DOOR, Defs.Door.SECURITY, c + Vector2i(3, 1), c + Vector2i(3, 1))
+	_b(game, T.FLOOR, Defs.Floor.CONCRETE, c + Vector2i(9, -4), c + Vector2i(12, 0))
+	_b(game, T.WALL, Defs.Wall.CONCRETE, c + Vector2i(8, -5), c + Vector2i(13, 1))
+	_b(game, T.ZONE, Defs.Zone.DCLASS, c + Vector2i(9, -4), c + Vector2i(12, 0))
+	_b(game, T.DOOR, Defs.Door.STANDARD, c + Vector2i(10, 1), c + Vector2i(10, 1))
+	game.select_tool(T.INSPECT)
+	game.camera.position = Vector2(c + Vector2i(1, -1)) * Defs.TILE
+	game.camera.zoom = Vector2(1.9, 1.9)
+	await _shot("game_closeup.png")
 
 	game.pause_menu.open("Site-42")
 	await _shot("game_pause.png")

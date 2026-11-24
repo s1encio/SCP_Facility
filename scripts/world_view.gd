@@ -1,172 +1,171 @@
 class_name WorldView
 extends Node2D
-## Draws the facility grid. Redrawn only when the facility changes.
+## Renders the facility.
+##
+## The ground (terrain, water, floors, walls, shadows, zone tints) is drawn by
+## shaders/facility.gdshader on one big rectangle, fed by two data textures with
+## one texel per tile. Doors, room labels and warnings are drawn on top with _draw.
+## Call refresh() after the facility changes.
 
-var facility: Facility
-var show_grid := true
+const SHADER := preload("res://shaders/facility.gdshader")
+const GROUND_STYLES := {"grass": 0, "sand": 1, "snow": 2}
+const OBSTACLE_STYLES := {"rock": 0, "trees": 1, "ice": 2}
 
-const GRID_COLOR := Color(1, 1, 1, 0.05)
-const LABEL_OK := Color(1, 1, 1, 0.85)
-const LABEL_BAD := Color(1, 0.45, 0.4, 0.95)
-const OUTLINE_BAD := Color(1, 0.3, 0.25, 0.8)
+const LABEL_OK := Color(1, 1, 1, 0.92)
+const LABEL_BAD := Color(1, 0.55, 0.5)
+const OUTLINE_BAD := Color(1, 0.3, 0.25, 0.85)
 const HAZARD_BLACK := Color(0.08, 0.08, 0.08)
 
+var facility: Facility
+var show_grid := true:
+	set(v):
+		show_grid = v
+		if _material:
+			_material.set_shader_parameter("show_grid", v)
 
-func _draw() -> void:
+var _ground: ColorRect
+var _material: ShaderMaterial
+var _decor: Overlay
+var _cells_tex: ImageTexture
+var _mask_tex: ImageTexture
+var _cells_bytes := PackedByteArray()
+var _mask_bytes := PackedByteArray()
+
+
+func _ready() -> void:
+	_material = ShaderMaterial.new()
+	_material.shader = SHADER
+	_ground = ColorRect.new()
+	_ground.material = _material
+	_ground.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_ground)
+	_decor = Overlay.new()
+	_decor.draw_callback = _draw_decor
+	add_child(_decor)
+	var zone_colors: Array[Color] = []
+	for z in Defs.ZONES.size():
+		zone_colors.append(Defs.ZONES[z]["color"])
+	_material.set_shader_parameter("zone_colors", zone_colors)
+	_material.set_shader_parameter("show_grid", show_grid)
+	_material.set_shader_parameter("wall_concrete", Defs.WALLS[Defs.Wall.CONCRETE]["color"])
+	_material.set_shader_parameter("wall_reinforced", Defs.WALLS[Defs.Wall.REINFORCED]["color"])
+	refresh()
+
+
+## Re-uploads the facility data to the GPU and redraws doors/labels.
+func refresh() -> void:
+	if facility == null or _material == null:
+		return
+	var w := facility.width
+	var h := facility.height
+	var n := w * h
+	_cells_bytes.resize(n * 4)
+	_mask_bytes.resize(n * 4)
+	for i in n:
+		var j := i * 4
+		_cells_bytes[j] = facility.floors[i]
+		_cells_bytes[j + 1] = facility.walls[i]
+		_cells_bytes[j + 2] = facility.doors[i]
+		_cells_bytes[j + 3] = facility.zones[i]
+		var t := facility.terrain[i]
+		_mask_bytes[j] = 255 if t == Defs.Terrain.WATER else 0
+		_mask_bytes[j + 1] = 255 if t == Defs.Terrain.OBSTACLE else 0
+		_mask_bytes[j + 2] = 0
+		_mask_bytes[j + 3] = 255
+	var cells_img := Image.create_from_data(w, h, false, Image.FORMAT_RGBA8, _cells_bytes)
+	var mask_img := Image.create_from_data(w, h, false, Image.FORMAT_RGBA8, _mask_bytes)
+	if _cells_tex and _cells_tex.get_size() == Vector2(w, h):
+		_cells_tex.update(cells_img)
+		_mask_tex.update(mask_img)
+	else:
+		_cells_tex = ImageTexture.create_from_image(cells_img)
+		_mask_tex = ImageTexture.create_from_image(mask_img)
+		_material.set_shader_parameter("cells", _cells_tex)
+		_material.set_shader_parameter("mask", _mask_tex)
+
+	var loc := facility.location()
+	_material.set_shader_parameter("map_size", Vector2(w, h))
+	_material.set_shader_parameter("ground_color", loc["ground"])
+	_material.set_shader_parameter("obstacle_color", loc["obstacle_color"])
+	_material.set_shader_parameter("water_color", loc["water_color"])
+	_material.set_shader_parameter("ground_style", GROUND_STYLES.get(loc.get("ground_style", "grass"), 0))
+	_material.set_shader_parameter("obstacle_style", OBSTACLE_STYLES.get(loc.get("style", "rock"), 0))
+	_ground.position = Vector2.ZERO
+	_ground.size = Vector2(w, h) * Defs.TILE
+	_decor.queue_redraw()
+
+
+# ---------------------------------------------------------------- decor layer
+
+func _draw_decor(ci: CanvasItem) -> void:
 	if facility == null:
 		return
 	var t := float(Defs.TILE)
 	var w := facility.width
-	var h := facility.height
-	var loc := facility.location()
-	var ground: Color = loc["ground"]
-	draw_rect(Rect2(0, 0, w * t, h * t), ground)
-
-	for y in h:
-		for x in w:
-			var i := y * w + x
-			var r := Rect2(x * t, y * t, t, t)
-			var f := int(facility.floors[i])
-			var ter := int(facility.terrain[i])
-			if ter == Defs.Terrain.WATER:
-				_draw_water(r, Vector2i(x, y), loc["water_color"])
-			elif ter == Defs.Terrain.OBSTACLE:
-				_draw_obstacle(r, x, y, loc)
-			elif f != Defs.Floor.GROUND:
-				_draw_floor(r, f, x, y)
-			else:
-				var v := float(_hash(x, y) % 9) * 0.008 - 0.03
-				draw_rect(r, ground.lightened(v) if v > 0 else ground.darkened(-v))
-			var z := int(facility.zones[i])
-			if z != Defs.Zone.NONE:
-				draw_rect(r, Defs.ZONES[z]["color"])
-
-	if show_grid:
-		for x in w + 1:
-			draw_line(Vector2(x * t, 0), Vector2(x * t, h * t), GRID_COLOR)
-		for y in h + 1:
-			draw_line(Vector2(0, y * t), Vector2(w * t, y * t), GRID_COLOR)
-
-	for y in h:
-		for x in w:
-			var i := y * w + x
-			var r := Rect2(x * t, y * t, t, t)
-			if facility.walls[i] != 0:
-				_draw_wall(r, int(facility.walls[i]), Vector2i(x, y))
-			elif facility.doors[i] != 0:
-				_draw_door(r, int(facility.doors[i]), Vector2i(x, y))
-
-	_draw_rooms()
-
-	# Map border
-	draw_rect(Rect2(0, 0, w * t, h * t), Color(0.9, 0.75, 0.1, 0.6), false, 3.0)
+	for i in facility.doors.size():
+		if facility.doors[i] != 0:
+			var c := Vector2i(i % w, i / w)
+			_draw_door(ci, Rect2(Vector2(c) * t, Vector2(t, t)), int(facility.doors[i]), c)
+	_draw_rooms(ci)
+	ci.draw_rect(Rect2(Vector2.ZERO, Vector2(facility.width, facility.height) * t),
+		Color(0.95, 0.78, 0.15, 0.5), false, 3.0)
 
 
-static func _hash(x: int, y: int) -> int:
-	return absi((x * 73856093) ^ (y * 19349663)) % 1009
-
-
-func _draw_water(r: Rect2, c: Vector2i, col: Color) -> void:
-	draw_rect(r, col)
-	# Lighter shoreline where water meets land
-	var shore := col.lightened(0.25)
-	for d in Defs.DIRS:
-		var n := c + d
-		if facility.in_bounds(n) and facility.terrain[facility.idx(n)] != Defs.Terrain.WATER:
-			_draw_cell_edge(c, d, shore)
-	if _hash(c.x, c.y) % 5 == 0:
-		var p := r.position + Vector2(6 + _hash(c.y, c.x) % 14, 10 + _hash(c.x + 7, c.y) % 12)
-		draw_line(p, p + Vector2(8, 0), col.lightened(0.15), 1.0)
-
-
-func _draw_obstacle(r: Rect2, x: int, y: int, loc: Dictionary) -> void:
-	var ground: Color = loc["ground"]
-	var col: Color = loc["obstacle_color"]
-	var hv := _hash(x, y)
-	match String(loc["style"]):
-		"trees":
-			draw_rect(r, ground.darkened(0.25))
-			var t := r.size.x
-			var c1 := r.position + Vector2(t * (0.3 + (hv % 5) * 0.04), t * (0.35 + (hv % 3) * 0.05))
-			var c2 := r.position + Vector2(t * (0.68 - (hv % 4) * 0.03), t * (0.62 + (hv % 2) * 0.06))
-			draw_circle(c2, t * 0.3, col.darkened(0.2))
-			draw_circle(c1, t * 0.34, col)
-			draw_circle(c1 - Vector2(3, 3), t * 0.14, col.lightened(0.15))
-		"ice":
-			draw_rect(r, col.darkened(float(hv % 4) * 0.03))
-			draw_line(r.position + Vector2(4, r.size.y * 0.7), r.position + Vector2(r.size.x - 6, r.size.y * 0.3),
-				col.lightened(0.4), 2.0)
-			draw_rect(r, col.darkened(0.15), false, 1.0)
-		_:
-			draw_rect(r, ground.darkened(0.15))
-			var inset := r.grow(-2.0 - float(hv % 3))
-			draw_rect(inset, col.darkened(float(hv % 5) * 0.04))
-			draw_line(inset.position + Vector2(2, 2), inset.position + Vector2(inset.size.x - 3, 2), col.lightened(0.2), 2.0)
-			draw_line(inset.position + Vector2(2, inset.size.y - 1), inset.end - Vector2(1, 1), col.darkened(0.35), 2.0)
-
-
-func _draw_floor(r: Rect2, f: int, x: int, y: int) -> void:
-	var base: Color = Defs.FLOORS[f]["color"]
-	# Small deterministic variation so large floors don't look flat.
-	var noise := float((x * 73 + y * 151) % 7) * 0.006
-	draw_rect(r, base.lightened(noise))
-	match f:
-		Defs.Floor.TILE:
-			draw_rect(r.grow(-2), base.darkened(0.08), false, 1.0)
-		Defs.Floor.REINFORCED:
-			draw_line(r.position, r.end, base.lightened(0.12), 1.0)
-			draw_rect(r.grow(-1), base.darkened(0.25), false, 1.0)
-
-
-func _draw_wall(r: Rect2, wall: int, c: Vector2i) -> void:
-	var col: Color = Defs.WALLS[wall]["color"]
-	draw_rect(r, col)
-	# Darken exposed edges so wall runs read as one solid shape.
-	var edge := col.darkened(0.45)
-	var e := 3.0
-	if not facility.is_solid(c + Vector2i.UP):
-		draw_rect(Rect2(r.position, Vector2(r.size.x, e)), edge)
-	if not facility.is_solid(c + Vector2i.DOWN):
-		draw_rect(Rect2(r.position + Vector2(0, r.size.y - e), Vector2(r.size.x, e)), edge)
-	if not facility.is_solid(c + Vector2i.LEFT):
-		draw_rect(Rect2(r.position, Vector2(e, r.size.y)), edge)
-	if not facility.is_solid(c + Vector2i.RIGHT):
-		draw_rect(Rect2(r.position + Vector2(r.size.x - e, 0), Vector2(e, r.size.y)), edge)
-	if wall == Defs.Wall.REINFORCED:
-		draw_rect(r.grow(-7), col.lightened(0.15), false, 1.0)
-
-
-func _draw_door(r: Rect2, door: int, c: Vector2i) -> void:
+func _draw_door(ci: CanvasItem, r: Rect2, door: int, c: Vector2i) -> void:
 	var col: Color = Defs.DOORS[door]["color"]
-	var frame: Color = Defs.WALLS[Defs.Wall.CONCRETE]["color"].darkened(0.3)
+	var frame := Color(0.2, 0.21, 0.22)
 	var t := r.size.x
+	var horizontal := facility.door_is_horizontal(c)
+	var post_a: Rect2
+	var post_b: Rect2
 	var slab: Rect2
-	if facility.door_is_horizontal(c):
-		draw_rect(Rect2(r.position, Vector2(4, t)), frame)
-		draw_rect(Rect2(r.position + Vector2(t - 4, 0), Vector2(4, t)), frame)
-		slab = Rect2(r.position + Vector2(4, t * 0.36), Vector2(t - 8, t * 0.28))
+	var thick := t * 0.3 if door != Defs.Door.CONTAINMENT else t * 0.4
+	if horizontal:
+		post_a = Rect2(r.position, Vector2(5, t))
+		post_b = Rect2(r.position + Vector2(t - 5, 0), Vector2(5, t))
+		slab = Rect2(r.position + Vector2(5, (t - thick) / 2), Vector2(t - 10, thick))
 	else:
-		draw_rect(Rect2(r.position, Vector2(t, 4)), frame)
-		draw_rect(Rect2(r.position + Vector2(0, t - 4), Vector2(t, 4)), frame)
-		slab = Rect2(r.position + Vector2(t * 0.36, 4), Vector2(t * 0.28, t - 8))
-	draw_rect(slab, col)
-	if door == Defs.Door.CONTAINMENT:
-		# Hazard stripes
-		var horizontal := slab.size.x > slab.size.y
-		var n := 4
-		for k in n:
+		post_a = Rect2(r.position, Vector2(t, 5))
+		post_b = Rect2(r.position + Vector2(0, t - 5), Vector2(t, 5))
+		slab = Rect2(r.position + Vector2((t - thick) / 2, 5), Vector2(thick, t - 10))
+	# Drop shadow
+	ci.draw_rect(Rect2(slab.position + Vector2(3, 4), slab.size), Color(0, 0, 0, 0.35))
+	# Track the slab slides in
+	var track := slab.grow(1.5)
+	ci.draw_rect(track, Color(0.1, 0.1, 0.11))
+	# Slab with a simple top-lit gradient
+	ci.draw_rect(slab, col.darkened(0.15))
+	var hi := slab
+	if horizontal:
+		hi.size.y *= 0.45
+	else:
+		hi.size.x *= 0.45
+	ci.draw_rect(hi, col.lightened(0.12))
+	match door:
+		Defs.Door.CONTAINMENT:
+			var n := 5
+			for k in n:
+				if horizontal:
+					var sw := slab.size.x / (n * 2)
+					ci.draw_rect(Rect2(slab.position + Vector2(sw * (k * 2 + 1), 0), Vector2(sw, slab.size.y)), Color(HAZARD_BLACK, 0.85))
+				else:
+					var sh := slab.size.y / (n * 2)
+					ci.draw_rect(Rect2(slab.position + Vector2(0, sh * (k * 2 + 1)), Vector2(slab.size.x, sh)), Color(HAZARD_BLACK, 0.85))
+		Defs.Door.SECURITY:
+			ci.draw_circle(slab.get_center(), 2.5, Color(0.4, 1.0, 0.5))
+		_:
+			var mid := slab.get_center()
 			if horizontal:
-				var sw := slab.size.x / (n * 2)
-				draw_rect(Rect2(slab.position + Vector2(sw * (k * 2 + 1), 0), Vector2(sw, slab.size.y)), HAZARD_BLACK)
+				ci.draw_line(mid - Vector2(0, slab.size.y / 2), mid + Vector2(0, slab.size.y / 2), col.darkened(0.5), 1.0)
 			else:
-				var sh := slab.size.y / (n * 2)
-				draw_rect(Rect2(slab.position + Vector2(0, sh * (k * 2 + 1)), Vector2(slab.size.x, sh)), HAZARD_BLACK)
-	elif door == Defs.Door.SECURITY:
-		draw_rect(slab, col.lightened(0.4), false, 1.0)
-	draw_rect(slab, col.darkened(0.5), false, 1.0)
+				ci.draw_line(mid - Vector2(slab.size.x / 2, 0), mid + Vector2(slab.size.x / 2, 0), col.darkened(0.5), 1.0)
+	ci.draw_rect(slab, col.darkened(0.55), false, 1.0)
+	for post in [post_a, post_b]:
+		ci.draw_rect(post, frame)
+		ci.draw_rect(post, frame.lightened(0.25), false, 1.0)
 
 
-func _draw_rooms() -> void:
+func _draw_rooms(ci: CanvasItem) -> void:
 	var t := float(Defs.TILE)
 	var font := ThemeDB.fallback_font
 	for room: Dictionary in facility.rooms:
@@ -181,27 +180,39 @@ func _draw_rooms() -> void:
 					var n: Vector2i = c + d
 					if facility.in_bounds(n) and facility.room_at[facility.idx(n)] == id:
 						continue
-					_draw_cell_edge(c, d, OUTLINE_BAD)
+					_draw_dashed_edge(ci, c, d, OUTLINE_BAD)
 		if zone == Defs.Zone.CORRIDOR and not bad:
 			continue
 		var center: Vector2 = room["center"] * t
 		var zone_name: String = Defs.ZONES[zone]["name"]
-		var label := zone_name if not bad else "%s (!)" % zone_name
-		var fs := 14
-		var width := 260.0
-		draw_string(font, center + Vector2(-width / 2 + 1, 6), label, HORIZONTAL_ALIGNMENT_CENTER, width, fs, Color(0, 0, 0, 0.7))
-		draw_string(font, center + Vector2(-width / 2, 5), label, HORIZONTAL_ALIGNMENT_CENTER, width, fs, LABEL_BAD if bad else LABEL_OK)
+		var label := zone_name.to_upper() if not bad else "%s  (!)" % zone_name.to_upper()
+		var fs := 12
+		var text_size := font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, fs)
+		var pill := Rect2(center - Vector2(text_size.x / 2 + 8, 11), Vector2(text_size.x + 16, 20))
+		ci.draw_rect(pill, Color(0.04, 0.05, 0.06, 0.72))
+		var zc: Color = Defs.ZONES[zone]["color"]
+		zc.a = 1.0
+		ci.draw_rect(Rect2(pill.position, Vector2(3, pill.size.y)), LABEL_BAD if bad else zc)
+		ci.draw_string(font, Vector2(pill.position.x + 9, center.y + 4), label, HORIZONTAL_ALIGNMENT_LEFT, -1, fs,
+			LABEL_BAD if bad else LABEL_OK)
 
 
-func _draw_cell_edge(c: Vector2i, d: Vector2i, col: Color) -> void:
+func _draw_dashed_edge(ci: CanvasItem, c: Vector2i, d: Vector2i, col: Color) -> void:
 	var t := float(Defs.TILE)
 	var p := Vector2(c) * t
+	var a: Vector2
+	var b: Vector2
 	match d:
 		Vector2i.LEFT:
-			draw_line(p, p + Vector2(0, t), col, 2.0)
+			a = p
+			b = p + Vector2(0, t)
 		Vector2i.RIGHT:
-			draw_line(p + Vector2(t, 0), p + Vector2(t, t), col, 2.0)
+			a = p + Vector2(t, 0)
+			b = p + Vector2(t, t)
 		Vector2i.UP:
-			draw_line(p, p + Vector2(t, 0), col, 2.0)
-		Vector2i.DOWN:
-			draw_line(p + Vector2(0, t), p + Vector2(t, t), col, 2.0)
+			a = p
+			b = p + Vector2(t, 0)
+		_:
+			a = p + Vector2(0, t)
+			b = p + Vector2(t, t)
+	ci.draw_dashed_line(a, b, col, 2.0, 6.0)

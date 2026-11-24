@@ -9,6 +9,8 @@ You lay floors, raise walls, install doors and zone rooms, then keep the site ru
 
 ![Building in the Swiss Alps](docs/screenshot.png)
 
+![Close-up of rooms](docs/closeup.png)
+
 ## Running it
 
 1. Install [Godot 4.6](https://godotengine.org/download) (standard build, no .NET needed).
@@ -91,7 +93,8 @@ tools/build_world_map.py  regenerates data/world_map.json
 scripts/defs.gd           all static data: tiles, costs, colors, room rules
 scripts/facility.gd       grid data model, room detection and validation, save format
 scripts/game.gd           main controller: tools, build planning, money, undo, save/load
-scripts/world_view.gd     draws the facility
+scripts/world_view.gd     renders the facility (feeds the shader, draws doors/labels)
+shaders/facility.gdshader procedural terrain, water, floors, walls, shadows
 scripts/overlay.gd        draws build previews and the hover cursor
 scripts/facility_camera.gd  pan/zoom camera
 scripts/hud.gd            UI, built in code
@@ -115,7 +118,8 @@ godot --headless --path . --script res://tests/smoke_test.gd
 - [ ] First SCP: containment requirements, breach conditions, breach events
 - [ ] Furniture/objects (containment equipment, desks, beds)
 - [ ] Funding from O5 Council based on research output and containment record
-- [ ] Sprite art to replace the placeholder shapes
+- [x] Procedural shader graphics: natural terrain, animated water, lit rocks/trees/ice, textured floors, walls with shadows
+- [ ] Furniture and character sprites
 
 ## Custom logo
 

@@ -7,11 +7,12 @@ extends RefCounted
 ##            "river"  - a winding river crosses the map
 ## obstacle:  name/colour of the blocking terrain (rock, jungle, ice ridges...)
 ## style:     how obstacles are drawn: "rock", "trees" or "ice"
+## ground_style: "grass", "sand" or "snow"
 ## rock/water: fraction of the map covered (roughly)
 
 const LIST: Array[Dictionary] = [
 	{
-		"id": "alps", "style": "rock", "name": "Swiss Alps", "region": "Switzerland",
+		"id": "alps", "ground_style": "grass", "style": "rock", "name": "Swiss Alps", "region": "Switzerland",
 		"lat": 46.5, "lon": 8.2,
 		"desc": "A site carved into the mountains. Discreet, well funded, but the rock has to be blasted away before you can build.",
 		"difficulty": "Normal", "money": 32000, "size": Vector2i(90, 64),
@@ -20,7 +21,7 @@ const LIST: Array[Dictionary] = [
 		"water_color": Color(0.17, 0.36, 0.5),
 	},
 	{
-		"id": "nevada", "style": "rock", "name": "Nevada Desert", "region": "United States",
+		"id": "nevada", "ground_style": "sand", "style": "rock", "name": "Nevada Desert", "region": "United States",
 		"lat": 37.2, "lon": -116.0,
 		"desc": "Flat, empty desert with plenty of space. An easy place to start, and nobody asks questions.",
 		"difficulty": "Easy", "money": 28000, "size": Vector2i(120, 80),
@@ -29,7 +30,7 @@ const LIST: Array[Dictionary] = [
 		"water_color": Color(0.2, 0.4, 0.5),
 	},
 	{
-		"id": "highlands", "style": "rock", "name": "Scottish Highlands", "region": "United Kingdom",
+		"id": "highlands", "ground_style": "grass", "style": "rock", "name": "Scottish Highlands", "region": "United Kingdom",
 		"lat": 57.2, "lon": -4.6,
 		"desc": "Rolling moorland with cold lochs. Lots of fog and few visitors.",
 		"difficulty": "Normal", "money": 26000, "size": Vector2i(100, 70),
@@ -38,7 +39,7 @@ const LIST: Array[Dictionary] = [
 		"water_color": Color(0.12, 0.22, 0.3),
 	},
 	{
-		"id": "siberia", "style": "ice", "name": "Siberian Tundra", "region": "Russia",
+		"id": "siberia", "ground_style": "snow", "style": "ice", "name": "Siberian Tundra", "region": "Russia",
 		"lat": 66.5, "lon": 105.0,
 		"desc": "A huge, frozen and isolated site. Low funding, but nothing for a thousand kilometres to get hurt.",
 		"difficulty": "Hard", "money": 18000, "size": Vector2i(120, 84),
@@ -47,7 +48,7 @@ const LIST: Array[Dictionary] = [
 		"water_color": Color(0.35, 0.5, 0.62),
 	},
 	{
-		"id": "amazon", "style": "trees", "name": "Amazon Basin", "region": "Brazil",
+		"id": "amazon", "ground_style": "grass", "style": "trees", "name": "Amazon Basin", "region": "Brazil",
 		"lat": -3.5, "lon": -62.0,
 		"desc": "Dense jungle split by a river. Clearing land is expensive, and the forest hides more than you think.",
 		"difficulty": "Hard", "money": 22000, "size": Vector2i(100, 70),
@@ -56,7 +57,7 @@ const LIST: Array[Dictionary] = [
 		"water_color": Color(0.36, 0.32, 0.2),
 	},
 	{
-		"id": "atoll", "style": "trees", "name": "Pacific Atoll", "region": "South Pacific",
+		"id": "atoll", "ground_style": "sand", "style": "trees", "name": "Pacific Atoll", "region": "South Pacific",
 		"lat": -9.0, "lon": -140.0,
 		"desc": "A remote island surrounded by open ocean. Space is tight, but any breach has nowhere to go.",
 		"difficulty": "Normal", "money": 30000, "size": Vector2i(84, 64),
@@ -65,7 +66,7 @@ const LIST: Array[Dictionary] = [
 		"water_color": Color(0.08, 0.38, 0.52),
 	},
 	{
-		"id": "antarctica", "style": "ice", "name": "Antarctic Ice Shelf", "region": "Antarctica",
+		"id": "antarctica", "ground_style": "snow", "style": "ice", "name": "Antarctic Ice Shelf", "region": "Antarctica",
 		"lat": -77.8, "lon": 166.0,
 		"desc": "The most remote site on Earth. Very low funding and brutal conditions. Nobody will hear a breach.",
 		"difficulty": "Extreme", "money": 15000, "size": Vector2i(100, 70),
