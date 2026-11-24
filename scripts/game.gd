@@ -800,10 +800,19 @@ func _draw_overlay(ci: CanvasItem) -> void:
 	if _hover_valid:
 		ci.draw_rect(Rect2(Vector2(_hover) * t, Vector2(t, t)), Color(1, 1, 1, 0.9), false, 2.0)
 		if tool == Tool.INSPECT:
+			# Outline the room under the cursor (an outline, so it never tints tall objects)
 			var room := facility.room_for_cell(_hover)
 			if not room.is_empty():
+				var id: int = room["id"]
 				for c: Vector2i in room["cells"]:
-					ci.draw_rect(Rect2(Vector2(c) * t, Vector2(t, t)), Color(1, 1, 1, 0.08))
+					var p := Vector2(c) * t
+					for d: Vector2i in [Vector2i.LEFT, Vector2i.RIGHT, Vector2i.UP, Vector2i.DOWN]:
+						var n := c + d
+						if facility.in_bounds(n) and facility.room_at[facility.idx(n)] == id:
+							continue
+						var a := p + (Vector2(maxi(d.x, 0), maxi(d.y, 0)) * t)
+						var b := a + (Vector2(0, t) if d.x != 0 else Vector2(t, 0))
+						ci.draw_line(a, b, Color(1, 1, 1, 0.45), 1.5)
 
 
 func _tool_color() -> Color:
