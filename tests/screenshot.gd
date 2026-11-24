@@ -111,6 +111,9 @@ func _initialize() -> void:
 	game.camera.position = Vector2(c + Vector2i(15, 0)) * Defs.TILE
 	game.camera.zoom = Vector2(1.6, 1.6)
 	await _shot("game_generators.png")
+	game.camera.position = Vector2(c + Vector2i(18, -3)) * Defs.TILE
+	game.camera.zoom = Vector2(4.5, 4.5)
+	await _shot("game_generator_zoom.png")
 
 	# Underground: same lifts, rooms dug out of bedrock, powered through the lift shafts
 	game.set_level(1)

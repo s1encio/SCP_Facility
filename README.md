@@ -21,6 +21,8 @@ You lay floors, raise walls, install doors and zone rooms, then keep the site ru
 
 ![Generator room](docs/generators.png)
 
+![Generator close-up](docs/generator_closeup.png)
+
 ![Zones map mode](docs/zones_view.png)
 
 ![Containment gate and keycard door](docs/doors.png)

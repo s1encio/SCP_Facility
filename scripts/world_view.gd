@@ -60,6 +60,25 @@ var power_visible := false:
 		set_process(true)
 var _power_view := 0.0
 
+## Generator fan and exhaust positions inside generator.png (see tools/gen_textures.py).
+const GEN_TEX_SIZE := 256.0
+const GEN_FAN := Vector3(70, 128, 44)
+const GEN_EXHAUST := Vector3(200, 58, 13)
+
+## Redraws itself every frame while there is something animated to show.
+class AnimLayer extends Node2D:
+	var draw_callback: Callable
+	var active := false
+
+	func _process(_delta: float) -> void:
+		if active:
+			queue_redraw()
+
+	func _draw() -> void:
+		if active and draw_callback.is_valid():
+			draw_callback.call(self)
+
+var _anim: AnimLayer
 var _ground: ColorRect
 var _material: ShaderMaterial
 var _decor: Overlay
@@ -80,11 +99,15 @@ func _ready() -> void:
 	_decor.draw_callback = _draw_decor
 	_decor.texture_repeat = CanvasItem.TEXTURE_REPEAT_ENABLED
 	_decor.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	_anim = AnimLayer.new()
+	_anim.draw_callback = _draw_anim
+	add_child(_anim)
 	add_child(_decor)
 	var zone_colors: Array[Color] = []
 	for z in Defs.ZONES.size():
 		zone_colors.append(Defs.ZONES[z]["color"])
 	_material.set_shader_parameter("zone_colors", zone_colors)
+	move_child(_anim, -1)   # animated parts draw on top of the generator textures
 	_material.set_shader_parameter("show_grid", show_grid)
 	var caps: Array[Color] = []
 	for k in 8:
@@ -197,6 +220,7 @@ func refresh() -> void:
 	_ground.position = Vector2.ZERO
 	_ground.size = Vector2(w, h) * Defs.TILE
 	_decor.queue_redraw()
+	_anim.active = facility.objects.has(Defs.Obj.GENERATOR)
 
 
 # ---------------------------------------------------------------- decor layer
@@ -443,25 +467,85 @@ func _draw_lamp(ci: CanvasItem, c: Vector2i, on: bool) -> void:
 	ci.draw_rect(housing, Color(0.05, 0.05, 0.05), false, 1.0)
 
 
-func _draw_generator(ci: CanvasItem, anchor: Vector2i) -> void:
-	var t := float(Defs.TILE)
-	var r := Rect2(Vector2(anchor) * t, Vector2(t, t) * Defs.GENERATOR_SIZE)
-	ci.draw_rect(Rect2(r.position + Vector2(4, 5), r.size), Color(0, 0, 0, 0.35))
-	if _generator_tex:
-		ci.draw_texture_rect(_generator_tex, r, false)
-	var cs := int(facility.cable_status[facility.idx(anchor)])
-	var running := false
+## 0 = no cable, 1 = running, 2 = running but its network is overloaded
+func _generator_state(anchor: Vector2i) -> int:
+	var best := 0
 	for dy in Defs.GENERATOR_SIZE:
 		for dx in Defs.GENERATOR_SIZE:
 			var cc := anchor + Vector2i(dx, dy)
-			for d in [Vector2i.ZERO, Vector2i.LEFT, Vector2i.RIGHT, Vector2i.UP, Vector2i.DOWN]:
-				var n: Vector2i = cc + d
-				if facility.in_bounds(n) and facility.cables[facility.idx(n)] != 0:
-					running = true
-	if not running:
+			for d: Vector2i in [Vector2i.ZERO, Vector2i.LEFT, Vector2i.RIGHT, Vector2i.UP, Vector2i.DOWN]:
+				var n := cc + d
+				if not facility.in_bounds(n) or facility.cables[facility.idx(n)] == 0:
+					continue
+				var cs := int(facility.cable_status[facility.idx(n)])
+				if cs == 2:
+					return 2
+				best = maxi(best, 1)
+	return best
+
+
+func _draw_generator(ci: CanvasItem, anchor: Vector2i) -> void:
+	var t := float(Defs.TILE)
+	var r := Rect2(Vector2(anchor) * t, Vector2(t, t) * Defs.GENERATOR_SIZE)
+	if _generator_tex:
+		ci.draw_texture_rect(_generator_tex, r, false)
+	if _generator_state(anchor) == 0:
 		_draw_small_text(ci, "NO CABLE", r.get_center() + Vector2(0, t * 0.75), t * 1.1, Color(1, 0.75, 0.2), UiStyle.FONT_MONO)
-	elif cs == 2:
-		_draw_small_text(ci, "OVERLOAD", r.get_center() + Vector2(0, t * 0.75), t * 1.1, Color(1, 0.3, 0.25), UiStyle.FONT_MONO)
+
+
+## Animated parts: generator fans spin and exhaust smokes while running.
+func _draw_anim(ci: CanvasItem) -> void:
+	if facility == null:
+		return
+	var t := float(Defs.TILE)
+	var k := t * Defs.GENERATOR_SIZE / GEN_TEX_SIZE   # texture px -> world px
+	var now := Time.get_ticks_msec() / 1000.0
+	var w := facility.width
+	for i in facility.objects.size():
+		if facility.objects[i] != Defs.Obj.GENERATOR:
+			continue
+		var anchor := Vector2i(i % w, i / w)
+		var origin := Vector2(anchor) * t
+		var state := _generator_state(anchor)
+		var running := state > 0
+		var seed_offset := float(i % 97)
+		# Fan: five blades under a protective grille
+		var fc := origin + Vector2(GEN_FAN.x, GEN_FAN.y) * k
+		var fr := GEN_FAN.z * k
+		var angle := (now * (9.0 if running else 0.0)) + seed_offset
+		for b in 5:
+			var a0 := angle + TAU * b / 5.0
+			var blade := PackedVector2Array([
+				fc + Vector2.from_angle(a0 - 0.08) * fr * 0.18,
+				fc + Vector2.from_angle(a0 - 0.22) * fr * 0.92,
+				fc + Vector2.from_angle(a0 + 0.3) * fr * 0.95,
+				fc + Vector2.from_angle(a0 + 0.12) * fr * 0.18])
+			ci.draw_colored_polygon(blade, Color(0.34, 0.35, 0.36))
+			ci.draw_polyline(blade, Color(0.12, 0.12, 0.13), 0.8, true)
+		ci.draw_circle(fc, fr * 0.2, Color(0.22, 0.22, 0.23))
+		ci.draw_circle(fc, fr * 0.08, Color(0.45, 0.45, 0.46))
+		# Grille: rings and spokes
+		var gcol := Color(0.6, 0.6, 0.58, 0.85)
+		for ring in [0.35, 0.62, 0.9]:
+			ci.draw_arc(fc, fr * ring, 0, TAU, 40, gcol, maxf(k * 1.6, 0.6), true)
+		for sp in 4:
+			var d := Vector2.from_angle(PI / 4 + sp * PI / 2)
+			ci.draw_line(fc + d * fr * 0.2, fc + d * fr * 0.98, gcol, maxf(k * 1.6, 0.6), true)
+		if not running:
+			continue
+		# Exhaust smoke: puffs rising and drifting, fading out
+		var ec := origin + Vector2(GEN_EXHAUST.x, GEN_EXHAUST.y) * k
+		for p in 6:
+			var life := fmod(now * 0.55 + p / 6.0 + seed_offset * 0.13, 1.0)
+			var pos := ec + Vector2(life * t * 0.9 + sin(now * 1.7 + p) * t * 0.08, -life * t * 0.7)
+			var rad := t * (0.1 + life * 0.32)
+			ci.draw_circle(pos, rad, Color(0.62, 0.62, 0.6, 0.3 * (1.0 - life)))
+		# Overload: flashing red warning light on the control panel
+		if state == 2 and fmod(now, 0.8) < 0.4:
+			var lp := origin + Vector2(216, 202) * k
+			ci.draw_circle(lp, t * 0.16, Color(1, 0.15, 0.1, 0.35))
+			ci.draw_circle(lp, t * 0.06, Color(1, 0.3, 0.2))
+			_draw_small_text(ci, "OVERLOAD", origin + Vector2(t, t * 2.2), t * 1.2, Color(1, 0.3, 0.25), UiStyle.FONT_MONO)
 
 
 ## Power map mode: cables coloured by network state and a status mark on every device.
