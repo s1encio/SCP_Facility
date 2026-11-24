@@ -11,6 +11,14 @@ extends Node2D
 const SHADER := preload("res://shaders/facility.gdshader")
 const GROUND_STYLES := {"grass": 0, "sand": 1, "snow": 2}
 const OBSTACLE_STYLES := {"rock": 0, "trees": 1, "ice": 2}
+const MATERIALS := {
+	"tex_wall_face": "res://assets/textures/wall_face.png",
+	"tex_wall_cap": "res://assets/textures/wall_cap.png",
+	"tex_concrete": "res://assets/textures/floor_concrete.png",
+	"tex_tile": "res://assets/textures/floor_tile.png",
+	"tex_steel": "res://assets/textures/floor_steel.png",
+}
+static var _door_tex: Texture2D
 
 const LABEL_OK := Color(1, 1, 1, 0.92)
 const LABEL_BAD := Color(1, 0.55, 0.5)
@@ -49,6 +57,7 @@ func _ready() -> void:
 	add_child(_ground)
 	_decor = Overlay.new()
 	_decor.draw_callback = _draw_decor
+	_decor.texture_repeat = CanvasItem.TEXTURE_REPEAT_ENABLED
 	add_child(_decor)
 	var zone_colors: Array[Color] = []
 	for z in Defs.ZONES.size():
@@ -57,7 +66,21 @@ func _ready() -> void:
 	_material.set_shader_parameter("show_grid", show_grid)
 	_material.set_shader_parameter("wall_concrete", Defs.WALLS[Defs.Wall.CONCRETE]["color"])
 	_material.set_shader_parameter("wall_reinforced", Defs.WALLS[Defs.Wall.REINFORCED]["color"])
+	for param: String in MATERIALS:
+		_material.set_shader_parameter(param, _mipmapped(MATERIALS[param]))
+	if _door_tex == null:
+		_door_tex = _mipmapped("res://assets/textures/door_metal.png")
 	refresh()
+
+
+## Loads a texture and rebuilds it with mipmaps so it stays clean when zoomed out.
+static func _mipmapped(path: String) -> Texture2D:
+	var tex: Texture2D = load(path)
+	var img := tex.get_image()
+	if img.is_compressed():
+		img.decompress()
+	img.generate_mipmaps()
+	return ImageTexture.create_from_image(img)
 
 
 func _process(delta: float) -> void:
@@ -206,6 +229,10 @@ func _draw_door(ci: CanvasItem, r: Rect2, door: int, c: Vector2i) -> void:
 ## A door leaf: worn metal with a lit top edge, dark bottom edge and grime.
 func _draw_leaf(ci: CanvasItem, r: Rect2, col: Color) -> void:
 	ci.draw_rect(r, col)
+	if _door_tex:
+		# Worn metal texture, tinted to the leaf colour, at 4x density
+		var tint := Color(col.r * 2.1, col.g * 2.1, col.b * 2.1)
+		ci.draw_texture_rect_region(_door_tex, r, Rect2(r.position * 4.0, r.size * 4.0), tint)
 	ci.draw_rect(Rect2(r.position, Vector2(r.size.x, 1.5)), col.lightened(0.3))
 	ci.draw_rect(Rect2(r.position + Vector2(0, r.size.y - 1.5), Vector2(r.size.x, 1.5)), col.darkened(0.45))
 	var seed_x := int(r.position.x * 7.0 + r.size.y * 3.0)

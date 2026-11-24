@@ -107,6 +107,7 @@ scripts/ui/               menus, world map, emblem, settings panel, pause menu, 
 scripts/locations.gd      site locations and their terrain parameters
 data/world_map.json       Natural Earth 1:110m land outlines (public domain)
 tools/build_world_map.py  regenerates data/world_map.json
+tools/gen_textures.py     regenerates the material textures in assets/textures/ (numpy + Pillow)
 scripts/defs.gd           all static data: tiles, costs, colors, room rules
 scripts/facility.gd       grid data model, room detection and validation, save format
 scripts/game.gd           main controller: tools, build planning, money, undo, save/load

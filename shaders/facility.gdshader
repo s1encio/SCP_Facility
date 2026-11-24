@@ -18,6 +18,13 @@ uniform bool show_grid = true;
 uniform vec4 zone_colors[9];
 uniform float zone_view = 0.0;   // 0 = normal view, 1 = zones map mode
 
+// Material textures (see tools/gen_textures.py)
+uniform sampler2D tex_wall_face : repeat_enable, filter_linear_mipmap;
+uniform sampler2D tex_wall_cap : repeat_enable, filter_linear_mipmap;
+uniform sampler2D tex_concrete : repeat_enable, filter_linear_mipmap;
+uniform sampler2D tex_tile : repeat_enable, filter_linear_mipmap;
+uniform sampler2D tex_steel : repeat_enable, filter_linear_mipmap;
+
 uniform vec3 wall_concrete = vec3(0.68, 0.68, 0.65);
 uniform vec3 wall_reinforced = vec3(0.26, 0.31, 0.37);
 
@@ -105,14 +112,14 @@ vec3 ground(vec2 p) {
 		c *= 0.8 + 0.42 * big;
 		c = mix(c, c * vec3(1.12, 1.02, 0.72), smoothstep(0.55, 0.78, mid) * 0.8);
 		c = mix(c, c * vec3(0.8, 0.9, 0.8), smoothstep(0.6, 0.3, mid) * 0.5);
-		c *= 0.88 + 0.22 * hash(floor(p * 16.0));
+		c *= 0.9 + 0.2 * noise(p * 16.0);
 		c *= 0.94 + 0.12 * fine;
 	} else if (ground_style == 1) {   // sand
 		c *= 0.88 + 0.26 * big;
 		float ripple = sin(p.x * 2.4 + p.y * 1.1 + fbm(p * 0.45) * 9.0);
 		c *= 0.965 + 0.05 * ripple;
 		c *= 0.95 + 0.08 * fine;
-		c *= 0.97 + 0.06 * hash(floor(p * 22.0));
+		c *= 0.97 + 0.06 * noise(p * 22.0);
 	} else {                          // snow
 		c *= 0.93 + 0.1 * big;
 		c = mix(c, c * vec3(0.86, 0.93, 1.06), smoothstep(0.4, 0.75, mid));
@@ -227,43 +234,14 @@ float light_pool(vec2 p) {
 vec3 floor_col(int f, vec2 p, ivec2 c) {
 	vec2 l = fract(p);
 	vec3 col;
-	if (f == 1) {            // polished poured concrete
-		col = vec3(0.46, 0.465, 0.47);
-		col *= 0.9 + 0.16 * fbm(p * 0.45);
-		col *= 0.96 + 0.07 * noise(p * 13.0);
-		col += (hash(floor(p * 42.0)) - 0.5) * 0.035;               // aggregate speckle
-		col -= 0.06 * smoothstep(0.62, 0.82, fbm(p * 1.1 + 2.0));  // stains
-		col -= 0.04 * smoothstep(0.7, 0.9, noise(vec2(p.x * 0.6, p.y * 6.0)));  // scuffs
-		vec2 s = mod(p, 3.0);
-		float joint = max(1.0 - smoothstep(0.0, 0.02, s.x), 1.0 - smoothstep(0.0, 0.02, s.y));
-		col *= 1.0 - joint * 0.3;
-		col += vec3(0.04) * light_pool(p);  // polished sheen under lights
-	} else if (f == 2) {     // glazed ceramic tile, 2x2 per tile
-		vec2 t = fract(p * 2.0);
-		vec2 id = floor(p * 2.0);
-		col = vec3(0.84, 0.865, 0.875) * (0.955 + 0.06 * hash(id));
-		col += 0.07 * (1.0 - smoothstep(0.03, 0.14, t.x)) + 0.07 * (1.0 - smoothstep(0.03, 0.14, t.y));
-		col -= 0.09 * smoothstep(0.86, 0.97, t.x) + 0.09 * smoothstep(0.86, 0.97, t.y);
-		col *= 0.985 + 0.03 * noise(p * 16.0);
-		col += 0.06 * smoothstep(0.55, 0.8, noise(p * 0.7 + vec2(3.0, 9.0))) * (1.0 - t.y);  // gloss
-		float grout = 1.0 - smoothstep(0.015, 0.035, t.x) * smoothstep(0.015, 0.035, t.y);
-		col = mix(col, vec3(0.5, 0.52, 0.53), grout);
-	} else {                 // reinforced steel deck: one welded plate per tile, diamond tread
-		col = vec3(0.29, 0.325, 0.37);
-		vec2 q = p * 6.0;
-		vec2 id = floor(q);
-		vec2 g = fract(q) - 0.5;
-		bool flip = mod(id.x + id.y, 2.0) > 0.5;
-		vec2 a = flip ? vec2(g.x + g.y, g.x - g.y) : vec2(g.x - g.y, g.x + g.y);
-		float bump = 1.0 - smoothstep(0.07, 0.15, length(a * vec2(0.55, 2.4)));
-		col += bump * 0.1 * (a.x + a.y < 0.0 ? 1.3 : 0.35);
-		col *= 0.9 + 0.14 * fbm(p * 1.8);
-		col -= 0.05 * smoothstep(0.65, 0.85, fbm(p * 3.0 + 7.0));  // wear
-		float seam = max(1.0 - smoothstep(0.0, 0.03, l.x), 1.0 - smoothstep(0.0, 0.03, l.y));
-		col = mix(col, vec3(0.16, 0.17, 0.19), seam * 0.8);
-		vec2 rv = abs(l - 0.5);
-		float rivet = 1.0 - smoothstep(0.022, 0.045, length(rv - vec2(0.4)));
-		col += rivet * 0.22;
+	if (f == 1) {            // polished concrete, texture covers 4x4 tiles
+		col = texture(tex_concrete, p / 4.0).rgb;
+		col += vec3(0.05) * light_pool(p);   // polished sheen under the lights
+	} else if (f == 2) {     // glazed ceramic, texture covers 2x2 tiles
+		col = texture(tex_tile, p / 2.0).rgb;
+		col += vec3(0.04) * light_pool(p);
+	} else {                 // steel tread plate, texture covers 2x2 tiles
+		col = texture(tex_steel, p / 2.0).rgb * 0.85;
 		// Painted hazard band along walls
 		float band = 0.0;
 		if (is_solid(c + ivec2(-1, 0))) { band = max(band, step(0.06, l.x) * step(l.x, 0.2)); }
@@ -271,8 +249,9 @@ vec3 floor_col(int f, vec2 p, ivec2 c) {
 		if (is_solid(c + ivec2(0, -1))) { band = max(band, step(0.06, l.y) * step(l.y, 0.2)); }
 		if (is_solid(c + ivec2(0, 1)))  { band = max(band, step(0.8, l.y) * step(l.y, 0.94)); }
 		float stripe = step(0.5, fract((p.x + p.y) * 3.0));
-		vec3 paint = mix(vec3(0.78, 0.6, 0.1), vec3(0.07), stripe) * (0.85 + 0.2 * noise(p * 20.0));
-		col = mix(col, paint, band * 0.85);
+		float wear = smoothstep(0.35, 0.75, noise(p * 9.0));
+		vec3 paint = mix(vec3(0.72, 0.56, 0.12), vec3(0.08), stripe) * (0.8 + 0.25 * noise(p * 22.0));
+		col = mix(col, paint, band * (0.85 - 0.35 * wear));
 	}
 	// Curb shadow where the floor meets bare ground
 	float curb = 0.0;
@@ -287,36 +266,17 @@ vec3 floor_col(int f, vec2 p, ivec2 c) {
 
 // Walls are drawn in 2.5D: a plain top cap, plus a front face where the south side is open.
 // The face is a painted wall: off-white upper wall, a bolted metal rail, dark lower skirting.
-const float FACE_H = 0.52;
+const float FACE_H = 0.68;
 
 vec3 wall_face(int w, vec2 p, float fy) {
-	// fy: 0 = top edge of the face, 1 = where it meets the floor
-	vec3 paint = w == 2 ? vec3(0.44, 0.45, 0.46) : vec3(0.74, 0.72, 0.68);
-	vec3 skirting = w == 2 ? vec3(0.16, 0.17, 0.18) : vec3(0.22, 0.22, 0.22);
-	vec3 rail = vec3(0.36, 0.37, 0.38);
-	float rail_top = 0.56;
-	float rail_bot = 0.65;
-	vec3 c;
-	if (fy < rail_top) {
-		c = paint;
-		// Grime: soft blotches and faint vertical streaks running down from the top
-		c *= 0.9 + 0.12 * fbm(p * vec2(1.2, 3.0));
-		c -= 0.08 * smoothstep(0.55, 0.85, fbm(vec2(p.x * 7.0, fy * 1.5)));
-		c *= 1.0 - 0.15 * (1.0 - smoothstep(0.0, 0.25, fy));   // darker under the cap
-	} else if (fy < rail_bot) {
-		float ry = (fy - rail_top) / (rail_bot - rail_top);
-		c = rail * (1.15 - 0.4 * ry);
-		float bolt = 1.0 - smoothstep(0.025, 0.045, length(vec2((fract(p.x * 1.5) - 0.5) * 0.66, (ry - 0.5) * (rail_bot - rail_top) * FACE_H)));
-		c += bolt * 0.18;
-		c *= 1.0 - 0.4 * (1.0 - smoothstep(0.0, 0.2, ry));  // seam above the rail
-	} else {
-		float sy = (fy - rail_bot) / (1.0 - rail_bot);
-		c = skirting * (1.0 + 0.25 * (1.0 - sy));
-		c *= 0.92 + 0.12 * noise(p * vec2(6.0, 30.0));
-		c -= 0.04 * smoothstep(0.6, 0.85, fbm(p * 4.0));          // scuffs
+	// fy: 0 = top edge of the face, 1 = where it meets the floor. Texture spans 2 tiles.
+	vec3 c = textureLod(tex_wall_face, vec2(p.x / 2.0, clamp(fy, 0.004, 0.996)), 0.0).rgb;
+	if (w == 2) {
+		// Reinforced walls: darker grey paint
+		float lum = dot(c, vec3(0.299, 0.587, 0.114));
+		c = mix(c, vec3(lum), 0.7) * vec3(0.6, 0.62, 0.66);
 	}
-	c *= 0.96 + 0.06 * noise(p * vec2(25.0, 60.0));
-	c *= 1.0 - smoothstep(0.85, 1.0, fy) * 0.45;                    // contact shadow at the floor
+	c *= 1.0 - smoothstep(0.9, 1.0, fy) * 0.35;   // contact shadow at the floor
 	return c;
 }
 
@@ -334,7 +294,7 @@ vec3 wall_col(int w, vec2 p, ivec2 c) {
 	// Plain matte cap with a soft bevel and a little grime
 	float cap_bottom = open_s ? 1.0 - FACE_H : 1.0;
 	vec3 base = w == 2 ? wall_reinforced : wall_concrete;
-	vec3 col = base * (0.95 + 0.08 * (fbm(p * 0.9) - 0.5) + 0.03 * noise(p * 14.0));
+	vec3 col = texture(tex_wall_cap, p).rgb * base * 1.45;
 	float b = 0.1;
 	float shade = 0.0;
 	if (open_w) shade += (1.0 - smoothstep(0.0, b, l.x)) * 0.14;
@@ -349,12 +309,17 @@ vec3 wall_col(int w, vec2 p, ivec2 c) {
 	return mix(col, col * 0.35, rim);
 }
 
+// Soft shadow cast by walls to the north and west (light comes from the top-left).
 float wall_shadow(vec2 p) {
+	ivec2 c = ivec2(floor(p));
+	vec2 l = fract(p);
+	float sn = 1.0 - smoothstep(0.0, 0.6, l.y);
+	float sw = 1.0 - smoothstep(0.0, 0.38, l.x);
 	float s = 0.0;
-	for (int i = 1; i <= 6; i++) {
-		s += is_wall(ivec2(floor(p - SHADOW_DIR * 0.11 * float(i)))) ? 1.0 : 0.0;
-	}
-	return s / 6.0;
+	if (is_wall(c + ivec2(0, -1))) s = max(s, sn);
+	if (is_wall(c + ivec2(-1, 0))) s = max(s, sw);
+	if (is_wall(c + ivec2(-1, -1))) s = max(s, sn * sw);
+	return s;
 }
 
 float ambient_occlusion(vec2 p, ivec2 c) {
