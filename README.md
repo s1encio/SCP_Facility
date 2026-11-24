@@ -144,6 +144,10 @@ godot --headless --path . --script res://tests/smoke_test.gd
 
 The menu draws a built-in hexagon emblem. To use your own logo, put a PNG at `assets/logo.png`; the menu picks it up automatically.
 
+## Custom door textures
+
+Put your own door images in `assets/textures/custom/` (see the README there) to replace the built-in doors.
+
 ## Exporting
 
 When you set up an export preset, add `data/*.json` under **Resources → Filters to export non-resource files**, or the world map will be missing in the exported build.

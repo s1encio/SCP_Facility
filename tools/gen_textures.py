@@ -283,110 +283,59 @@ def _paint(alb, h, mask, colour, height=None):
 
 
 def door_front(kind):
+    """Plain industrial sliding doors, front view: flat dark metal in a simple frame."""
     W, H = DOOR_W, DOOR_H
     seed = {"standard": 100, "security": 200, "gate": 300}[kind]
     yy, xx = np.mgrid[0:H, 0:W].astype(np.float32)
-    grain = noise(H, W, 2.3, seed)
-    fine = noise(H, W, 0.8, seed + 1)
-    alb = np.zeros((H, W, 3), np.float32) + 0.05
+    grain = noise(H, W, 2.4, seed)
+    fine = noise(H, W, 0.9, seed + 1)
+    alb = np.zeros((H, W, 3), np.float32)
     h = np.zeros((H, W), np.float32)
 
-    frame_w = {"standard": 16, "security": 16, "gate": 24}[kind]
-    # Outer frame / surround, bevelled
+    frame_w = {"standard": 12, "security": 18, "gate": 20}[kind]
+    # Frame: dark metal, gently bevelled
     frame_m, fd = _rect(0, -10, W, H + 10)
-    frame_col = col([0.2, 0.205, 0.21]) * (0.85 + 0.25 * grain)[..., None]
-    _paint(alb, h, frame_m, frame_col, 0.8 + 0.2 * smoothstep(0, 6, fd))
-    # Opening (dark gap around the leaf)
-    open_m, _ = _rect(frame_w, frame_w, W - frame_w, H + 10)
-    _paint(alb, h, open_m, col([0.025, 0.025, 0.03]), 0.0)
-
-    lx0, lx1, ly0 = frame_w + 4, W - frame_w - 4, frame_w + 3
+    _paint(alb, h, frame_m, col([0.16, 0.16, 0.165]) * (0.85 + 0.25 * grain)[..., None], 0.7 + 0.3 * smoothstep(0, 5, fd))
+    # Narrow shadow gap, then the door slab
+    gap_m, _ = _rect(frame_w, frame_w, W - frame_w, H + 10)
+    _paint(alb, h, gap_m, col([0.03, 0.03, 0.03]), 0.0)
+    lx0, lx1, ly0 = frame_w + 2, W - frame_w - 2, frame_w + 2
     leaf_m, ld = _rect(lx0, ly0, lx1, H + 10)
-    leaf_base = {"standard": 0.23, "security": 0.24, "gate": 0.14}[kind]
-    leaf_col = col([leaf_base, leaf_base * 1.01, leaf_base * 1.04]) * (0.82 + 0.3 * grain * (0.9 + 0.2 * fine))[..., None]
-    _paint(alb, h, leaf_m, leaf_col, 0.5 + 0.1 * smoothstep(0, 4, ld))
+    tone = {"standard": 0.2, "security": 0.18, "gate": 0.13}[kind]
+    slab = col([tone, tone, tone * 1.03]) * (0.86 + 0.22 * grain + 0.06 * (fine - 0.5))[..., None]
+    _paint(alb, h, leaf_m, slab, 0.45)
 
-    if kind == "standard":
-        # Hinge-side and latch-side strips with small brackets
-        for sx in (lx0 + 2, lx1 - 9):
-            strip, _ = _rect(sx, ly0 + 2, sx + 7, H - 24)
-            _paint(alb, h, strip, col([0.17, 0.175, 0.18]) * (0.9 + 0.2 * grain)[..., None], 0.75)
-            for by in range(int(ly0) + 18, H - 30, 40):
-                br, _ = _rect(sx - 1, by, sx + 8, by + 7)
-                _paint(alb, h, br, col([0.3, 0.3, 0.31]), 0.9)
-        # Recessed centre panel
-        pm, pd = _rect(lx0 + 26, ly0 + 18, lx1 - 26, H - 40)
-        edge = smoothstep(0, 2.5, pd) * pm
-        h -= (pm - edge) * 0.0 + (pm * 0.08)
-        alb *= (1 - 0.12 * (pm - edge))[..., None]
-        # Small push-plate
-        pp, _ = _rect(lx1 - 40, ly0 + 60, lx1 - 26, ly0 + 92)
-        _paint(alb, h, pp, col([0.42, 0.42, 0.43]) * (0.8 + 0.3 * noise(H, W, 1.0, seed + 5, ax=1, ay=8))[..., None], 0.7)
-
-    elif kind == "security":
-        # Two sliding leaves with a centre seam
-        seam, _ = _rect(W / 2 - 2, ly0, W / 2 + 2, H + 10)
-        _paint(alb, h, seam, col([0.015, 0.015, 0.02]), 0.1)
-        for gy in (0.3, 0.68):
-            g, _ = _rect(lx0 + 4, H * gy, lx1 - 4, H * gy + 2)
-            _paint(alb, h, g * (1 - seam), col([0.08, 0.08, 0.09]), 0.35)
-        # Vision slits
-        for cx in (W / 2 - 26, W / 2 + 14):
-            wm, wd = _rect(cx, ly0 + 16, cx + 12, ly0 + 58)
-            glass = col([0.1, 0.13, 0.15]) + col([0.25, 0.3, 0.32]) * smoothstep(3, 0, np.abs((xx - cx) - (yy - ly0 - 16) * 0.3 - 3))[..., None]
-            _paint(alb, h, wm, glass, 0.4)
-        # Red band
-        band, _ = _rect(lx0 + 2, H * 0.47, lx1 - 2, H * 0.47 + 6)
-        _paint(alb, h, band * (1 - seam), col([0.46, 0.08, 0.07]) * (0.85 + 0.25 * fine)[..., None], 0.55)
-        # Hazard kick strip
-        kick, _ = _rect(lx0, H - 22, lx1, H)
-        stripe = (((xx + yy) // 10) % 2) == 0
-        hz = np.where(stripe[..., None], col([0.7, 0.54, 0.1]), col([0.06, 0.06, 0.06])) * (0.8 + 0.3 * grain)[..., None]
-        _paint(alb, h, kick * (1 - seam), hz, 0.55)
-
-    else:  # containment gate
-        # Pillars and header with red band
-        for px in (2, W - frame_w + 2):
-            pil, _ = _rect(px, 0, px + frame_w - 6, H + 10)
-            groove, _ = _rect(px + 6, 0, px + 8, H + 10)
-            _paint(alb, h, groove * pil, col([0.06, 0.06, 0.07]), 0.6)
-        hb, _ = _rect(frame_w, frame_w - 10, W - frame_w, frame_w - 3)
-        _paint(alb, h, hb, col([0.42, 0.07, 0.06]) * (0.8 + 0.3 * fine)[..., None], 0.9)
+    if kind in ("standard", "security"):
+        # Thin vertical strips along both edges of the slab
+        for sx in (lx0 + 3, lx1 - 8):
+            strip, _ = _rect(sx, ly0 + 2, sx + 5, H)
+            _paint(alb, h, strip, col([0.15, 0.15, 0.155]) * (0.9 + 0.2 * grain)[..., None], 0.55)
+        if kind == "security":
+            # Heavier look: a second inner frame line
+            inner, idd = _rect(frame_w - 8, frame_w - 8, W - frame_w + 8, H + 10)
+            ring = inner * (1 - smoothstep(0.5, 2.0, idd))
+            _paint(alb, h, ring, col([0.08, 0.08, 0.085]), 0.65)
+    else:
+        # Heavy gate: red band under the header, double leaves, angled red trim
+        hb, _ = _rect(frame_w - 4, frame_w - 12, W - frame_w + 4, frame_w - 5)
+        _paint(alb, h, hb, col([0.4, 0.07, 0.06]) * (0.8 + 0.3 * fine)[..., None], 0.85)
         seam, _ = _rect(W / 2 - 3, ly0, W / 2 + 3, H + 10)
-        _paint(alb, h, seam, col([0.01, 0.01, 0.01]), 0.1)
-        # Inset panel outline on each leaf
-        for x0, x1 in ((lx0 + 8, W / 2 - 10), (W / 2 + 10, lx1 - 8)):
-            pm, pd = _rect(x0, ly0 + 10, x1, H - 12)
-            outline = pm * (1 - smoothstep(1.0, 2.5, pd))
-            _paint(alb, h, outline, col([0.07, 0.07, 0.075]), 0.4)
-        # Angled red trim converging on the seam ("> <")
+        _paint(alb, h, seam, col([0.01, 0.01, 0.01]), 0.05)
         mid = (ly0 + H) / 2
-        red = col([0.48, 0.08, 0.07]) * (0.8 + 0.3 * fine)[..., None]
+        red = col([0.36, 0.07, 0.06]) * (0.8 + 0.3 * fine)[..., None]
         for side in (-1, 1):
-            outer = lx0 + 16 if side < 0 else lx1 - 16
-            inner = W / 2 - 14 if side < 0 else W / 2 + 14
-            m = np.maximum(_segment((outer, ly0 + 16), (inner, mid), 7),
-                           _segment((inner, mid), (outer, H - 16), 7))
-            _paint(alb, h, m, red, 0.65)
-            m2 = np.maximum(_segment((outer, ly0 + 16), (outer, H - 16), 3), 0)
-            _paint(alb, h, m2, red * 0.7, 0.6)
-        # Heavy threshold
-        th, _ = _rect(frame_w, H - 8, W - frame_w, H)
-        _paint(alb, h, th, col([0.3, 0.3, 0.31]) * (0.8 + 0.3 * noise(H, W, 1.0, seed + 9, ax=10, ay=1))[..., None], 0.6)
+            outer = lx0 + 14 if side < 0 else lx1 - 14
+            inner = W / 2 - 12 if side < 0 else W / 2 + 12
+            m = np.maximum(_segment((outer, ly0 + 14), (inner, mid), 6),
+                           _segment((inner, mid), (outer, H - 10), 6))
+            _paint(alb, h, m, red, 0.55)
 
-    if kind != "security":
-        # Brushed kick plate
-        kick, _ = _rect(lx0 + 2, H - 24, lx1 - 2, H - 3)
-        if kind == "gate":
-            kick = kick * (1 - _rect(W / 2 - 3, 0, W / 2 + 3, H)[0])
-        _paint(alb, h, kick, col([0.34, 0.345, 0.35]) * (0.8 + 0.3 * noise(H, W, 1.0, seed + 7, ax=12, ay=1))[..., None], 0.62)
-
-    # Wear: scratches, grime rising from the floor, darker top under the header
-    alb += col([0.14, 0.14, 0.15]) * (scratches(H, W, 70, seed + 3, (4, 28), 1, alpha=0.6) * leaf_m)[..., None]
-    alb *= (1 - 0.35 * smoothstep(H * 0.65, H, yy) * smoothstep(0.4, 0.7, noise(H, W, 1.6, seed + 4)))[..., None]
-    alb *= (1 - 0.3 * smoothstep(frame_w + 20, 0, yy))[..., None]
-    rgb = alb * shade(h, 4.0, wrap=False)[..., None]
-    rgb *= (1 - 0.35 * smoothstep(H * 0.9, H, yy))[..., None]   # contact shadow at the floor
+    # Light wear only: faint scratches, grime near the floor, darker under the header
+    alb += col([0.08, 0.08, 0.085]) * (scratches(H, W, 40, seed + 3, (4, 24), 1, alpha=0.5) * leaf_m)[..., None]
+    alb *= (1 - 0.3 * smoothstep(H * 0.7, H, yy) * smoothstep(0.45, 0.75, noise(H, W, 1.6, seed + 4)))[..., None]
+    alb *= (1 - 0.25 * smoothstep(frame_w + 16, 0, yy))[..., None]
+    rgb = alb * shade(h, 3.5, wrap=False)[..., None]
+    rgb *= (1 - 0.3 * smoothstep(H * 0.9, H, yy))[..., None]
     save("door_%s.png" % kind, rgb)
 
 

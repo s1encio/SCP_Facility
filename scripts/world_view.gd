@@ -76,12 +76,20 @@ func _ready() -> void:
 	if _door_tex == null:
 		_door_tex = _mipmapped("res://assets/textures/door_metal.png")
 		_door_fronts = {
-			Defs.Door.STANDARD: _mipmapped("res://assets/textures/door_standard.png"),
-			Defs.Door.SECURITY: _mipmapped("res://assets/textures/door_security.png"),
-			Defs.Door.CONTAINMENT: _mipmapped("res://assets/textures/door_gate.png"),
+			Defs.Door.STANDARD: _texture_or_custom("door_standard.png"),
+			Defs.Door.SECURITY: _texture_or_custom("door_security.png"),
+			Defs.Door.CONTAINMENT: _texture_or_custom("door_gate.png"),
 		}
-		_panel_tex = _mipmapped("res://assets/textures/door_panel.png")
+		_panel_tex = _texture_or_custom("door_panel.png")
 	refresh()
+
+
+## Uses assets/textures/custom/<file> if you put your own image there, else the built-in one.
+static func _texture_or_custom(file: String) -> Texture2D:
+	var custom := "res://assets/textures/custom/" + file
+	if ResourceLoader.exists(custom):
+		return _mipmapped(custom)
+	return _mipmapped("res://assets/textures/" + file)
 
 
 ## Loads a texture and rebuilds it with mipmaps so it stays clean when zoomed out.
