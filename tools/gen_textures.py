@@ -283,9 +283,106 @@ def face_glass():
     return np.where((v < 0.84)[..., None], rgb, sk)
 
 
+def face_lcz():
+    """Light-zone panel wall: big off-white enamel panels, a black band at hip
+    height and a grey base. Clean, clinical, a little scuffed."""
+    v, x = _face_grids()
+    top = 0.8
+    pw = 128.0
+    px = x % pw
+    seam = smoothstep(2.2, 0.8, np.minimum(px, pw - px))
+    h = 1.0 - seam + 0.03 * noise(FACE_H, FACE_W, 1.2, 800)
+    panel = col([0.8, 0.8, 0.77]) * (0.95 + 0.06 * noise(FACE_H, FACE_W, 2.6, 801))[..., None]
+    panel -= col([0.05, 0.05, 0.04]) * smoothstep(0.65, 0.9, noise(FACE_H, FACE_W, 2.0, 802))[..., None]
+    # Faint vertical grime runs from the ceiling
+    streak = smoothstep(0.6, 0.85, noise(FACE_H, FACE_W, 1.8, 803, ay=12.0)) * (1 - v)
+    panel *= (1 - 0.12 * streak)[..., None]
+    # Black band with a thin light pinstripe above it
+    band = (v > 0.47) & (v < 0.56)
+    pin = (v > 0.445) & (v < 0.455)
+    rgb = panel * np.clip(shade(h, 1.5, wrap=False), 0.6, 1.08)[..., None]
+    rgb *= (1 - 0.55 * seam)[..., None]
+    rgb[band] = (col([0.06, 0.06, 0.065]) * (0.9 + 0.2 * noise(FACE_H, FACE_W, 2.0, 804))[..., None])[band]
+    rgb[pin] *= 0.55
+    # Scuffs where carts hit the lower panel
+    scuff = scratches(FACE_H, FACE_W, 25, 805, (6, 22), 1, angle=0.0, alpha=0.7) * (v > 0.6)
+    rgb *= (1 - 0.25 * scuff)[..., None]
+    rgb *= (1 - 0.22 * np.exp(-v / 0.05))[..., None]
+    sk = _skirting(v, x, top, 806, 0.34)
+    return np.where((v < top)[..., None], rgb, sk)
+
+
+def face_hcz():
+    """Heavy-zone wall: dark stained concrete with two pipes running along it,
+    clamped every half-tile, rust drips running down beneath them."""
+    v, x = _face_grids()
+    top = 0.86
+    conc = col([0.27, 0.27, 0.26]) * (0.8 + 0.3 * noise(FACE_H, FACE_W, 2.4, 810))[..., None]
+    conc *= (0.9 + 0.15 * noise(FACE_H, FACE_W, 0.8, 811))[..., None]
+    h = 0.4 * noise(FACE_H, FACE_W, 2.4, 812)
+    # Formwork lines
+    form = (np.abs((v * FACE_H) % 40 - 20) > 19.2)
+    conc[form] *= 0.7
+    rgb = conc * shade(h, 2.0, wrap=False)[..., None]
+    # Rust/water drips below the pipes
+    drip = smoothstep(0.65, 0.85, noise(FACE_H, FACE_W, 1.6, 813, ay=20.0)) * (v > 0.36)
+    drip *= smoothstep(1.0, 0.4, v)
+    rgb = rgb * (1 - 0.35 * drip[..., None]) + col([0.25, 0.12, 0.05]) * (0.35 * drip)[..., None]
+    # Pipes: (centre v, radius px, colour)
+    for cv, rad, pc in ((0.2, 7.0, [0.32, 0.33, 0.3]), (0.33, 4.5, [0.35, 0.22, 0.12])):
+        d = (v - cv) * FACE_H
+        inside = np.abs(d) < rad
+        prof = np.sqrt(np.clip(1 - (d / rad) ** 2, 0, 1))
+        light = 0.35 + 0.9 * np.clip(prof * 0.8 - d / rad * 0.45, 0, 1.2)
+        pipe = col(pc) * (0.85 + 0.25 * noise(FACE_H, FACE_W, 1.5, 814, ax=14.0))[..., None] * light[..., None]
+        rust = smoothstep(0.7, 0.9, noise(FACE_H, FACE_W, 2.0, 815))
+        pipe = pipe * (1 - 0.5 * rust[..., None]) + col([0.3, 0.14, 0.06]) * (0.5 * rust)[..., None]
+        # Shadow cast on the wall just below the pipe
+        sh = smoothstep(rad + 6, rad, d) * (d > 0)
+        rgb *= (1 - 0.45 * sh)[..., None]
+        # Clamp every 64px
+        clamp = (np.abs((x % 64) - 32) < 3) & (np.abs(d) < rad + 2)
+        pipe[clamp] = (col([0.16, 0.16, 0.16]) * light[..., None])[clamp]
+        rgb = np.where(inside[..., None] | clamp[..., None], pipe, rgb)
+    rgb *= (1 - 0.3 * np.exp(-v / 0.06))[..., None]
+    sk = _skirting(v, x, top, 816, 0.1)
+    return np.where((v < top)[..., None], rgb, sk)
+
+
+def face_office():
+    """Office wall: faded beige wallpaper with thin stripes over dark wood wainscoting."""
+    v, x = _face_grids()
+    rail, top = 0.52, 0.9
+    stripe = 0.5 + 0.5 * np.cos(x / 16.0 * np.pi * 2)
+    paper = col([0.62, 0.57, 0.46]) * (0.93 + 0.04 * stripe + 0.08 * noise(FACE_H, FACE_W, 2.6, 820))[..., None]
+    stain = smoothstep(0.62, 0.85, noise(FACE_H, FACE_W, 1.6, 821))
+    paper = paper * (1 - 0.2 * stain[..., None]) + col([0.3, 0.24, 0.12]) * (0.12 * stain)[..., None]
+    paper *= (1 - 0.3 * np.exp(-v / 0.06))[..., None]
+    # Wainscot: vertical boards with grain
+    bw = 32.0
+    bx = x % bw
+    grain = noise(FACE_H, FACE_W, 1.4, 822, ax=1.0, ay=18.0)
+    wood = col([0.3, 0.18, 0.1]) * (0.75 + 0.45 * grain)[..., None]
+    rng = np.random.default_rng(823)
+    tint = rng.uniform(0.85, 1.1, int(FACE_W / bw) + 1)
+    wood *= tint[(x // bw).astype(int)][..., None]
+    h = 1.0 - smoothstep(1.6, 0.4, np.minimum(bx, bw - bx))
+    wood *= shade(h, 2.0, wrap=False)[..., None]
+    # Chair rail moulding
+    rv = (v - rail) * FACE_H
+    moulding = np.abs(rv) < 3.5
+    mlight = 0.6 + 0.6 * np.clip(-rv / 3.5 + 0.3, 0, 1)
+    rgb = np.where((v < rail)[..., None], paper, wood)
+    rgb[moulding] = (col([0.36, 0.22, 0.12]) * mlight[..., None])[moulding]
+    rgb[(rv > 3.5) & (rv < 6)] *= 0.6
+    sk = _skirting(v, x, top, 824, 0.09)
+    return np.where((v < top)[..., None], rgb, sk)
+
+
 def wall_faces_atlas(concrete_face):
     """All wall faces stacked vertically, in Defs.Wall order (CONCRETE=1 first row)."""
-    rows = [concrete_face, face_reinforced(concrete_face), face_brick(), face_tiled(), face_steel(), face_glass()]
+    rows = [concrete_face, face_reinforced(concrete_face), face_brick(), face_tiled(), face_steel(), face_glass(),
+            face_lcz(), face_hcz(), face_office()]
     save("wall_faces.png", np.concatenate(rows, axis=0))
 
 
@@ -363,6 +460,55 @@ def steel_floor():
     rgb += col([0.12, 0.12, 0.13]) * scratches(s, s, 160, 75, (6, 40), 1, alpha=0.7)[..., None]
     rgb *= (1 - 0.45 * smoothstep(3.0, 0.5, pd) * (bead < 0.3))[..., None]
     save("floor_steel.png", rgb)
+
+
+def grating_floor():
+    """Open steel grating over a dark void, 2x2 game tiles with a frame per tile."""
+    s, plate = 256, 128
+    yy, xx = np.mgrid[0:s, 0:s].astype(np.float32)
+    pitch = 10.0
+    bar_x = np.abs((xx % pitch) - pitch / 2) > pitch / 2 - 2.0     # load bars
+    bar_y = np.abs((yy % (pitch * 3)) - pitch * 1.5) > pitch * 1.5 - 1.5   # cross rods
+    pd = np.minimum(np.minimum(xx % plate, plate - 1 - xx % plate), np.minimum(yy % plate, plate - 1 - yy % plate))
+    frame = pd < 5
+    metal = bar_x | bar_y | frame
+    h = np.where(frame, 1.0, np.where(bar_x, 0.8, np.where(bar_y, 0.6, 0.0)))
+    a = 0.85 + 0.25 * noise(s, s, 2.2, 90)
+    steel = col([0.34, 0.35, 0.36]) * a[..., None]
+    rust = smoothstep(0.68, 0.88, noise(s, s, 2.0, 91))
+    steel = steel * (1 - 0.45 * rust[..., None]) + col([0.3, 0.16, 0.07]) * (0.45 * rust)[..., None]
+    steel += col([0.1, 0.1, 0.1]) * scratches(s, s, 80, 92, (6, 30), 1, alpha=0.6)[..., None]
+    # Void below: near black, with a hint of pipes/cables far down
+    void = col([0.03, 0.03, 0.03]) + col([0.05, 0.045, 0.04]) * smoothstep(0.55, 0.8, noise(s, s, 1.6, 93, ax=8.0))[..., None]
+    rgb = np.where(metal[..., None], steel * shade(h, 1.5)[..., None], void)
+    # Bars shadow the void next to them
+    rgb *= (1 - 0.3 * frame * (pd > 3.5))[..., None]
+    save("floor_grating.png", rgb)
+
+
+def carpet_floor():
+    """Worn blue-grey office carpet tiles (50cm squares, laid quarter-turned)."""
+    s, cell = 256, 64
+    yy, xx = np.mgrid[0:s, 0:s].astype(np.float32)
+    turn = ((xx // cell + yy // cell) % 2) == 1
+    pile_h = noise(s, s, 1.0, 100, ax=1.0, ay=10.0)
+    pile_v = noise(s, s, 1.0, 101, ax=10.0, ay=1.0)
+    pile = np.where(turn, pile_v, pile_h)
+    fibre = noise(s, s, 0.6, 102)
+    rgb = col([0.25, 0.28, 0.33]) * (0.8 + 0.25 * pile + 0.15 * fibre)[..., None]
+    # Small fleck pattern
+    rng = np.random.default_rng(103)
+    fl = rng.random((s, s)) > 0.985
+    rgb[fl] *= 1.35
+    # Seams between carpet tiles
+    d = np.minimum(np.minimum(xx % cell, cell - 1 - xx % cell), np.minimum(yy % cell, cell - 1 - yy % cell))
+    rgb *= (1 - 0.18 * (d < 1.0))[..., None]
+    # Traffic wear and coffee stains
+    wear = smoothstep(0.5, 0.85, noise(s, s, 1.2, 104))
+    rgb = rgb * (1 + 0.15 * wear[..., None])
+    stain = smoothstep(0.78, 0.86, noise(s, s, 2.4, 105))
+    rgb = rgb * (1 - 0.35 * stain[..., None]) + col([0.12, 0.08, 0.04]) * (0.2 * stain)[..., None]
+    save("floor_carpet.png", rgb)
 
 
 def door_metal():
@@ -915,6 +1061,8 @@ if __name__ == "__main__":
     concrete_floor()
     tile_floor()
     steel_floor()
+    grating_floor()
+    carpet_floor()
     door_metal()
     for kind in ("standard", "security"):
         door_front(kind)

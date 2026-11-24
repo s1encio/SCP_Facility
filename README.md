@@ -19,6 +19,8 @@ You lay floors, raise walls, install doors and zone rooms, then keep the site ru
 
 ![Sublevel 1 power network](docs/underground_power.png)
 
+![Heavy-zone and light-zone walls, grating and tile floors](docs/underground_walls.png)
+
 ![Generator room](docs/generators.png)
 
 ![Generator close-up](docs/generator_closeup.png)
@@ -57,7 +59,8 @@ You lay floors, raise walls, install doors and zone rooms, then keep the site ru
 ## Current features (v0.2)
 
 **Look and feel**
-- Bleak terminal-style interface: bone-white text on near-black, warning red, hazard stripes
+- Bleak terminal-style menus: bone-white text on near-black, warning red, hazard stripes
+- In-game HUD in an old survival-horror style: see-through black boxes with thin white borders, typewriter messages that fade out, segmented power and room meters (bottom left), a floating pictogram toolbar, and the odd signal-loss glitch
 - Startup boot sequence (any key skips), fades between screens
 - Film grain, scanlines, vignette and failing-light flicker over everything (toggle in Settings)
 - Procedural sound, no audio files: facility hum, ventilation rumble, distant metallic thuds, terminal blips on buttons
@@ -100,11 +103,14 @@ Obstacles block building until you clear them with **Erase → Clear** ($40 per 
 - **Power map mode** shows cables (green powered, red overloaded, amber no generator) and a mark on every device
 
 **Walls** (strength in brackets, used by room rules)
-- Brick (1), Concrete (2), Clean Tile (2), Observation Glass (2), Steel Bulkhead (3), Reinforced (4)
+- Brick (1), Office (1), Concrete (2), Light Zone Panels (2), Clean Tile (2), Observation Glass (2), Steel Bulkhead (3), Heavy Zone (3), Reinforced (4)
+- Office walls are wallpaper over wood panelling; Light Zone Panels are white enamel with a black band; Heavy Zone walls are dark concrete lined with pipes
+
+**Floors**: concrete, clean tile, office carpet, steel grating, reinforced
 
 **Build mode**
 
-- 100×70 tile site with floors (concrete, clean tile, reinforced), walls (concrete, reinforced) and doors (standard, security, blast door)
+- 100×70 tile site with floors, walls and doors (standard, security, blast door)
 - Doors must sit in a wall line, between two wall segments
 - Door types: **Standard** (push button), **Keycard** (card reader), **Heavy Security** (card reader) and the 2-tile **Containment Gate**. Standard and keycard doors carry the facility emblem and motto; put your own logo at `assets/logo.png` to use it on doors and in the menu
 - Map modes: the normal **Build** view shows the facility as it looks; the **Zones** view (`Tab`, or automatically while using the Zones tool) colours rooms by type with labels and outlines problem rooms
@@ -171,7 +177,7 @@ godot --headless --path . --script res://tests/smoke_test.gd
 - [x] Build mode: floors, walls, doors, zones, room validation, budget, undo, save/load
 - [x] Main menu, settings, save slots, world-map site selection with terrain
 - [x] Underground sublevel with excavation, lifts between levels
-- [x] Personnel and freight lifts, 6 wall types, 3-wide containment gates
+- [x] Personnel and freight lifts, 9 wall types, 5 floor types, 3-wide containment gates
 - [x] Electricity: generators, cables, lamps, overloads, lighting, Power map mode
 - [ ] Staff and D-class agents with pathfinding through doors
 - [ ] Needs and schedules (sleep, food, shifts)

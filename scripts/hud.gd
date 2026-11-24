@@ -1,10 +1,18 @@
 class_name Hud
 extends CanvasLayer
-## Screen-space UI, built in code: terminal top bar, build toolbar, status panel, cursor tooltip.
+## Screen-space UI, built in code, styled after old survival-horror HUDs:
+## no solid bars, just black see-through boxes with thin white borders floating
+## over the map, typewriter messages that fade out, segmented meters and a
+## display that glitches now and then.
 
 signal tool_selected(tool: int)
 signal subtype_selected(subtype: int)
 signal action_requested(action: String)
+
+const BOX_BG := Color(0.0, 0.0, 0.0, 0.72)
+const BOX_LINE := Color(0.86, 0.86, 0.84, 0.55)
+const WHITE := Color(0.9, 0.9, 0.87)
+const DIM := Color(0.55, 0.55, 0.53)
 
 var _root: Control
 var _money_label: Label
@@ -31,19 +39,81 @@ var _flicker_button: Button
 var _flicker_time := 0.0
 var _current_tool_name := ""
 var _message_time := 0.0
+var _power_meter: Meter
+var _rooms_meter: Meter
+var _glitch_time := 0.0
+var _next_glitch := 25.0
+
+
+## Segmented meter like the blink/stamina bars: an icon box and a row of white blocks.
+class Meter extends HBoxContainer:
+	const SEGMENTS := 20
+	var fraction := 0.0
+	var alarm := false       ## red and blinking (overload / nothing working)
+	var _bar: Control
+
+	func _init(icon: String, tip: String) -> void:
+		add_theme_constant_override("separation", 6)
+		mouse_filter = Control.MOUSE_FILTER_PASS
+		tooltip_text = tip.to_upper()
+		var box := PanelContainer.new()
+		box.add_theme_stylebox_override("panel", UiStyle.box(BOX_BG, BOX_LINE, 1, 3))
+		box.custom_minimum_size = Vector2(34, 34)
+		box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var tr := TextureRect.new()
+		tr.texture = load("res://assets/icons/%s.png" % icon)
+		tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		tr.modulate = Color(WHITE, 0.9)
+		box.add_child(tr)
+		add_child(box)
+		_bar = Control.new()
+		_bar.custom_minimum_size = Vector2(SEGMENTS * 9 + 8, 34)
+		_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_bar.draw.connect(_draw_bar)
+		add_child(_bar)
+
+	func set_value(f: float, is_alarm: bool) -> void:
+		fraction = clampf(f, 0.0, 1.0)
+		alarm = is_alarm
+		_bar.queue_redraw()
+
+	func _process(_d: float) -> void:
+		if alarm:
+			_bar.queue_redraw()
+
+	func _draw_bar() -> void:
+		var r := Rect2(Vector2(0, 6), Vector2(_bar.size.x, 22))
+		_bar.draw_rect(r, BOX_BG)
+		var blink := alarm and fmod(Time.get_ticks_msec() / 1000.0, 0.8) < 0.4
+		_bar.draw_rect(r, Color(0.85, 0.12, 0.1) if blink else BOX_LINE, false, 1.0)
+		var lit := int(round(fraction * SEGMENTS))
+		for i in SEGMENTS:
+			var seg := Rect2(r.position + Vector2(5 + i * 9, 4), Vector2(6, 14))
+			if i < lit:
+				var c := Color(0.82, 0.16, 0.13) if alarm else WHITE
+				# The last few segments flicker slightly, like a cheap LCD
+				if i >= lit - 2 and randf() < 0.04:
+					c.a = 0.4
+				_bar.draw_rect(seg, c)
+			else:
+				_bar.draw_rect(seg, Color(1, 1, 1, 0.06))
 
 
 func _ready() -> void:
 	_root = Control.new()
 	_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_root.set_anchors_preset(Control.PRESET_FULL_RECT)
-	_root.theme = UiStyle.theme()
+	_root.theme = _hud_theme()
 	add_child(_root)
 	_build_top_bar()
 	_build_bottom_bar()
+	_build_meters()
 	_build_info_panel()
+	_build_message()
 	_cursor_label = Label.new()
 	_cursor_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_cursor_label.add_theme_font_override("font", UiStyle.FONT_TYPE)
 	_cursor_label.add_theme_color_override("font_outline_color", Color.BLACK)
 	_cursor_label.add_theme_constant_override("outline_size", 6)
 	_cursor_label.add_theme_font_size_override("font_size", 15)
@@ -51,11 +121,39 @@ func _ready() -> void:
 	_root.add_child(_cursor_label)
 
 
+## Black boxes with thin pale borders; hover brightens the border, pressed inverts.
+func _hud_theme() -> Theme:
+	var t := UiStyle.theme().duplicate() as Theme
+	var normal := UiStyle.box(BOX_BG, BOX_LINE, 1, 7.0)
+	normal.content_margin_left = 12
+	normal.content_margin_right = 12
+	var hover := normal.duplicate() as StyleBoxFlat
+	hover.bg_color = Color(0.12, 0.12, 0.12, 0.85)
+	hover.border_color = WHITE
+	var pressed := normal.duplicate() as StyleBoxFlat
+	pressed.bg_color = Color(0.86, 0.86, 0.83, 0.92)
+	pressed.border_color = WHITE
+	t.set_stylebox("normal", "Button", normal)
+	t.set_stylebox("hover", "Button", hover)
+	t.set_stylebox("pressed", "Button", pressed)
+	t.set_stylebox("hover_pressed", "Button", pressed)
+	t.set_font("font", "Button", UiStyle.FONT_TYPE)
+	t.set_font_size("font_size", "Button", 15)
+	t.set_color("font_color", "Button", WHITE)
+	t.set_color("font_hover_color", "Button", Color.WHITE)
+	t.set_color("font_pressed_color", "Button", Color(0.03, 0.03, 0.03))
+	t.set_color("font_hover_pressed_color", "Button", Color(0.03, 0.03, 0.03))
+	t.set_stylebox("panel", "TooltipPanel", UiStyle.box(Color(0, 0, 0, 0.92), BOX_LINE, 1, 7.0))
+	t.set_font("font", "TooltipLabel", UiStyle.FONT_TYPE)
+	t.set_color("font_color", "TooltipLabel", WHITE)
+	return t
+
+
 func _process(delta: float) -> void:
-	# Faulty-display flicker: now and then one icon stutters for a moment
+	# Faulty display: now and then one icon stutters for a moment
 	if _flicker_button and is_instance_valid(_flicker_button):
 		_flicker_time -= delta
-		_flicker_button.modulate.a = 0.35 if fmod(_flicker_time, 0.12) < 0.05 else 1.0
+		_flicker_button.modulate.a = 0.3 if fmod(_flicker_time, 0.12) < 0.05 else 1.0
 		if _flicker_time <= 0.0:
 			_flicker_button.modulate.a = 1.0
 			_flicker_button = null
@@ -64,125 +162,142 @@ func _process(delta: float) -> void:
 		if is_instance_valid(pick):
 			_flicker_button = pick
 			_flicker_time = randf_range(0.15, 0.45)
+	# Rare signal-loss glitch: the whole HUD jumps a few pixels and the screen tears
+	_next_glitch -= delta
+	if _next_glitch <= 0.0:
+		_next_glitch = randf_range(30.0, 75.0)
+		glitch(randf_range(0.15, 0.4))
+	if _glitch_time > 0.0:
+		_glitch_time -= delta
+		_root.position = Vector2(randf_range(-4, 4), randf_range(-1, 1)) if randf() < 0.6 else Vector2.ZERO
+		_root.modulate.a = 0.55 if randf() < 0.3 else 1.0
+		if _glitch_time <= 0.0:
+			_root.position = Vector2.ZERO
+			_root.modulate.a = 1.0
 	if _message_time > 0.0:
 		_message_time -= delta
-		_message_label.modulate.a = clampf(_message_time, 0.0, 1.0)
+		_message_label.modulate.a = clampf(_message_time / 1.5, 0.0, 1.0)
 	var t := Time.get_time_dict_from_system()
 	_clock.text = "%02d:%02d:%02d" % [t["hour"], t["minute"], t["second"]]
 
 
-func _bar_style() -> StyleBoxFlat:
-	var s := UiStyle.box(Color(0.025, 0.026, 0.027, 0.94), UiStyle.LINE, 0, 8)
-	return s
+## Brief interference on the HUD (and the screen overlay, if present).
+func glitch(duration: float = 0.25) -> void:
+	_glitch_time = duration
+	var fx := get_node_or_null("/root/ScreenFX")
+	if fx and fx.has_method("glitch"):
+		fx.glitch(duration)
+
+
+func _corner_label(text: String, size: int, color: Color, font: Font = UiStyle.FONT_TYPE) -> Label:
+	var l := UiStyle.label(text, size, color, font)
+	l.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.9))
+	l.add_theme_constant_override("outline_size", 5)
+	return l
 
 
 func _build_top_bar() -> void:
-	var col := VBoxContainer.new()
-	col.add_theme_constant_override("separation", 0)
-	col.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
-	col.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_root.add_child(col)
-
-	var p := PanelContainer.new()
-	var style := _bar_style()
-	style.border_width_bottom = 1
-	style.content_margin_left = 14
-	style.content_margin_right = 10
-	p.add_theme_stylebox_override("panel", style)
-	col.add_child(p)
-	col.add_child(HazardStripe.new(4))
-
 	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 14)
-	p.add_child(row)
+	row.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
+	row.offset_left = 16
+	row.offset_right = -16
+	row.offset_top = 12
+	row.add_theme_constant_override("separation", 12)
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_root.add_child(row)
 
-	var dot := ColorRect.new()
-	dot.color = UiStyle.RED
-	dot.custom_minimum_size = Vector2(10, 10)
-	dot.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	row.add_child(dot)
+	var left := VBoxContainer.new()
+	left.add_theme_constant_override("separation", -2)
+	left.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.add_child(left)
+	_site_label = _corner_label("", 26, WHITE, UiStyle.FONT_TYPE_BOLD)
+	left.add_child(_site_label)
+	_location_label = _corner_label("", 14, DIM)
+	left.add_child(_location_label)
 
-	_site_label = UiStyle.label("", 22, UiStyle.ACCENT, UiStyle.FONT_HEAD)
-	row.add_child(_site_label)
-	_location_label = UiStyle.label("", 15, UiStyle.MUTED)
-	row.add_child(_location_label)
+	var spacer := Control.new()
+	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.add_child(spacer)
 
-	row.add_child(_divider())
-	row.add_child(UiStyle.label("FUNDS", 13, UiStyle.MUTED))
-	_money_label = UiStyle.label("", 22, UiStyle.AMBER, UiStyle.FONT_HEAD)
-	row.add_child(_money_label)
-
-	_message_label = UiStyle.label("", 15, UiStyle.TEXT)
-	_message_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_message_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_message_label.clip_text = true
-	row.add_child(_message_label)
-
-	_clock = UiStyle.label("", 15, UiStyle.MUTED)
-	row.add_child(_clock)
-	row.add_child(_divider())
+	var funds := PanelContainer.new()
+	funds.add_theme_stylebox_override("panel", UiStyle.box(BOX_BG, BOX_LINE, 1, 6))
+	funds.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	funds.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var fr := HBoxContainer.new()
+	fr.add_theme_constant_override("separation", 10)
+	funds.add_child(fr)
+	fr.add_child(UiStyle.label("FUNDS", 12, DIM, UiStyle.FONT_TYPE))
+	_money_label = UiStyle.label("", 18, WHITE, UiStyle.FONT_TYPE_BOLD)
+	fr.add_child(_money_label)
+	var sep := ColorRect.new()
+	sep.color = BOX_LINE
+	sep.custom_minimum_size = Vector2(1, 18)
+	sep.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	fr.add_child(sep)
+	_clock = UiStyle.label("", 14, DIM, UiStyle.FONT_TYPE)
+	fr.add_child(_clock)
+	row.add_child(funds)
 
 	for pair: Array in [["Undo", "undo"], ["Save", "save"], ["Menu", "menu"]]:
 		var b := Button.new()
 		b.text = String(pair[0]).to_upper()
 		b.focus_mode = Control.FOCUS_NONE
-		b.custom_minimum_size.x = 70
+		b.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+		b.custom_minimum_size = Vector2(70, 36)
 		var action: String = pair[1]
 		b.pressed.connect(func() -> void: action_requested.emit(action))
 		row.add_child(b)
 
 
-func _divider() -> Control:
-	var d := ColorRect.new()
-	d.color = UiStyle.LINE
-	d.custom_minimum_size = Vector2(1, 26)
-	d.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	return d
+func _build_message() -> void:
+	# Typewriter line above the toolbar, centred, fading out like in-game notes
+	_message_label = Label.new()
+	_message_label.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
+	_message_label.offset_left = -500
+	_message_label.offset_right = 500
+	_message_label.offset_top = -168
+	_message_label.offset_bottom = -138
+	_message_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_message_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_message_label.add_theme_font_override("font", UiStyle.FONT_TYPE)
+	_message_label.add_theme_font_size_override("font_size", 19)
+	_message_label.add_theme_color_override("font_outline_color", Color.BLACK)
+	_message_label.add_theme_constant_override("outline_size", 7)
+	_root.add_child(_message_label)
 
 
 func _build_bottom_bar() -> void:
+	# Floating, centred: sub-options above, icon row below. No background bar.
 	var col := VBoxContainer.new()
-	col.add_theme_constant_override("separation", 0)
-	col.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
+	col.add_theme_constant_override("separation", 8)
+	col.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
+	col.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	col.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	col.offset_bottom = -14
 	col.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_root.add_child(col)
 
-	var p := PanelContainer.new()
-	var style := _bar_style()
-	style.border_width_top = 1
-	style.content_margin_left = 12
-	p.add_theme_stylebox_override("panel", style)
-	p.mouse_filter = Control.MOUSE_FILTER_STOP
-	col.add_child(p)
-
-	var inner := VBoxContainer.new()
-	inner.add_theme_constant_override("separation", 8)
-	p.add_child(inner)
 	_sub_bar = HBoxContainer.new()
-	_sub_bar.custom_minimum_size.y = 32
+	_sub_bar.custom_minimum_size.y = 34
+	_sub_bar.alignment = BoxContainer.ALIGNMENT_CENTER
 	_sub_bar.add_theme_constant_override("separation", 6)
-	inner.add_child(_sub_bar)
+	col.add_child(_sub_bar)
+
 	var tool_row := HBoxContainer.new()
+	tool_row.alignment = BoxContainer.ALIGNMENT_CENTER
 	tool_row.add_theme_constant_override("separation", 6)
-	inner.add_child(tool_row)
+	col.add_child(tool_row)
 	_tool_bar = HBoxContainer.new()
 	_tool_bar.add_theme_constant_override("separation", 6)
-	_tool_bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	tool_row.add_child(_tool_bar)
+	tool_row.add_child(_gap())
 
-	# Level switch
 	_level_row = HBoxContainer.new()
 	_level_row.add_theme_constant_override("separation", 6)
 	tool_row.add_child(_level_row)
-	var sep := Control.new()
-	sep.custom_minimum_size.x = 18
-	tool_row.add_child(sep)
+	tool_row.add_child(_gap())
 
-	# Map mode switch
-	_view_hint = UiStyle.label("", 12, UiStyle.AMBER)
-	_view_hint.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	tool_row.add_child(_view_hint)
 	var group := ButtonGroup.new()
 	_view_build = _view_button("map_build", "Build view  [Tab]", "view_build", group)
 	_view_zones = _view_button("map_zones", "Zones view  [Tab]", "view_zones", group)
@@ -190,19 +305,62 @@ func _build_bottom_bar() -> void:
 	tool_row.add_child(_view_build)
 	tool_row.add_child(_view_zones)
 	tool_row.add_child(_view_power)
-	var pad := Control.new()
-	pad.custom_minimum_size.x = 6
-	tool_row.add_child(pad)
+	_view_hint = _corner_label("", 12, DIM)
+	_view_hint.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	tool_row.add_child(_view_hint)
+
+
+## Thin vertical rule between button groups.
+func _gap() -> Control:
+	var c := CenterContainer.new()
+	c.custom_minimum_size.x = 18
+	c.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var line := ColorRect.new()
+	line.color = Color(1, 1, 1, 0.25)
+	line.custom_minimum_size = Vector2(1, 30)
+	c.add_child(line)
+	return c
+
+
+func _build_meters() -> void:
+	var col := VBoxContainer.new()
+	col.add_theme_constant_override("separation", 6)
+	col.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
+	col.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	col.offset_left = 16
+	col.offset_bottom = -16
+	col.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_root.add_child(col)
+	_power_meter = Meter.new("power", "Power load (demand against generator output)")
+	_rooms_meter = Meter.new("zones", "Rooms operational")
+	col.add_child(_power_meter)
+	col.add_child(_rooms_meter)
+
+
+## Power: demand/supply (alarm when overloaded or devices have none).
+## Rooms: share of rooms on this level without issues (alarm when none work).
+func set_meters(demand: int, supply: int, overloaded: bool, rooms_ok: int, rooms_total: int) -> void:
+	var pf := 0.0
+	if supply > 0:
+		pf = float(demand) / float(supply)
+	elif demand > 0:
+		pf = 1.0
+	_power_meter.set_value(pf, overloaded or (demand > 0 and supply == 0))
+	_power_meter.tooltip_text = "POWER LOAD  %d / %d" % [demand, supply]
+	var rf := float(rooms_ok) / float(rooms_total) if rooms_total > 0 else 0.0
+	_rooms_meter.set_value(rf, rooms_total > 0 and rooms_ok == 0)
+	_rooms_meter.tooltip_text = "ROOMS OPERATIONAL  %d / %d" % [rooms_ok, rooms_total]
 
 
 func _view_button(icon: String, tip: String, action: String, group: ButtonGroup) -> Button:
-	var b := _icon_button(icon, tip, 46)
+	var b := _icon_button(icon, tip, 44)
 	b.button_group = group
 	b.pressed.connect(func() -> void: action_requested.emit(action))
 	return b
 
 
-## Square pictogram button: white stencil icon in a thin-bordered dark box, red when selected.
+## Square pictogram button: pale stencil icon in a see-through black box.
+## Selected = inverted (pale box, dark icon), like a highlighted inventory slot.
 func _icon_button(icon: String, tip: String, size: float = 52.0) -> Button:
 	var b := Button.new()
 	b.icon = load("res://assets/icons/%s.png" % icon)
@@ -212,17 +370,18 @@ func _icon_button(icon: String, tip: String, size: float = 52.0) -> Button:
 	b.toggle_mode = true
 	b.focus_mode = Control.FOCUS_NONE
 	b.custom_minimum_size = Vector2(size, size)
-	var normal := UiStyle.box(Color(0.03, 0.03, 0.035, 0.9), Color(0.62, 0.61, 0.57, 0.55), 2, size * 0.16)
-	var hover := UiStyle.box(Color(0.1, 0.1, 0.1, 0.95), UiStyle.ACCENT, 2, size * 0.16)
-	var pressed := UiStyle.box(Color(0.22, 0.03, 0.03, 0.95), Color(0.85, 0.12, 0.12), 2, size * 0.16)
+	var m := size * 0.17
+	var normal := UiStyle.box(BOX_BG, BOX_LINE, 1, m)
+	var hover := UiStyle.box(Color(0.1, 0.1, 0.1, 0.85), WHITE, 1, m)
+	var pressed := UiStyle.box(Color(0.84, 0.84, 0.8, 0.9), Color.WHITE, 2, m)
 	b.add_theme_stylebox_override("normal", normal)
 	b.add_theme_stylebox_override("hover", hover)
 	b.add_theme_stylebox_override("pressed", pressed)
 	b.add_theme_stylebox_override("hover_pressed", pressed)
-	b.add_theme_color_override("icon_normal_color", Color(0.85, 0.84, 0.79, 0.85))
+	b.add_theme_color_override("icon_normal_color", Color(0.85, 0.85, 0.82, 0.8))
 	b.add_theme_color_override("icon_hover_color", Color(1, 1, 1))
-	b.add_theme_color_override("icon_pressed_color", Color(1, 0.92, 0.9))
-	b.add_theme_color_override("icon_hover_pressed_color", Color(1, 0.92, 0.9))
+	b.add_theme_color_override("icon_pressed_color", Color(0.05, 0.05, 0.05))
+	b.add_theme_color_override("icon_hover_pressed_color", Color(0.05, 0.05, 0.05))
 	_icon_buttons.append(b)
 	return b
 
@@ -231,6 +390,7 @@ func _icon_button(icon: String, tip: String, size: float = 52.0) -> Button:
 func set_level(current: int, count: int) -> void:
 	if _level_buttons.size() != count:
 		for b in _level_buttons:
+			_icon_buttons.erase(b)
 			b.queue_free()
 		_level_buttons.clear()
 		for c in _level_row.get_children():
@@ -238,7 +398,7 @@ func set_level(current: int, count: int) -> void:
 		var group := ButtonGroup.new()
 		for i in count:
 			var level_name: String = Defs.LEVEL_NAMES[i] if i < Defs.LEVEL_NAMES.size() else "Sublevel %d" % i
-			var b := _icon_button("level_surface" if i == 0 else "level_down", "%s  [PgUp / PgDn]" % level_name, 46)
+			var b := _icon_button("level_surface" if i == 0 else "level_down", "%s  [PgUp / PgDn]" % level_name, 44)
 			b.button_group = group
 			var target := i
 			b.pressed.connect(func() -> void: action_requested.emit("level:%d" % target))
@@ -248,43 +408,56 @@ func set_level(current: int, count: int) -> void:
 		_level_buttons[i].set_pressed_no_signal(i == current)
 
 
-## zones: whether zones are currently shown; forced: shown because the Zones tool is active.
 ## mode: 0 build, 1 zones, 2 power. forced: shown because the current tool needs it.
 func set_view_mode(mode: int, forced: bool) -> void:
 	_view_build.set_pressed_no_signal(mode == 0)
 	_view_zones.set_pressed_no_signal(mode == 1)
 	_view_power.set_pressed_no_signal(mode == 2)
-	_view_hint.text = "  (TOOL VIEW)" if forced else ""
+	_view_hint.text = " TOOL VIEW" if forced else ""
 
 
 func _build_info_panel() -> void:
-	var p := TermPanel.new("Site status")
+	var p := PanelContainer.new()
+	var s := UiStyle.box(Color(0, 0, 0, 0.66), BOX_LINE, 1, 12)
+	s.content_margin_top = 10
+	p.add_theme_stylebox_override("panel", s)
 	p.set_anchors_preset(Control.PRESET_TOP_RIGHT)
 	p.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 	p.offset_left = -330
-	p.offset_right = -12
-	p.offset_top = 66
+	p.offset_right = -16
+	p.offset_top = 62
 	p.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_root.add_child(p)
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 6)
+	p.add_child(v)
+	v.add_child(UiStyle.label("SITE STATUS", 13, DIM, UiStyle.FONT_TYPE))
+	var rule := ColorRect.new()
+	rule.color = Color(1, 1, 1, 0.2)
+	rule.custom_minimum_size.y = 1
+	v.add_child(rule)
 	_info = RichTextLabel.new()
 	_info.bbcode_enabled = true
 	_info.fit_content = true
 	_info.scroll_active = false
-	_info.custom_minimum_size = Vector2(296, 0)
+	_info.custom_minimum_size = Vector2(290, 0)
 	_info.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_info.add_theme_font_size_override("normal_font_size", 15)
-	_info.add_theme_font_size_override("bold_font_size", 18)
-	p.add_child(_info)
+	_info.add_theme_font_override("normal_font", UiStyle.FONT_TYPE)
+	_info.add_theme_font_override("bold_font", UiStyle.FONT_TYPE_BOLD)
+	_info.add_theme_font_size_override("normal_font_size", 14)
+	_info.add_theme_font_size_override("bold_font_size", 17)
+	v.add_child(_info)
 
 
 ## tools: Array of [label, hotkey_hint, icon_name]
 func set_tools(tools: Array) -> void:
 	_tool_names = tools.map(func(t: Array) -> String: return String(t[0]).to_upper())
 	for b in _tool_buttons:
+		_icon_buttons.erase(b)
 		b.queue_free()
 	_tool_buttons.clear()
 	for i in tools.size():
-		var b := _icon_button(tools[i][2], "%s  [%s]" % [tools[i][0], tools[i][1]], 54)
+		var b := _icon_button(tools[i][2], "%s  [%s]" % [tools[i][0], tools[i][1]], 52)
 		b.button_group = _tool_group
 		var tool_index := i
 		b.pressed.connect(func() -> void: tool_selected.emit(tool_index))
@@ -305,15 +478,19 @@ func set_subtypes(options: Array, selected: int) -> void:
 	for child in _sub_bar.get_children():
 		child.queue_free()
 	# Name of the active tool, since the tool buttons are icon-only
-	_tool_title = UiStyle.label(_current_tool_name, 20, UiStyle.ACCENT, UiStyle.FONT_HEAD)
-	_tool_title.custom_minimum_size.x = 96
+	_tool_title = _corner_label(_current_tool_name, 18, WHITE, UiStyle.FONT_TYPE_BOLD)
 	_tool_title.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_sub_bar.add_child(_tool_title)
 	if options.is_empty():
-		var hint := UiStyle.label("> HOVER TO INSPECT TILES AND ROOMS", 15, UiStyle.MUTED)
+		var hint := _corner_label("- hover to inspect tiles and rooms -", 14, DIM)
 		hint.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		_sub_bar.add_child(hint)
 		return
+	var rule := ColorRect.new()
+	rule.color = Color(1, 1, 1, 0.25)
+	rule.custom_minimum_size = Vector2(14, 1)
+	rule.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_sub_bar.add_child(rule)
 	var group := ButtonGroup.new()
 	for opt: Dictionary in options:
 		var b := Button.new()
@@ -322,65 +499,52 @@ func set_subtypes(options: Array, selected: int) -> void:
 		b.toggle_mode = true
 		b.button_group = group
 		b.focus_mode = Control.FOCUS_NONE
+		b.add_theme_font_size_override("font_size", 14)
+		for state: String in ["normal", "hover", "pressed", "hover_pressed"]:
+			var st := (_root.theme.get_stylebox(state, "Button") as StyleBoxFlat).duplicate() as StyleBoxFlat
+			st.content_margin_left = 26
+			st.content_margin_top = 5
+			st.content_margin_bottom = 5
+			b.add_theme_stylebox_override(state, st)
+		# Small colour chip on the left, in the item's own colour
 		var col: Color = opt.get("color", Color.WHITE)
 		col.a = 1.0
-		var normal := UiStyle.box(Color(0.07, 0.072, 0.075), Color(0.2, 0.2, 0.2), 1, 6)
-		normal.border_color = Color(0.2, 0.2, 0.2)
-		normal.border_width_left = 6
-		normal.content_margin_left = 12
-		var hover := normal.duplicate() as StyleBoxFlat
-		hover.bg_color = Color(0.13, 0.135, 0.14)
-		var pressed_style := normal.duplicate() as StyleBoxFlat
-		pressed_style.bg_color = Color(0.17, 0.17, 0.165)
-		pressed_style.border_color = UiStyle.ACCENT
-		for s: StyleBoxFlat in [normal, hover, pressed_style]:
-			s.border_width_left = 6
-		# Swatch on the left edge in the item's own colour
-		normal.border_color = Color(0.2, 0.2, 0.2)
-		for s: StyleBoxFlat in [normal, hover]:
-			s.border_color = Color(0.22, 0.22, 0.22)
-		b.add_theme_stylebox_override("normal", _with_swatch(normal, col))
-		b.add_theme_stylebox_override("hover", _with_swatch(hover, col))
-		b.add_theme_stylebox_override("pressed", _with_swatch(pressed_style, col))
-		b.add_theme_stylebox_override("hover_pressed", _with_swatch(pressed_style, col))
-		b.add_theme_color_override("font_hover_color", UiStyle.ACCENT)
-		b.add_theme_color_override("font_pressed_color", Color.WHITE)
-		b.add_theme_color_override("font_hover_pressed_color", Color.WHITE)
+		var chip := ColorRect.new()
+		chip.color = col
+		chip.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		chip.position = Vector2(8, 0)
+		chip.size = Vector2(10, 10)
+		chip.set_anchors_preset(Control.PRESET_CENTER_LEFT)
+		chip.offset_left = 8
+		chip.offset_right = 18
+		chip.offset_top = -5
+		chip.offset_bottom = 5
+		b.add_child(chip)
 		var id: int = opt["id"]
 		b.button_pressed = id == selected
 		b.pressed.connect(func() -> void: subtype_selected.emit(id))
 		_sub_bar.add_child(b)
-	var cyc := UiStyle.label("   Q / E", 13, UiStyle.MUTED)
+	var cyc := _corner_label("Q / E", 12, DIM)
 	cyc.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_sub_bar.add_child(cyc)
 
 
-## StyleBoxFlat can only have one border colour, so the swatch is drawn via a
-## StyleBoxLine-like trick: we keep the left border but tint it with the item colour.
-func _with_swatch(s: StyleBoxFlat, col: Color) -> StyleBoxFlat:
-	var out := s.duplicate() as StyleBoxFlat
-	out.border_color = col
-	out.border_width_top = 0
-	out.border_width_right = 0
-	out.border_width_bottom = 2 if s.bg_color.v > 0.15 else 0
-	return out
-
-
 func set_site(site_name: String, location_name: String) -> void:
 	_site_label.text = site_name.to_upper()
-	_location_label.text = "//  " + location_name.to_upper()
+	_location_label.text = location_name.to_upper()
 
 
 func set_money(amount: int) -> void:
 	_money_label.text = UiStyle.format_money(amount)
-	_money_label.add_theme_color_override("font_color", UiStyle.AMBER if amount >= 0 else UiStyle.DANGER)
+	_money_label.add_theme_color_override("font_color", WHITE if amount >= 0 else UiStyle.DANGER)
 
 
 func flash(text: String, color: Color = Color.WHITE) -> void:
-	_message_label.text = "> " + text.to_upper()
-	_message_label.add_theme_color_override("font_color", color)
+	# Messages read like notes: sentence case, typewriter font, soft fade
+	_message_label.text = text
+	_message_label.add_theme_color_override("font_color", color.lerp(WHITE, 0.35))
 	_message_label.modulate.a = 1.0
-	_message_time = 4.0
+	_message_time = 5.0
 
 
 func set_info(bbcode: String) -> void:

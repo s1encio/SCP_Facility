@@ -36,8 +36,8 @@ const GENERATOR_SIZE := 2
 const LAMP_POWER := 1
 const LAMP_RADIUS := 5.5
 
-enum Floor { GROUND, CONCRETE, TILE, REINFORCED }
-enum Wall { NONE, CONCRETE, REINFORCED, BRICK, TILED, STEEL, GLASS }
+enum Floor { GROUND, CONCRETE, TILE, REINFORCED, GRATING, CARPET }
+enum Wall { NONE, CONCRETE, REINFORCED, BRICK, TILED, STEEL, GLASS, PANEL, HEAVY, OFFICE }
 enum Door { NONE, STANDARD, SECURITY, CONTAINMENT, KEYCARD }
 enum Terrain { OPEN, OBSTACLE, WATER }
 enum Zone { NONE, CORRIDOR, CONTAINMENT, DCLASS, OFFICE, LAB, SECURITY, MEDICAL, STORAGE }
@@ -48,6 +48,8 @@ const FLOORS := {
 	Floor.CONCRETE: {"name": "Concrete Floor", "cost": 5, "color": Color(0.42, 0.43, 0.44)},
 	Floor.TILE: {"name": "Clean Tile", "cost": 12, "color": Color(0.78, 0.81, 0.83)},
 	Floor.REINFORCED: {"name": "Reinforced Floor", "cost": 30, "color": Color(0.27, 0.31, 0.36)},
+	Floor.GRATING: {"name": "Steel Grating", "cost": 20, "color": Color(0.22, 0.22, 0.23)},
+	Floor.CARPET: {"name": "Office Carpet", "cost": 15, "color": Color(0.27, 0.31, 0.37)},
 }
 
 ## grade: strength, used for room requirements. color: the wall top (cap).
@@ -65,8 +67,15 @@ const WALLS := {
 		"desc": "Riveted steel panels."},
 	Wall.REINFORCED: {"name": "Reinforced Wall", "cost": 80, "grade": 4, "color": Color(0.22, 0.235, 0.25),
 		"desc": "Heavy containment-grade wall."},
+	Wall.PANEL: {"name": "Light Zone Panels", "cost": 35, "grade": 2, "color": Color(0.62, 0.62, 0.6),
+		"desc": "White enamel panels with a black band. Clean light-zone corridors."},
+	Wall.HEAVY: {"name": "Heavy Zone Wall", "cost": 65, "grade": 3, "color": Color(0.2, 0.2, 0.21),
+		"desc": "Dark poured concrete lined with pipes. Grim but sturdy."},
+	Wall.OFFICE: {"name": "Office Wall", "cost": 20, "grade": 1, "color": Color(0.5, 0.45, 0.38),
+		"desc": "Wallpaper over wood panelling. For offices and lounges."},
 }
-const WALL_ORDER := [Wall.BRICK, Wall.CONCRETE, Wall.TILED, Wall.GLASS, Wall.STEEL, Wall.REINFORCED]
+const WALL_ORDER := [Wall.BRICK, Wall.OFFICE, Wall.CONCRETE, Wall.PANEL, Wall.TILED, Wall.GLASS,
+	Wall.STEEL, Wall.HEAVY, Wall.REINFORCED]
 
 ## grade:   security level, used for room requirements (higher = more secure)
 ## width:   tiles the door spans along the wall (gates are 3 wide)

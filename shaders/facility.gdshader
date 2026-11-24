@@ -26,9 +26,11 @@ uniform sampler2D tex_wall_cap : repeat_enable, filter_linear_mipmap;
 uniform sampler2D tex_concrete : repeat_enable, filter_linear_mipmap;
 uniform sampler2D tex_tile : repeat_enable, filter_linear_mipmap;
 uniform sampler2D tex_steel : repeat_enable, filter_linear_mipmap;
+uniform sampler2D tex_grating : repeat_enable, filter_linear_mipmap;
+uniform sampler2D tex_carpet : repeat_enable, filter_linear_mipmap;
 
-uniform vec3 wall_caps[8];        // wall-top colour per wall type
-const float WALL_TYPES = 6.0;     // rows in tex_wall_faces
+uniform vec3 wall_caps[12];        // wall-top colour per wall type
+const float WALL_TYPES = 9.0;     // rows in tex_wall_faces
 uniform float power_view = 0.0;   // 0..1, Power map mode
 uniform float indoor_dark = 0.55; // brightness of built floors with no lamp light
 uniform float light_boost = 0.6;  // how much lamp light adds
@@ -261,6 +263,10 @@ vec3 floor_col(int f, vec2 p, ivec2 c) {
 	} else if (f == 2) {     // glazed ceramic, texture covers 2x2 tiles
 		col = texture(tex_tile, p / 2.0).rgb;
 		col += vec3(0.05) * light_at(p);
+	} else if (f == 4) {     // open grating over a dark void
+		col = texture(tex_grating, p / 2.0).rgb;
+	} else if (f == 5) {     // carpet tiles, matte
+		col = texture(tex_carpet, p / 2.0).rgb;
 	} else {                 // steel tread plate, texture covers 2x2 tiles
 		col = texture(tex_steel, p / 2.0).rgb * 0.85;
 		// Painted hazard band along walls
@@ -290,7 +296,7 @@ const float FACE_H = 0.68;
 
 vec3 wall_face(int w, vec2 p, float fy) {
 	// fy: 0 = top edge of the face, 1 = where it meets the floor. Texture spans 2 tiles.
-	float row = float(clamp(w, 1, 6) - 1);
+	float row = float(clamp(w, 1, 9) - 1);
 	float v = (row + clamp(fy, 0.01, 0.99)) / WALL_TYPES;
 	vec3 c = textureLod(tex_wall_faces, vec2(p.x / 2.0, v), 0.0).rgb;
 	c *= 1.0 - smoothstep(0.9, 1.0, fy) * 0.35;   // contact shadow at the floor
@@ -310,7 +316,7 @@ vec3 wall_col(int w, vec2 p, ivec2 c) {
 
 	// Plain matte cap with a soft bevel and a little grime
 	float cap_bottom = open_s ? 1.0 - FACE_H : 1.0;
-	vec3 base = wall_caps[clamp(w, 0, 7)];
+	vec3 base = wall_caps[clamp(w, 0, 11)];
 	vec3 col = texture(tex_wall_cap, p).rgb * base * 1.45;
 	float b = 0.1;
 	float shade = 0.0;
@@ -366,7 +372,7 @@ void fragment() {
 	if (door_in_hwall && fract(p.y) < 1.0 - FACE_H) {
 		// Wall top continues over doors in horizontal walls (the door front is drawn on top).
 		int nw = max(ival(cell(c + ivec2(-1, 0)).g), 1);
-		vec3 base = wall_caps[clamp(nw, 0, 7)];
+		vec3 base = wall_caps[clamp(nw, 0, 11)];
 		col = texture(tex_wall_cap, p).rgb * base * 1.45;
 		col *= 1.0 + (1.0 - smoothstep(0.0, 0.1, fract(p.y))) * 0.18 * (is_solid(c + ivec2(0, -1)) ? 0.0 : 1.0);
 		col *= 1.0 + (1.0 - smoothstep(0.0, 0.05, (1.0 - FACE_H) - fract(p.y))) * 0.22;

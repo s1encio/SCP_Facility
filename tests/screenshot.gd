@@ -61,9 +61,9 @@ func _initialize() -> void:
 	_b(game, T.WALL, Defs.Wall.GLASS, c + Vector2i(4, 1), c + Vector2i(5, 1))
 	_b(game, T.ZONE, Defs.Zone.LAB, c + Vector2i(0, -4), c + Vector2i(6, 0))
 	_b(game, T.DOOR, Defs.Door.KEYCARD, c + Vector2i(3, 1), c + Vector2i(3, 1))
-	# Office: brick
-	_b(game, T.FLOOR, Defs.Floor.CONCRETE, c + Vector2i(9, -4), c + Vector2i(12, 0))
-	_b(game, T.WALL, Defs.Wall.BRICK, c + Vector2i(8, -5), c + Vector2i(13, 1))
+	# Office: wallpaper and wood panelling, carpet
+	_b(game, T.FLOOR, Defs.Floor.CARPET, c + Vector2i(9, -4), c + Vector2i(12, 0))
+	_b(game, T.WALL, Defs.Wall.OFFICE, c + Vector2i(8, -5), c + Vector2i(13, 1))
 	_b(game, T.ZONE, Defs.Zone.OFFICE, c + Vector2i(9, -4), c + Vector2i(12, 0))
 	_b(game, T.DOOR, Defs.Door.STANDARD, c + Vector2i(10, 1), c + Vector2i(10, 1))
 	# Generator room: steel bulkheads, two generators
@@ -125,21 +125,31 @@ func _initialize() -> void:
 	_b(game, T.WALL, Defs.Wall.REINFORCED, c + Vector2i(-9, -4), c + Vector2i(-3, 4))
 	_b(game, T.ZONE, Defs.Zone.CONTAINMENT, c + Vector2i(-8, -3), c + Vector2i(-4, 3))
 	_b(game, T.DOOR, Defs.Door.CONTAINMENT, c + Vector2i(-6, 4), c + Vector2i(-6, 4))
-	_b(game, T.FLOOR, Defs.Floor.CONCRETE, c + Vector2i(0, -1), c + Vector2i(3, 3))
-	_b(game, T.WALL, Defs.Wall.STEEL, c + Vector2i(-1, -2), c + Vector2i(4, 4))
+	_b(game, T.FLOOR, Defs.Floor.GRATING, c + Vector2i(0, -1), c + Vector2i(3, 3))
+	_b(game, T.WALL, Defs.Wall.HEAVY, c + Vector2i(-1, -2), c + Vector2i(4, 4))
 	_b(game, T.ZONE, Defs.Zone.DCLASS, c + Vector2i(0, -1), c + Vector2i(3, 3))
 	_b(game, T.DOOR, Defs.Door.SECURITY, c + Vector2i(1, 4), c + Vector2i(1, 4))
-	for lp in [Vector2i(-6, 0), Vector2i(2, 1), Vector2i(-9, 6), Vector2i(-2, 6), Vector2i(5, 6),
+	# Light-zone style storeroom: white panel walls, clean tile
+	_b(game, T.FLOOR, Defs.Floor.TILE, c + Vector2i(7, -1), c + Vector2i(11, 3))
+	_b(game, T.WALL, Defs.Wall.PANEL, c + Vector2i(6, -2), c + Vector2i(12, 4))
+	_b(game, T.ZONE, Defs.Zone.STORAGE, c + Vector2i(7, -1), c + Vector2i(11, 3))
+	_b(game, T.DOOR, Defs.Door.STANDARD, c + Vector2i(9, 4), c + Vector2i(9, 4))
+	for lp in [Vector2i(-6, 0), Vector2i(2, 1), Vector2i(9, 1), Vector2i(-9, 6), Vector2i(-2, 6), Vector2i(5, 6),
 			Vector2i(12, 6), Vector2i(18, 6)]:
 		_b(game, T.POWER, P.LAMP, c + lp, c + lp)
 	for seg in [[Vector2i(20, 3), Vector2i(20, 7)], [Vector2i(20, 7), Vector2i(-12, 7)],
 			[Vector2i(-12, 7), Vector2i(-12, 4)], [Vector2i(-6, 7), Vector2i(-6, 0)],
-			[Vector2i(1, 7), Vector2i(1, 1)]]:
+			[Vector2i(1, 7), Vector2i(1, 1)], [Vector2i(9, 7), Vector2i(9, 1)]]:
 		_b(game, T.POWER, P.CABLE, c + seg[0], c + seg[1])
 	game.select_tool(T.INSPECT)
 	game.camera.position = Vector2(c + Vector2i(3, 1)) * Defs.TILE
 	game.camera.zoom = Vector2(0.85, 0.85)
 	await _shot("game_underground.png")
+	game.camera.position = Vector2(c + Vector2i(5, 2)) * Defs.TILE
+	game.camera.zoom = Vector2(2.2, 2.2)
+	await _shot("game_underground_walls.png")
+	game.camera.position = Vector2(c + Vector2i(3, 1)) * Defs.TILE
+	game.camera.zoom = Vector2(0.85, 0.85)
 	game.set_map_mode(game.MapMode.POWER)
 	await create_timer(0.6).timeout
 	await _shot("game_underground_power.png")

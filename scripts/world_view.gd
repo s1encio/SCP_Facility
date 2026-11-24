@@ -19,6 +19,8 @@ const MATERIALS := {
 	"tex_concrete": "res://assets/textures/floor_concrete.png",
 	"tex_tile": "res://assets/textures/floor_tile.png",
 	"tex_steel": "res://assets/textures/floor_steel.png",
+	"tex_grating": "res://assets/textures/floor_grating.png",
+	"tex_carpet": "res://assets/textures/floor_carpet.png",
 }
 static var _door_tex: Texture2D
 static var _door_fronts := {}
@@ -69,7 +71,11 @@ static var _smoke_tex: Texture2D
 ## Redraws itself every frame while there is something animated to show.
 class AnimLayer extends Node2D:
 	var draw_callback: Callable
-	var active := false
+	## Setting this to false also clears whatever was drawn last.
+	var active := false:
+		set(v):
+			active = v
+			queue_redraw()
 
 	func _process(_delta: float) -> void:
 		if active:
@@ -111,7 +117,7 @@ func _ready() -> void:
 	move_child(_anim, -1)   # animated parts draw on top of the generator textures
 	_material.set_shader_parameter("show_grid", show_grid)
 	var caps: Array[Color] = []
-	for k in 8:
+	for k in 12:
 		caps.append(Defs.WALLS[k]["color"] if Defs.WALLS.has(k) else Color(0.4, 0.4, 0.4))
 	_material.set_shader_parameter("wall_caps", caps)
 	for param: String in MATERIALS:

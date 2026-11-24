@@ -152,6 +152,7 @@ func set_level(i: int) -> void:
 	hud.set_subtypes(_subtype_options(tool), subtype)
 	_update_plan()
 	hud.flash("Viewing %s" % Defs.LEVEL_NAMES[level], UiStyle.ACCENT)
+	hud.glitch(0.18)
 
 
 func _apply_settings() -> void:
@@ -218,7 +219,7 @@ func _subtype_options(t: int) -> Array:
 	var out: Array = []
 	match t:
 		Tool.FLOOR:
-			for k: int in [Defs.Floor.CONCRETE, Defs.Floor.TILE, Defs.Floor.REINFORCED]:
+			for k: int in [Defs.Floor.CONCRETE, Defs.Floor.TILE, Defs.Floor.CARPET, Defs.Floor.GRATING, Defs.Floor.REINFORCED]:
 				var d: Dictionary = Defs.FLOORS[k]
 				out.append({"id": k, "label": "%s  $%d" % [d["name"], d["cost"]], "color": d["color"],
 					"tooltip": "Drag to fill a rectangle."})
@@ -860,6 +861,8 @@ func _update_info() -> void:
 			lines.append(_kv("UNPOWERED DEVICES", str(ps["unpowered"]), "#d64541"))
 		if over:
 			lines.append("[color=#d64541]  ! NETWORK OVERLOADED: ADD GENERATORS[/color]")
+	hud.set_meters(int(ps.get("demand", 0)), int(ps.get("supply", 0)), int(ps.get("overloaded", 0)) > 0,
+		facility.rooms.size() - problems, facility.rooms.size())
 	lines.append(_kv("ROOMS", str(facility.rooms.size())))
 	lines.append(_kv("CONTAINMENT READY", str(valid_cells), "#d9a620" if valid_cells > 0 else "#7d7e79"))
 	lines.append(_kv("ROOMS WITH ISSUES", str(problems), "#d64541" if problems > 0 else "#7d7e79"))
