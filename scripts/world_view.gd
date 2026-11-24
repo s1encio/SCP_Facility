@@ -294,7 +294,7 @@ func _draw_emblem(ci: CanvasItem, center: Vector2, size: float) -> void:
 	if _logo_tex:
 		var k := size / maxf(_logo_tex.get_width(), _logo_tex.get_height())
 		var sz := Vector2(_logo_tex.get_width(), _logo_tex.get_height()) * k
-		ci.draw_texture_rect(_logo_tex, Rect2(center - sz / 2.0, sz), false, Color(1, 1, 1, 0.85))
+		ci.draw_texture_rect(_logo_tex, Rect2(center - sz / 2.0, sz), false, EMBLEM_COLOR)
 		return
 	var r := size / 2.0
 	var outer := PackedVector2Array()

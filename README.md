@@ -157,5 +157,8 @@ When you set up an export preset, add `data/*.json` under **Resources → Filter
 
 ## License note
 
+The SCP Foundation logo (`assets/logo.png`) comes from the SCP Wiki (scp-wiki.wikidot.com) and is licensed under
+[CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/).
+
 SCP Foundation content is licensed under [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/).
 Any SCP descriptions, names or concepts used in this game must credit their original authors and stay under CC BY-SA.
