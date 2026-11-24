@@ -36,7 +36,11 @@ func quit_game() -> void:
 
 func _change(scene: String) -> void:
 	get_tree().paused = false
-	get_tree().change_scene_to_file(scene)
+	var fx := get_node_or_null("/root/ScreenFX")
+	if fx and is_inside_tree():
+		fx.transition(func() -> void: get_tree().change_scene_to_file(scene))
+	else:
+		get_tree().change_scene_to_file(scene)
 
 
 # ---------------------------------------------------------------- save slots

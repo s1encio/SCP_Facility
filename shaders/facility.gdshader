@@ -296,7 +296,7 @@ float wall_shadow(vec2 p) {
 
 float ambient_occlusion(vec2 p, ivec2 c) {
 	vec2 l = fract(p);
-	float r = 0.3;
+	float r = 0.45;
 	float a = 0.0;
 	if (is_wall(c + ivec2(-1, 0))) a = max(a, 1.0 - l.x / r);
 	if (is_wall(c + ivec2(1, 0)))  a = max(a, 1.0 - (1.0 - l.x) / r);
@@ -342,7 +342,7 @@ void fragment() {
 		col *= 1.0 - 0.5 * wall_shadow(p);
 		if (f > 0) {
 			float ao = ambient_occlusion(p, c);
-			col *= 1.0 - 0.28 * ao * ao;
+			col *= 1.0 - 0.34 * ao * ao;
 		}
 		if (z > 0) {
 			vec4 zc = zone_colors[z];
@@ -361,5 +361,13 @@ void fragment() {
 			col = mix(col, vec3(1.0), g * (f > 0 ? 0.06 : 0.03));
 		}
 	}
+	// Drifting cloud shadows
+	float cloud = smoothstep(0.48, 0.74, fbm(p * 0.04 + vec2(TIME * 0.011, TIME * 0.005)));
+	col *= 1.0 - cloud * 0.2;
+	// Colour grade: slightly desaturated, cooler in the shadows, a touch more contrast
+	float lum = dot(col, vec3(0.299, 0.587, 0.114));
+	col = mix(vec3(lum), col, 0.8);
+	col = mix(col, col * vec3(0.9, 0.96, 1.06), 1.0 - smoothstep(0.0, 0.45, lum));
+	col = clamp((col - 0.45) * 1.08 + 0.45, 0.0, 1.0);
 	COLOR = vec4(col, 1.0);
 }

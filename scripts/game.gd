@@ -74,6 +74,7 @@ func _ready() -> void:
 	select_tool(Tool.INSPECT)
 	_on_facility_replaced()
 	hud.flash(welcome, UiStyle.ACCENT)
+	ScreenFX.set_intensity(0.45)
 
 
 ## Builds the facility from what the menus asked for. Returns a welcome message.
@@ -465,47 +466,56 @@ func _tool_color() -> Color:
 
 func _update_info() -> void:
 	var lines: PackedStringArray = []
-	lines.append("[b][color=#f2c727]SITE OVERVIEW[/color][/b]")
 	var counts := {}
 	var valid_cells := 0
+	var problems := 0
 	for room: Dictionary in facility.rooms:
 		var z: int = room["zone"]
 		var issues: Array = room["issues"]
 		counts[z] = int(counts.get(z, 0)) + 1
+		if not issues.is_empty():
+			problems += 1
 		if z == Defs.Zone.CONTAINMENT and issues.is_empty():
 			valid_cells += 1
-	lines.append("Rooms: %d    Containment ready: %d" % [facility.rooms.size(), valid_cells])
+	lines.append(_kv("ROOMS", str(facility.rooms.size())))
+	lines.append(_kv("CONTAINMENT READY", str(valid_cells), "#d9a620" if valid_cells > 0 else "#7d7e79"))
+	lines.append(_kv("ROOMS WITH ISSUES", str(problems), "#d64541" if problems > 0 else "#7d7e79"))
 
 	if _hover_valid:
 		var c := facility.get_cell(_hover)
 		lines.append("")
-		lines.append("[b]Tile %d, %d[/b]" % [_hover.x, _hover.y])
+		lines.append("[color=#7d7e79]// TILE %03d-%03d[/color]" % [_hover.x, _hover.y])
 		if c["terrain"] == Defs.Terrain.OBSTACLE:
-			lines.append("[color=#ffaa66]%s[/color] (clear to build)" % facility.location()["obstacle"])
+			lines.append("[color=#d9a620]%s[/color]  [color=#7d7e79](CLEAR TO BUILD)[/color]" % String(facility.location()["obstacle"]).to_upper())
 		elif c["terrain"] == Defs.Terrain.WATER:
-			lines.append("[color=#66aaff]Water[/color] (unbuildable)")
-		lines.append("Floor: %s" % Defs.FLOORS[c["floor"]]["name"])
+			lines.append("[color=#6fa8d6]WATER[/color]  [color=#7d7e79](UNBUILDABLE)[/color]")
+		lines.append(_kv("FLOOR", String(Defs.FLOORS[c["floor"]]["name"]).to_upper()))
 		if c["wall"] != 0:
-			lines.append("Wall: %s" % Defs.WALLS[c["wall"]]["name"])
+			lines.append(_kv("WALL", String(Defs.WALLS[c["wall"]]["name"]).to_upper()))
 		if c["door"] != 0:
-			lines.append("Door: %s" % Defs.DOORS[c["door"]]["name"])
+			lines.append(_kv("DOOR", String(Defs.DOORS[c["door"]]["name"]).to_upper()))
 		var room := facility.room_for_cell(_hover)
 		if not room.is_empty():
 			var def: Dictionary = Defs.ZONES[room["zone"]]
 			var issues: Array = room["issues"]
 			var cells: Array = room["cells"]
 			lines.append("")
-			lines.append("[b]%s[/b]  (%d tiles)" % [def["name"], cells.size()])
-			lines.append("[color=#aaaaaa]%s[/color]" % def["desc"])
+			lines.append("[b]%s[/b]  [color=#7d7e79]%d TILES[/color]" % [String(def["name"]).to_upper(), cells.size()])
+			lines.append("[color=#9a9a94]%s[/color]" % def["desc"])
 			if issues.is_empty():
-				lines.append("[color=#7ee07e]Operational[/color]")
+				lines.append("[color=#8cd98c]STATUS: OPERATIONAL[/color]")
 			else:
+				lines.append("[color=#d64541]STATUS: NON-COMPLIANT[/color]")
 				for issue: String in issues:
-					lines.append("[color=#ff7766]- %s[/color]" % issue)
+					lines.append("[color=#e0716c]  ! %s[/color]" % issue)
 
 	lines.append("")
-	lines.append("[color=#888888]LMB drag: build   RMB/Esc: cancel\nWASD/MMB: pan   Wheel: zoom\nQ/E: variant   Ctrl+Z: undo   G: grid\nF5: save   Esc: menu[/color]")
+	lines.append("[color=#5d5e5a][font_size=13]LMB BUILD  RMB/ESC CANCEL  WASD PAN\nWHEEL ZOOM  Q/E VARIANT  CTRL+Z UNDO\nG GRID  F5 SAVE  ESC MENU[/font_size][/color]")
 	hud.set_info("\n".join(lines))
+
+
+static func _kv(key: String, value: String, color: String = "#dcd9c9") -> String:
+	return "[color=#7d7e79]%s[/color]  [color=%s]%s[/color]" % [key, color, value]
 
 
 # ---------------------------------------------------------------- save / load

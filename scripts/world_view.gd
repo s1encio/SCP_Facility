@@ -167,7 +167,7 @@ func _draw_door(ci: CanvasItem, r: Rect2, door: int, c: Vector2i) -> void:
 
 func _draw_rooms(ci: CanvasItem) -> void:
 	var t := float(Defs.TILE)
-	var font := ThemeDB.fallback_font
+	var font: Font = UiStyle.FONT_MONO
 	for room: Dictionary in facility.rooms:
 		var zone: int = room["zone"]
 		var issues: Array = room["issues"]

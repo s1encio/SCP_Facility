@@ -8,11 +8,11 @@ signal location_selected(id: String)
 const DATA_PATH := "res://data/world_map.json"
 const LAT_TOP := 84.0
 const LAT_BOTTOM := -85.0
-const OCEAN := Color(0.035, 0.06, 0.08)
-const LAND := Color(0.13, 0.17, 0.15)
-const LAND_EDGE := Color(0.95, 0.78, 0.15, 0.35)
-const BORDER := Color(0.95, 0.78, 0.15, 0.10)
-const GRATICULE := Color(0.5, 0.7, 0.8, 0.06)
+const OCEAN := Color(0.02, 0.024, 0.025)
+const LAND := Color(0.1, 0.105, 0.1)
+const LAND_EDGE := Color(0.86, 0.85, 0.79, 0.4)
+const BORDER := Color(0.86, 0.85, 0.79, 0.07)
+const GRATICULE := Color(0.86, 0.85, 0.79, 0.045)
 
 static var _data: Dictionary = {}
 
@@ -107,29 +107,51 @@ func _draw() -> void:
 		closed.append(poly[0])
 		draw_polyline(closed, LAND_EDGE, 1.0, true)
 
-	draw_rect(_map_rect, Color(UiStyle.ACCENT, 0.4), false, 1.0)
+	# Radar-style sweep across the map
+	var sweep_x := _map_rect.position.x + fmod(_t * 0.08, 1.0) * _map_rect.size.x
+	for i in 30:
+		var x := sweep_x - i * 3.0
+		if x > _map_rect.position.x:
+			draw_line(Vector2(x, _map_rect.position.y), Vector2(x, _map_rect.end.y),
+				Color(UiStyle.ACCENT, 0.05 * (1.0 - i / 30.0)), 3.0)
+	draw_line(Vector2(sweep_x, _map_rect.position.y), Vector2(sweep_x, _map_rect.end.y), Color(UiStyle.ACCENT, 0.25), 1.0)
+	draw_rect(_map_rect, Color(UiStyle.ACCENT, 0.25), false, 1.0)
+	# Coordinate ticks
+	var font: Font = UiStyle.FONT_MONO
+	for lon in range(-150, 181, 30):
+		var p := project(lon, LAT_BOTTOM)
+		draw_string(font, p + Vector2(3, -4), "%d°" % lon, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color(UiStyle.MUTED, 0.7))
 	_draw_markers()
 
 
 func _draw_markers() -> void:
-	var font := ThemeDB.fallback_font
+	var font: Font = UiStyle.FONT_MONO
 	var pulse := fmod(_t, 2.0) / 2.0
+	var blink := fmod(_t, 1.0) < 0.6
 	for loc: Dictionary in Locations.LIST:
 		var p := project(loc["lon"], loc["lat"])
 		var id: String = loc["id"]
 		var is_sel := id == selected_id
 		var is_hover := id == _hover_id
-		var col := Locations.difficulty_color(loc["difficulty"])
+		var col := UiStyle.RED if is_sel else Color(UiStyle.ACCENT, 0.8)
 		if is_sel:
-			draw_arc(p, 10 + pulse * 26, 0, TAU, 40, Color(UiStyle.ACCENT, 1.0 - pulse), 2.0, true)
-			draw_line(Vector2(p.x, _map_rect.position.y), Vector2(p.x, _map_rect.end.y), Color(UiStyle.ACCENT, 0.18))
-			draw_line(Vector2(_map_rect.position.x, p.y), Vector2(_map_rect.end.x, p.y), Color(UiStyle.ACCENT, 0.18))
-			draw_arc(p, 13, 0, TAU, 32, UiStyle.ACCENT, 2.0, true)
-		draw_circle(p, 7.0 if (is_sel or is_hover) else 5.0, UiStyle.ACCENT if is_sel else col)
-		draw_arc(p, 7.0 if (is_sel or is_hover) else 5.0, 0, TAU, 20, Color(0, 0, 0, 0.8), 1.5, true)
-		var label: String = loc["name"]
+			draw_arc(p, 10 + pulse * 30, 0, TAU, 40, Color(UiStyle.RED, 1.0 - pulse), 2.0, true)
+			draw_dashed_line(Vector2(p.x, _map_rect.position.y), Vector2(p.x, _map_rect.end.y), Color(UiStyle.RED, 0.35), 1.0, 4.0)
+			draw_dashed_line(Vector2(_map_rect.position.x, p.y), Vector2(_map_rect.end.x, p.y), Color(UiStyle.RED, 0.35), 1.0, 4.0)
+			# Square target brackets
+			var b := 14.0
+			for corner in [Vector2(-1, -1), Vector2(1, -1), Vector2(1, 1), Vector2(-1, 1)]:
+				var cp: Vector2 = p + corner * b
+				draw_line(cp, cp - Vector2(corner.x * 6, 0), UiStyle.RED, 2.0)
+				draw_line(cp, cp - Vector2(0, corner.y * 6), UiStyle.RED, 2.0)
+		var rs := 6.0 if (is_sel or is_hover) else 4.0
+		if is_sel and not blink:
+			rs = 4.0
+		draw_rect(Rect2(p - Vector2(rs, rs), Vector2(rs, rs) * 2), col)
+		draw_rect(Rect2(p - Vector2(rs, rs), Vector2(rs, rs) * 2), Color(0, 0, 0, 0.9), false, 1.0)
+		var label: String = String(loc["name"]).to_upper()
 		var fs := 15 if (is_sel or is_hover) else 12
-		var text_col := UiStyle.ACCENT if is_sel else (Color.WHITE if is_hover else Color(1, 1, 1, 0.6))
+		var text_col := UiStyle.RED.lightened(0.3) if is_sel else (UiStyle.ACCENT if is_hover else Color(UiStyle.TEXT, 0.65))
 		var pos := p + Vector2(12, 5)
 		if p.x > _map_rect.end.x - 160:
 			pos.x = p.x - 12 - font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x

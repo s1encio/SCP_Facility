@@ -12,13 +12,15 @@ config_version=5
 
 config/name="SCP Facility"
 config/description="Top-down SCP Foundation facility builder."
-run/main_scene="res://scenes/main_menu.tscn"
+run/main_scene="res://scenes/boot.tscn"
 config/features=PackedStringArray("4.6", "GL Compatibility")
 
 [autoload]
 
 Settings="*res://scripts/autoload/settings.gd"
 GameState="*res://scripts/autoload/game_state.gd"
+ScreenFX="*res://scripts/autoload/screen_fx.gd"
+Audio="*res://scripts/autoload/audio.gd"
 
 [display]
 

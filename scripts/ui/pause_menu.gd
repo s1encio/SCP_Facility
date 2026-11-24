@@ -25,7 +25,7 @@ func _ready() -> void:
 	add_child(root)
 
 	_dim = ColorRect.new()
-	_dim.color = Color(0, 0, 0, 0.6)
+	_dim.color = Color(0.01, 0.01, 0.01, 0.72)
 	_dim.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_dim.mouse_filter = Control.MOUSE_FILTER_STOP
 	root.add_child(_dim)
@@ -33,7 +33,7 @@ func _ready() -> void:
 	var center := CenterContainer.new()
 	center.set_anchors_preset(Control.PRESET_FULL_RECT)
 	root.add_child(center)
-	var panel := PanelContainer.new()
+	var panel := TermPanel.new("Operator menu")
 	center.add_child(panel)
 	_box = VBoxContainer.new()
 	_box.add_theme_constant_override("separation", 10)
@@ -41,7 +41,7 @@ func _ready() -> void:
 
 	_confirm = ConfirmationDialog.new()
 	_confirm.process_mode = Node.PROCESS_MODE_ALWAYS
-	_confirm.title = "Unsaved changes"
+	_confirm.title = "UNSAVED CHANGES"
 	_confirm.dialog_text = "Your facility has unsaved changes. Leave anyway?"
 	_confirm.ok_button_text = "Leave without saving"
 	_confirm.confirmed.connect(_on_confirmed)
@@ -74,8 +74,8 @@ func _clear() -> void:
 
 func _show_main() -> void:
 	_clear()
-	_box.add_child(UiStyle.heading("PAUSED"))
-	_box.add_child(UiStyle.label(_site_name, 16, UiStyle.MUTED))
+	_box.add_child(UiStyle.label("SIMULATION SUSPENDED", 14, UiStyle.RED))
+	_box.add_child(UiStyle.heading(_site_name))
 	var gap := Control.new()
 	gap.custom_minimum_size.y = 8
 	_box.add_child(gap)

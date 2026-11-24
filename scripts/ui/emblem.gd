@@ -8,6 +8,7 @@ extends Control
 const CUSTOM_LOGO := "res://assets/logo.png"
 
 var _angle := 0.0
+var _glitch := 0.0
 var _logo: Texture2D
 
 
@@ -18,6 +19,15 @@ func _ready() -> void:
 
 func _process(delta: float) -> void:
 	_angle += delta * 0.15
+	# Faulty-light flicker and the occasional glitch
+	var dip := 1.0
+	if randf() < 0.015:
+		dip = randf_range(0.35, 0.8)
+	modulate.a = lerpf(modulate.a, dip, 0.6)
+	if _glitch > 0.0:
+		_glitch -= delta
+	elif randf() < 0.004:
+		_glitch = randf_range(0.06, 0.18)
 	queue_redraw()
 
 
@@ -52,26 +62,31 @@ func _draw() -> void:
 	# Hexagon mark
 	var outer := _hexagon(c, r * 0.76)
 	var inner := _hexagon(c, r * 0.62)
-	draw_colored_polygon(outer, Color(0.09, 0.09, 0.08))
+	draw_colored_polygon(outer, Color(0.03, 0.03, 0.03, 0.92))
 	draw_polyline(_closed(outer), accent, 7.0, true)
 	draw_polyline(_closed(inner), Color(accent, 0.7), 2.0, true)
 	# Locking bolts on the hexagon corners
 	for p in outer:
 		var dir := (p - c).normalized()
 		draw_line(p + dir * 6.0, p + dir * r * 0.12, accent, 6.0, true)
-		draw_circle(p + dir * r * 0.12, 4.0, accent)
+		draw_circle(p + dir * r * 0.12, 4.5, UiStyle.RED)
 
-	var font := ThemeDB.fallback_font
-	var fs := int(r * 0.42)
+	var font: Font = UiStyle.FONT_HEAD
+	var fs := int(r * 0.46)
 	var text := "SCP"
 	var w := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
 	var base := c + Vector2(-w / 2.0, fs * 0.36)
+	if _glitch > 0.0:
+		var off := Vector2(randf_range(-8, 8), randf_range(-2, 2))
+		draw_string(font, base + off, text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(UiStyle.RED, 0.8))
+		draw_string(font, base - off * 0.6, text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(0.3, 0.8, 0.9, 0.35))
 	draw_string_outline(font, base, text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, 6, Color(0, 0, 0, 0.8))
-	draw_string(font, base, text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(0.95, 0.95, 0.92))
+	draw_string(font, base, text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(0.93, 0.92, 0.87))
 	var sub := "CONTAINMENT DIVISION"
-	var sfs := int(r * 0.065)
-	var sw := font.get_string_size(sub, HORIZONTAL_ALIGNMENT_LEFT, -1, sfs).x
-	draw_string(font, c + Vector2(-sw / 2.0, r * 0.38), sub, HORIZONTAL_ALIGNMENT_LEFT, -1, sfs, Color(accent, 0.85))
+	var sub_font: Font = UiStyle.FONT_MONO
+	var sfs := int(r * 0.07)
+	var sw := sub_font.get_string_size(sub, HORIZONTAL_ALIGNMENT_LEFT, -1, sfs).x
+	draw_string(sub_font, c + Vector2(-sw / 2.0, r * 0.4), sub, HORIZONTAL_ALIGNMENT_LEFT, -1, sfs, Color(accent, 0.75))
 
 
 func _hexagon(c: Vector2, radius: float) -> PackedVector2Array:

@@ -11,10 +11,20 @@ func _initialize() -> void:
 		out_dir = args[0]
 	var gs: Node = root.get_node("GameState")
 
+	# Boot sequence (captured mid-way, then stopped before it switches scenes)
+	var boot: Node = load("res://scenes/boot.tscn").instantiate()
+	root.add_child(boot)
+	await create_timer(3.0).timeout
+	await _shot("menu_boot.png")
+	boot.set("_done", true)
+	boot.queue_free()
+
 	# Main menu
 	var menu: Node = load("res://scenes/main_menu.tscn").instantiate()
 	root.add_child(menu)
 	await _shot("menu_main.png")
+	menu._show_settings()
+	await _shot("menu_settings.png")
 	menu.queue_free()
 
 	# New game: world map with a location selected
@@ -56,10 +66,17 @@ func _initialize() -> void:
 	game.camera.zoom = Vector2(1.9, 1.9)
 	await _shot("game_closeup.png")
 
+	game.save_game()
 	game.pause_menu.open("Site-42")
 	await _shot("game_pause.png")
 	game.pause_menu.close()
 	game.queue_free()
+
+	var menu2: Node = load("res://scenes/main_menu.tscn").instantiate()
+	root.add_child(menu2)
+	menu2._show_load()
+	await _shot("menu_load.png")
+	menu2.queue_free()
 
 	# Overviews of other locations
 	for id in ["amazon", "atoll", "siberia"]:

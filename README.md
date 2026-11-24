@@ -3,6 +3,8 @@
 A top-down facility builder set in the SCP Foundation universe, in the spirit of *Prison Architect*.
 You lay floors, raise walls, install doors and zone rooms, then keep the site running and the anomalies contained.
 
+![Boot sequence](docs/menu_boot.png)
+
 ![Main menu](docs/menu_main.png)
 
 ![Choosing a site location](docs/menu_new_game.png)
@@ -33,6 +35,12 @@ You lay floors, raise walls, install doors and zone rooms, then keep the site ru
 | `F5` | Save (in game) |
 
 ## Current features (v0.2)
+
+**Look and feel**
+- Bleak terminal-style interface: bone-white text on near-black, warning red, hazard stripes
+- Startup boot sequence (any key skips), fades between screens
+- Film grain, scanlines, vignette and failing-light flicker over everything (toggle in Settings)
+- Procedural sound, no audio files: facility hum, ventilation rumble, distant metallic thuds, terminal blips on buttons
 
 **Menus**
 - Main menu: New Facility, Load Save, Settings, Exit
@@ -82,10 +90,13 @@ Room rules and costs live in `scripts/defs.gd`; locations in `scripts/locations.
 ## Project layout
 
 ```
-scenes/main_menu.tscn     entry scene: main menu
+scenes/boot.tscn          entry scene: terminal boot sequence
+scenes/main_menu.tscn     main menu
 scenes/new_game.tscn      world map / location select
 scenes/game.tscn          the game itself
-scripts/autoload/         GameState (scene switching, save slots), Settings
+scripts/autoload/         GameState (scenes, save slots), Settings, ScreenFX (grain/fades), Audio (procedural sound)
+shaders/screen_fx.gdshader, shaders/menu_bg.gdshader   overlay and menu backdrop
+assets/fonts/             Share Tech Mono, Courier Prime, Oswald (SIL Open Font License)
 scripts/ui/               menus, world map, emblem, settings panel, pause menu, shared theme
 scripts/locations.gd      site locations and their terrain parameters
 data/world_map.json       Natural Earth 1:110m land outlines (public domain)
@@ -119,6 +130,7 @@ godot --headless --path . --script res://tests/smoke_test.gd
 - [ ] Furniture/objects (containment equipment, desks, beds)
 - [ ] Funding from O5 Council based on research output and containment record
 - [x] Procedural shader graphics: natural terrain, animated water, lit rocks/trees/ice, textured floors, walls with shadows
+- [x] Terminal-style UI, boot sequence, screen effects, procedural ambience
 - [ ] Furniture and character sprites
 
 ## Custom logo

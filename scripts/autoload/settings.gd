@@ -11,6 +11,9 @@ var master_volume := 0.8
 var pan_speed := 1.0
 var edge_scroll := false
 var show_grid := true
+var screen_effects := true
+var ambient_sound := true
+var ui_sounds := true
 
 
 func _ready() -> void:
@@ -28,6 +31,9 @@ func load_settings() -> void:
 	pan_speed = cfg.get_value("controls", "pan_speed", pan_speed)
 	edge_scroll = cfg.get_value("controls", "edge_scroll", edge_scroll)
 	show_grid = cfg.get_value("game", "show_grid", show_grid)
+	screen_effects = cfg.get_value("display", "screen_effects", screen_effects)
+	ambient_sound = cfg.get_value("audio", "ambient_sound", ambient_sound)
+	ui_sounds = cfg.get_value("audio", "ui_sounds", ui_sounds)
 
 
 func save_settings() -> void:
@@ -38,6 +44,9 @@ func save_settings() -> void:
 	cfg.set_value("controls", "pan_speed", pan_speed)
 	cfg.set_value("controls", "edge_scroll", edge_scroll)
 	cfg.set_value("game", "show_grid", show_grid)
+	cfg.set_value("display", "screen_effects", screen_effects)
+	cfg.set_value("audio", "ambient_sound", ambient_sound)
+	cfg.set_value("audio", "ui_sounds", ui_sounds)
 	cfg.save(PATH)
 
 

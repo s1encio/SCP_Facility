@@ -145,7 +145,7 @@ func _run(game: Node2D) -> void:
 	check(alps.is_blocked(rock) and game.money == m2, "undo restores rock and money")
 
 	print("Menus instantiate:")
-	for scene_path in ["res://scenes/main_menu.tscn", "res://scenes/new_game.tscn"]:
+	for scene_path in ["res://scenes/main_menu.tscn", "res://scenes/new_game.tscn", "res://scenes/boot.tscn"]:
 		var sc: Node = load(scene_path).instantiate()
 		root.add_child(sc)
 		check(sc.is_inside_tree(), scene_path)
