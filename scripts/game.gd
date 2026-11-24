@@ -32,6 +32,8 @@ var _drag_start := Vector2i.ZERO
 var _plan: Dictionary = {}
 var _undo: Array[Dictionary] = []
 var _dirty := false
+## Map mode chosen by the player. The Zones tool always shows zones regardless.
+var zones_view := false
 
 var view: WorldView
 var overlay: Overlay
@@ -112,7 +114,19 @@ func select_tool(t: int) -> void:
 	subtype = _subtype_memory[t]
 	hud.highlight_tool(t)
 	hud.set_subtypes(_subtype_options(t), subtype)
+	_update_view_mode()
 	_update_plan()
+
+
+func set_zones_view(on: bool) -> void:
+	zones_view = on
+	_update_view_mode()
+
+
+func _update_view_mode() -> void:
+	var show := zones_view or tool == Tool.ZONE
+	view.zones_visible = show
+	hud.set_view_mode(show, tool == Tool.ZONE)
 
 
 func select_subtype(s: int) -> void:
@@ -353,6 +367,9 @@ func _unhandled_input(event: InputEvent) -> void:
 				select_tool(Tool.INSPECT)
 			else:
 				pause_menu.open(site_name)
+		elif k.keycode == KEY_TAB:
+			get_viewport().set_input_as_handled()
+			set_zones_view(not zones_view)
 		elif k.keycode == KEY_G:
 			Settings.set_value("show_grid", not Settings.show_grid)
 		elif k.keycode == KEY_F5:
@@ -376,6 +393,10 @@ func _on_action(action: String) -> void:
 			save_game()
 		"menu":
 			pause_menu.open(site_name)
+		"view_build":
+			set_zones_view(false)
+		"view_zones":
+			set_zones_view(true)
 
 
 # ---------------------------------------------------------------- preview / info
@@ -510,7 +531,7 @@ func _update_info() -> void:
 					lines.append("[color=#e0716c]  ! %s[/color]" % issue)
 
 	lines.append("")
-	lines.append("[color=#5d5e5a][font_size=13]LMB BUILD  RMB/ESC CANCEL  WASD PAN\nWHEEL ZOOM  Q/E VARIANT  CTRL+Z UNDO\nG GRID  F5 SAVE  ESC MENU[/font_size][/color]")
+	lines.append("[color=#5d5e5a][font_size=13]LMB BUILD  RMB/ESC CANCEL  WASD PAN\nWHEEL ZOOM  Q/E VARIANT  CTRL+Z UNDO\nTAB ZONES VIEW  G GRID  F5 SAVE  ESC MENU[/font_size][/color]")
 	hud.set_info("\n".join(lines))
 
 

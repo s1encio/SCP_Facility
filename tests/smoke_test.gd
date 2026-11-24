@@ -144,6 +144,18 @@ func _run(game: Node2D) -> void:
 	game.undo()
 	check(alps.is_blocked(rock) and game.money == m2, "undo restores rock and money")
 
+	print("Map mode:")
+	game.select_tool(T.INSPECT)
+	game.set_zones_view(false)
+	check(not game.view.zones_visible, "build view hides zones")
+	game.select_tool(T.ZONE)
+	check(game.view.zones_visible, "zone tool forces zones view")
+	game.select_tool(T.INSPECT)
+	check(not game.view.zones_visible, "leaving zone tool hides zones again")
+	game.set_zones_view(true)
+	check(game.view.zones_visible, "zones view toggled on")
+	game.set_zones_view(false)
+
 	print("Menus instantiate:")
 	for scene_path in ["res://scenes/main_menu.tscn", "res://scenes/new_game.tscn", "res://scenes/boot.tscn"]:
 		var sc: Node = load(scene_path).instantiate()

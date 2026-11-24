@@ -16,6 +16,7 @@ uniform int ground_style = 0;    // 0 grass, 1 sand, 2 snow
 uniform int obstacle_style = 0;  // 0 rock, 1 trees, 2 ice
 uniform bool show_grid = true;
 uniform vec4 zone_colors[9];
+uniform float zone_view = 0.0;   // 0 = normal view, 1 = zones map mode
 
 uniform vec3 wall_concrete = vec3(0.68, 0.68, 0.65);
 uniform vec3 wall_reinforced = vec3(0.26, 0.31, 0.37);
@@ -216,40 +217,62 @@ vec4 trees(vec2 p, bool coverage_only) {
 
 // ------------------------------------------------------------------ buildings
 
+// Overhead light fixtures every 4 tiles: soft pools of light on interior floors.
+float light_pool(vec2 p) {
+	vec2 q = mod(p, 4.0) - 2.0;
+	q.x *= 0.7;  // fixtures are long tubes, so the pools are a bit elongated
+	return exp(-dot(q, q) * 0.32);
+}
+
 vec3 floor_col(int f, vec2 p, ivec2 c) {
 	vec2 l = fract(p);
 	vec3 col;
-	if (f == 1) {            // poured concrete
-		col = vec3(0.5, 0.505, 0.51);
-		col *= 0.9 + 0.18 * fbm(p * 0.7);
-		col *= 0.95 + 0.08 * noise(p * 11.0);
-		col -= 0.05 * smoothstep(0.62, 0.8, fbm(p * 1.4 + 2.0));
-		vec2 s = fract(p * 0.5);
-		float seam = max(1.0 - smoothstep(0.0, 0.015, s.x), 1.0 - smoothstep(0.0, 0.015, s.y));
-		col *= 1.0 - seam * 0.2;
-	} else if (f == 2) {     // clean ceramic tile, 2x2 per tile
+	if (f == 1) {            // polished poured concrete
+		col = vec3(0.46, 0.465, 0.47);
+		col *= 0.9 + 0.16 * fbm(p * 0.45);
+		col *= 0.96 + 0.07 * noise(p * 13.0);
+		col += (hash(floor(p * 42.0)) - 0.5) * 0.035;               // aggregate speckle
+		col -= 0.06 * smoothstep(0.62, 0.82, fbm(p * 1.1 + 2.0));  // stains
+		col -= 0.04 * smoothstep(0.7, 0.9, noise(vec2(p.x * 0.6, p.y * 6.0)));  // scuffs
+		vec2 s = mod(p, 3.0);
+		float joint = max(1.0 - smoothstep(0.0, 0.02, s.x), 1.0 - smoothstep(0.0, 0.02, s.y));
+		col *= 1.0 - joint * 0.3;
+		col += vec3(0.04) * light_pool(p);  // polished sheen under lights
+	} else if (f == 2) {     // glazed ceramic tile, 2x2 per tile
 		vec2 t = fract(p * 2.0);
 		vec2 id = floor(p * 2.0);
-		float grout = 1.0 - smoothstep(0.02, 0.06, t.x) * smoothstep(0.02, 0.06, t.y);
-		col = vec3(0.82, 0.85, 0.87) * (0.96 + 0.05 * hash(id));
-		col += 0.05 * (1.0 - (t.x + t.y) * 0.5);
-		col *= 0.98 + 0.04 * noise(p * 14.0);
-		col = mix(col, vec3(0.56, 0.58, 0.6), grout);
-	} else {                 // reinforced steel tread plate
-		col = vec3(0.3, 0.34, 0.39);
+		col = vec3(0.84, 0.865, 0.875) * (0.955 + 0.06 * hash(id));
+		col += 0.07 * (1.0 - smoothstep(0.03, 0.14, t.x)) + 0.07 * (1.0 - smoothstep(0.03, 0.14, t.y));
+		col -= 0.09 * smoothstep(0.86, 0.97, t.x) + 0.09 * smoothstep(0.86, 0.97, t.y);
+		col *= 0.985 + 0.03 * noise(p * 16.0);
+		col += 0.06 * smoothstep(0.55, 0.8, noise(p * 0.7 + vec2(3.0, 9.0))) * (1.0 - t.y);  // gloss
+		float grout = 1.0 - smoothstep(0.015, 0.035, t.x) * smoothstep(0.015, 0.035, t.y);
+		col = mix(col, vec3(0.5, 0.52, 0.53), grout);
+	} else {                 // reinforced steel deck: one welded plate per tile, diamond tread
+		col = vec3(0.29, 0.325, 0.37);
 		vec2 q = p * 6.0;
 		vec2 id = floor(q);
 		vec2 g = fract(q) - 0.5;
 		bool flip = mod(id.x + id.y, 2.0) > 0.5;
 		vec2 a = flip ? vec2(g.x + g.y, g.x - g.y) : vec2(g.x - g.y, g.x + g.y);
-		float bump = 1.0 - smoothstep(0.08, 0.16, length(a * vec2(0.6, 2.2)));
-		col += bump * 0.07 * (a.x < 0.0 ? 1.4 : 0.6);
-		col *= 0.9 + 0.12 * fbm(p * 2.0);
-		float seam = max(1.0 - smoothstep(0.0, 0.035, l.x), 1.0 - smoothstep(0.0, 0.035, l.y));
-		col *= 1.0 - seam * 0.4;
+		float bump = 1.0 - smoothstep(0.07, 0.15, length(a * vec2(0.55, 2.4)));
+		col += bump * 0.1 * (a.x + a.y < 0.0 ? 1.3 : 0.35);
+		col *= 0.9 + 0.14 * fbm(p * 1.8);
+		col -= 0.05 * smoothstep(0.65, 0.85, fbm(p * 3.0 + 7.0));  // wear
+		float seam = max(1.0 - smoothstep(0.0, 0.03, l.x), 1.0 - smoothstep(0.0, 0.03, l.y));
+		col = mix(col, vec3(0.16, 0.17, 0.19), seam * 0.8);
 		vec2 rv = abs(l - 0.5);
-		float rivet = 1.0 - smoothstep(0.025, 0.05, length(rv - vec2(0.38)));
-		col += rivet * 0.2;
+		float rivet = 1.0 - smoothstep(0.022, 0.045, length(rv - vec2(0.4)));
+		col += rivet * 0.22;
+		// Painted hazard band along walls
+		float band = 0.0;
+		if (is_solid(c + ivec2(-1, 0))) { band = max(band, step(0.06, l.x) * step(l.x, 0.2)); }
+		if (is_solid(c + ivec2(1, 0)))  { band = max(band, step(0.8, l.x) * step(l.x, 0.94)); }
+		if (is_solid(c + ivec2(0, -1))) { band = max(band, step(0.06, l.y) * step(l.y, 0.2)); }
+		if (is_solid(c + ivec2(0, 1)))  { band = max(band, step(0.8, l.y) * step(l.y, 0.94)); }
+		float stripe = step(0.5, fract((p.x + p.y) * 3.0));
+		vec3 paint = mix(vec3(0.78, 0.6, 0.1), vec3(0.07), stripe) * (0.85 + 0.2 * noise(p * 20.0));
+		col = mix(col, paint, band * 0.85);
 	}
 	// Curb shadow where the floor meets bare ground
 	float curb = 0.0;
@@ -258,32 +281,80 @@ vec3 floor_col(int f, vec2 p, ivec2 c) {
 	if (!is_built(c + ivec2(0, -1))) curb = max(curb, 1.0 - smoothstep(0.0, 0.06, l.y));
 	if (!is_built(c + ivec2(0, 1)))  curb = max(curb, 1.0 - smoothstep(0.0, 0.06, 1.0 - l.y));
 	col *= 1.0 - curb * 0.35;
+	col *= 0.86 + 0.22 * light_pool(p);
 	return col;
 }
 
+// Walls are drawn in 2.5D: a top cap, plus a front face where the south side is open.
+const float FACE_H = 0.36;
+
 vec3 wall_col(int w, vec2 p, ivec2 c) {
 	vec2 l = fract(p);
+	bool open_n = !is_solid(c + ivec2(0, -1));
+	bool open_s = !is_solid(c + ivec2(0, 1));
+	bool open_w = !is_solid(c + ivec2(-1, 0));
+	bool open_e = !is_solid(c + ivec2(1, 0));
+	bool horiz = !open_w || !open_e || (open_n && open_s);
 	vec3 base = w == 2 ? wall_reinforced : wall_concrete;
-	base *= 0.94 + 0.08 * noise(p * 9.0) + 0.05 * (fbm(p * 1.5) - 0.5);
-	float b = 0.2;
-	float shade = 0.0;
-	if (!is_solid(c + ivec2(-1, 0))) shade += (1.0 - smoothstep(0.0, b, l.x)) * 0.22;
-	if (!is_solid(c + ivec2(0, -1))) shade += (1.0 - smoothstep(0.0, b, l.y)) * 0.28;
-	if (!is_solid(c + ivec2(1, 0)))  shade -= (1.0 - smoothstep(0.0, b, 1.0 - l.x)) * 0.32;
-	if (!is_solid(c + ivec2(0, 1)))  shade -= (1.0 - smoothstep(0.0, b, 1.0 - l.y)) * 0.4;
-	// Thin dark outline on exposed faces
-	float rim = 0.0;
-	if (!is_solid(c + ivec2(-1, 0))) rim = max(rim, 1.0 - smoothstep(0.0, 0.03, l.x));
-	if (!is_solid(c + ivec2(0, -1))) rim = max(rim, 1.0 - smoothstep(0.0, 0.03, l.y));
-	if (!is_solid(c + ivec2(1, 0)))  rim = max(rim, 1.0 - smoothstep(0.0, 0.03, 1.0 - l.x));
-	if (!is_solid(c + ivec2(0, 1)))  rim = max(rim, 1.0 - smoothstep(0.0, 0.03, 1.0 - l.y));
-	vec3 col = base * (1.0 + shade);
-	if (w == 2) {
-		float bolt = 1.0 - smoothstep(0.05, 0.08, length(l - 0.5));
-		col += bolt * 0.1;
-		col *= 0.95 + 0.05 * step(0.5, fract((p.x + p.y) * 2.0));
+
+	// Front face
+	if (open_s && l.y > 1.0 - FACE_H) {
+		float fy = (l.y - (1.0 - FACE_H)) / FACE_H;   // 0 = top edge of face, 1 = floor
+		vec3 fc = base * (0.62 - 0.2 * fy);
+		if (w == 1) {
+			// Concrete block coursing, staggered joints
+			float course = fy * 2.0;
+			float row = floor(course);
+			float bx = fract(p.x * 1.5 + row * 0.5);
+			float mortar = max(1.0 - smoothstep(0.0, 0.08, fract(course)), 1.0 - smoothstep(0.0, 0.035, bx));
+			fc *= 1.0 - mortar * 0.28;
+			fc *= 0.92 + 0.12 * noise(p * vec2(18.0, 40.0));
+		} else {
+			// Steel face with a hazard band and a bolt line
+			float stripe = step(0.5, fract((p.x * 1.0 + fy * 0.4) * 3.0));
+			float band = step(0.38, fy) * step(fy, 0.72);
+			fc = mix(fc, mix(vec3(0.72, 0.55, 0.09) * 0.8, vec3(0.06), stripe), band);
+			float bolt = 1.0 - smoothstep(0.02, 0.04, length(vec2(fract(p.x * 2.0) - 0.5, fy - 0.18) * vec2(0.5, 0.36) * 2.0));
+			fc += bolt * 0.1;
+		}
+		fc *= 1.0 - smoothstep(0.82, 1.0, fy) * 0.45;   // contact shadow at the floor
+		fc = mix(fc, fc * 1.35, 1.0 - smoothstep(0.0, 0.08, fy));  // lit top edge
+		return fc;
 	}
-	return mix(col, col * 0.35, rim);
+
+	// Top cap
+	float cap_bottom = open_s ? 1.0 - FACE_H : 1.0;
+	vec3 col = base * (0.96 + 0.07 * noise(p * 11.0) + 0.06 * (fbm(p * 1.4) - 0.5));
+	float b = 0.12;
+	float shade = 0.0;
+	if (open_w) shade += (1.0 - smoothstep(0.0, b, l.x)) * 0.2;
+	if (open_n) shade += (1.0 - smoothstep(0.0, b, l.y)) * 0.25;
+	if (open_e) shade -= (1.0 - smoothstep(0.0, b, 1.0 - l.x)) * 0.3;
+	if (open_s) shade += (1.0 - smoothstep(0.0, 0.07, cap_bottom - l.y)) * 0.25;  // lit cap edge
+	col *= 1.0 + shade;
+	float along = horiz ? p.x : p.y;
+	float across = horiz ? l.y : l.x;
+	if (w == 1) {
+		// Block joints across the run, and a slight centre crown
+		float joint = smoothstep(0.465, 0.5, abs(fract(along * 1.5) - 0.5));
+		col *= 1.0 - joint * 0.22;
+		col *= 1.0 + 0.05 * (0.5 - abs(across - 0.5));
+	} else {
+		// Steel capping plates with a centre seam and bolts
+		float seam = 1.0 - smoothstep(0.0, 0.025, abs(across - 0.5));
+		col *= 1.0 - seam * 0.35;
+		float pl = smoothstep(0.47, 0.5, abs(fract(along) - 0.5));
+		col *= 1.0 - pl * 0.4;
+		vec2 bp = vec2(fract(along * 2.0) - 0.5, abs(across - 0.5) - 0.25);
+		float bolt = 1.0 - smoothstep(0.03, 0.06, length(bp * vec2(0.5, 1.0)));
+		col += bolt * 0.12;
+	}
+	// Dark outline on exposed edges
+	float rim = 0.0;
+	if (open_w) rim = max(rim, 1.0 - smoothstep(0.0, 0.03, l.x));
+	if (open_n) rim = max(rim, 1.0 - smoothstep(0.0, 0.03, l.y));
+	if (open_e) rim = max(rim, 1.0 - smoothstep(0.0, 0.03, 1.0 - l.x));
+	return mix(col, col * 0.3, rim);
 }
 
 float wall_shadow(vec2 p) {
@@ -318,6 +389,8 @@ void fragment() {
 
 	if (w > 0) {
 		col = wall_col(w, p, c);
+		float lw = dot(col, vec3(0.299, 0.587, 0.114));
+		col = mix(col, vec3(lw * 0.7), zone_view * 0.6);
 	} else {
 		if (f > 0) {
 			col = floor_col(f, p, c);
@@ -344,16 +417,24 @@ void fragment() {
 			float ao = ambient_occlusion(p, c);
 			col *= 1.0 - 0.34 * ao * ao;
 		}
-		if (z > 0) {
-			vec4 zc = zone_colors[z];
-			col = mix(col, zc.rgb, zc.a * 0.55);
-			vec2 l = fract(p);
-			float edge = 0.0;
-			if (ival(cell(c + ivec2(-1, 0)).a) != z) edge = max(edge, 1.0 - smoothstep(0.03, 0.07, l.x));
-			if (ival(cell(c + ivec2(1, 0)).a) != z)  edge = max(edge, 1.0 - smoothstep(0.03, 0.07, 1.0 - l.x));
-			if (ival(cell(c + ivec2(0, -1)).a) != z) edge = max(edge, 1.0 - smoothstep(0.03, 0.07, l.y));
-			if (ival(cell(c + ivec2(0, 1)).a) != z)  edge = max(edge, 1.0 - smoothstep(0.03, 0.07, 1.0 - l.y));
-			col = mix(col, zc.rgb * 1.2, edge * min(zc.a * 2.5, 0.8));
+		if (zone_view > 0.0) {
+			// Zones map mode: wash out the scene and paint rooms in their zone colours
+			float lum0 = dot(col, vec3(0.299, 0.587, 0.114));
+			col = mix(col, vec3(lum0 * 0.55), zone_view * 0.7);
+			if (z > 0) {
+				vec4 zc = zone_colors[z];
+				vec2 l = fract(p);
+				col = mix(col, zc.rgb, zone_view * 0.55);
+				float edge = 0.0;
+				if (ival(cell(c + ivec2(-1, 0)).a) != z) edge = max(edge, 1.0 - smoothstep(0.04, 0.09, l.x));
+				if (ival(cell(c + ivec2(1, 0)).a) != z)  edge = max(edge, 1.0 - smoothstep(0.04, 0.09, 1.0 - l.x));
+				if (ival(cell(c + ivec2(0, -1)).a) != z) edge = max(edge, 1.0 - smoothstep(0.04, 0.09, l.y));
+				if (ival(cell(c + ivec2(0, 1)).a) != z)  edge = max(edge, 1.0 - smoothstep(0.04, 0.09, 1.0 - l.y));
+				col = mix(col, zc.rgb * 1.3, edge * zone_view * 0.9);
+				// Diagonal hatching so zones read even on dark floors
+				float hatch = step(0.85, fract((p.x - p.y) * 2.5));
+				col = mix(col, zc.rgb * 1.2, hatch * zone_view * 0.25);
+			}
 		}
 		if (show_grid) {
 			vec2 l = fract(p);

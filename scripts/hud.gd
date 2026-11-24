@@ -18,6 +18,9 @@ var _info: RichTextLabel
 var _cursor_label: Label
 var _tool_group := ButtonGroup.new()
 var _tool_buttons: Array[Button] = []
+var _view_build: Button
+var _view_zones: Button
+var _view_hint: Label
 var _message_time := 0.0
 
 
@@ -139,9 +142,47 @@ func _build_bottom_bar() -> void:
 	_sub_bar.custom_minimum_size.y = 32
 	_sub_bar.add_theme_constant_override("separation", 6)
 	inner.add_child(_sub_bar)
+	var tool_row := HBoxContainer.new()
+	tool_row.add_theme_constant_override("separation", 6)
+	inner.add_child(tool_row)
 	_tool_bar = HBoxContainer.new()
 	_tool_bar.add_theme_constant_override("separation", 6)
-	inner.add_child(_tool_bar)
+	_tool_bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	tool_row.add_child(_tool_bar)
+
+	# Map mode switch
+	_view_hint = UiStyle.label("", 12, UiStyle.AMBER)
+	_view_hint.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	tool_row.add_child(_view_hint)
+	var lbl := UiStyle.label("MAP MODE [TAB]", 13, UiStyle.MUTED)
+	lbl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	tool_row.add_child(lbl)
+	var group := ButtonGroup.new()
+	_view_build = _view_button("BUILD", "view_build", group)
+	_view_zones = _view_button("ZONES", "view_zones", group)
+	tool_row.add_child(_view_build)
+	tool_row.add_child(_view_zones)
+	var pad := Control.new()
+	pad.custom_minimum_size.x = 6
+	tool_row.add_child(pad)
+
+
+func _view_button(text: String, action: String, group: ButtonGroup) -> Button:
+	var b := Button.new()
+	b.text = text
+	b.toggle_mode = true
+	b.button_group = group
+	b.focus_mode = Control.FOCUS_NONE
+	b.custom_minimum_size = Vector2(92, 38)
+	b.pressed.connect(func() -> void: action_requested.emit(action))
+	return b
+
+
+## zones: whether zones are currently shown; forced: shown because the Zones tool is active.
+func set_view_mode(zones: bool, forced: bool) -> void:
+	_view_build.set_pressed_no_signal(not zones)
+	_view_zones.set_pressed_no_signal(zones)
+	_view_hint.text = "ZONES SHOWN WHILE ZONING   " if forced else ""
 
 
 func _build_info_panel() -> void:

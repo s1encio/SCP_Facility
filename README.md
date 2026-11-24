@@ -13,6 +13,10 @@ You lay floors, raise walls, install doors and zone rooms, then keep the site ru
 
 ![Close-up of rooms](docs/closeup.png)
 
+![Zones map mode](docs/zones_view.png)
+
+![Doors: blast door, security door, standard door](docs/doors.png)
+
 ## Running it
 
 1. Install [Godot 4.6](https://godotengine.org/download) (standard build, no .NET needed).
@@ -31,6 +35,7 @@ You lay floors, raise walls, install doors and zone rooms, then keep the site ru
 | `WASD` / arrows, middle-mouse drag | Pan (hold `Shift` to pan faster) |
 | Mouse wheel | Zoom toward the cursor |
 | `Ctrl+Z` | Undo |
+| `Tab` | Switch map mode: Build / Zones |
 | `G` | Toggle grid |
 | `F5` | Save (in game) |
 
@@ -67,6 +72,7 @@ Obstacles block building until you clear them with **Erase → Clear** ($40 per 
 
 - 100×70 tile site with floors (concrete, clean tile, reinforced), walls (concrete, reinforced) and doors (standard, security, blast door)
 - Doors must sit in a wall line, between two wall segments
+- Map modes: the normal **Build** view shows the facility as it looks; the **Zones** view (`Tab`, or automatically while using the Zones tool) colours rooms by type with labels and outlines problem rooms
 - Room zoning: Corridor, Containment Cell, D-Class Cell, Office, Research Lab, Security Post, Medical Bay, Storage
 - Live room validation: size, flooring, enclosure, wall strength and door grade. Rooms that fail their requirements get a red outline, and the info panel explains why.
 - Budget with build costs and 50% refunds on demolition
