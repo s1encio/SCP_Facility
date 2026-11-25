@@ -80,14 +80,14 @@ You lay floors, raise walls, install doors and zone rooms, then keep the site ru
 
 | Site | Difficulty | Budget | Terrain |
 |---|---|---|---|
-| Nevada Desert | Easy | $28,000 | Open desert, a few outcrops, 120×80 |
-| Swiss Alps | Normal | $32,000 | Lots of granite to blast, small lakes |
-| Scottish Highlands | Normal | $26,000 | Boulders and lochs |
-| Pacific Atoll | Normal | $30,000 | Small island surrounded by ocean |
-| Yukon Boreal Forest | Normal | $25,000 | Spruce forest and cold lakes |
-| Siberian Tundra | Hard | $18,000 | Huge map, ice ridges, frozen lakes |
-| Amazon Basin | Hard | $22,000 | Dense jungle and a river |
-| Antarctic Ice Shelf | Extreme | $15,000 | Pressure ridges, very low funding |
+| Nevada Desert | Easy | $100,000 | Open desert, a few outcrops, 120×80 |
+| Swiss Alps | Normal | $100,000 | Lots of granite to blast, small lakes |
+| Scottish Highlands | Normal | $100,000 | Boulders and lochs |
+| Pacific Atoll | Normal | $100,000 | Small island surrounded by ocean |
+| Yukon Boreal Forest | Normal | $100,000 | Spruce forest and cold lakes |
+| Siberian Tundra | Hard | $100,000 | Huge map, ice ridges, frozen lakes |
+| Amazon Basin | Hard | $100,000 | Dense jungle and a river |
+| Antarctic Ice Shelf | Extreme | $100,000 | Pressure ridges, brutal conditions |
 
 Obstacles block building until you clear them with **Erase → Clear** ($40 per tile). Water can't be built on.
 
