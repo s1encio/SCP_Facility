@@ -33,6 +33,7 @@ var _shots := []                      ## [{level, from, to, t}]
 const ROGUE_DOORS := [Defs.Door.STANDARD, Defs.Door.KEYCARD, Defs.Door.SECURITY]
 const SIGHT := 8.0
 const ROGUE_CHANCE := 1.0 / 900.0     ## per D-Class per second
+var random_events := true             ## tests turn this off
 
 
 func _ready() -> void:
@@ -471,7 +472,7 @@ func _process(delta: float) -> void:
 
 func _update_person(p: Person, delta: float) -> void:
 	var f: Facility = _levels()[p.level]
-	if p.role == Defs.Role.DCLASS and not p.rogue and _rng.randf() < delta * ROGUE_CHANCE:
+	if random_events and p.role == Defs.Role.DCLASS and not p.rogue and _rng.randf() < delta * ROGUE_CHANCE:
 		go_rogue(p)
 	if p.role == Defs.Role.GUARD and _guard_combat(p, delta):
 		return

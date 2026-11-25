@@ -207,7 +207,8 @@ tools/gen_textures.py     regenerates the material textures in assets/textures/ 
 tools/gen_terrain.py      regenerates the grass, sand, snow, soil, rock and foliage textures
 tools/gen_icons.py        regenerates the HUD pictograms in assets/icons/
 tools/gen_people.py       regenerates the personnel sprites in assets/people/
-tools/gen_furniture.py    regenerates the furniture and ceiling lamp sprites (height-lit: shadows, AO, highlights)
+tools/gen_objects.py      regenerates the furniture sprites (3D models drawn slightly from the front, one sprite per rotation)
+tools/gen_furniture.py    regenerates the ceiling and wall lamp sprites and light glows
 scripts/defs.gd           all static data: tiles, costs, colors, room rules
 scripts/facility.gd       one level's grid data, room detection and validation, save format
 scripts/power_grid.gd     electricity networks, overloads and lamp lighting

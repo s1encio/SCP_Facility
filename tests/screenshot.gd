@@ -147,6 +147,7 @@ func _initialize() -> void:
 
 	# Personnel, spawned with the debug panel's helper; let them walk for a few seconds
 	root.get_node("Settings").debug_mode = true
+	game.staff.random_events = false
 	game._apply_settings()
 	for sp in [[Defs.Role.RESEARCHER, Vector2i(2, 3)], [Defs.Role.RESEARCHER, Vector2i(4, 3)],
 			[Defs.Role.RESEARCHER, Vector2i(10, 3)], [Defs.Role.GUARD, Vector2i(-4, 3)],

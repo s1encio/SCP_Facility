@@ -893,15 +893,9 @@ def glow_textures():
 
 
 if __name__ == "__main__":
-    if len(__import__("sys").argv) > 1 and __import__("sys").argv[1] == "box106":
-        box106()
-        raise SystemExit
-    for fn in [box106, desk, chair, table, cabinet, bed, locker, plant, lab_bench, crate, sofa, toilet, shelf, med_bed,
-               cooler, barrel]:
-        fn()
-        _cache.clear()
+    # Furniture now comes from tools/gen_objects.py; this script makes the lamps.
     glow_textures()
-    for fn in [computer, server, vending, console, ceiling_lamp, wall_lamp]:
+    for fn in [ceiling_lamp, wall_lamp]:
         fn(False)
         fn(True)
         _cache.clear()

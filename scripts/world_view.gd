@@ -175,38 +175,38 @@ var _lamp_off_tex: Texture2D
 
 
 ## Sprite for a furniture item (the lit variant for powered electronics).
-static func furn_tex(id: int, on: bool = false) -> Texture2D:
+## Furniture sprites are drawn "slightly from the front" (see tools/gen_objects.py):
+## one sprite per rotation, footprint plus FURN_TOP tiles of headroom above it.
+const FURN_TOP := 1.5
+
+
+static func furn_tex(id: int, on: bool = false, rot: int = 0) -> Texture2D:
 	if not Defs.FURNITURE.has(id):
 		return null
 	var name: String = Defs.FURNITURE[id]["sprite"]
 	if on and int(Defs.FURNITURE[id]["power"]) > 0:
 		name += "_on"
+	name += "_r%d" % rot
 	if not _furn_cache.has(name):
 		var path := "res://assets/furniture/%s.png" % name
 		_furn_cache[name] = _mipmapped(path) if ResourceLoader.exists(path) else null
 	return _furn_cache[name]
 
 
-## Draws one item with its top-left tile at anchor. ghost = placement preview (no shadow, no lighting).
+## Draws one item with its top-left tile at anchor. ghost = placement preview (no shadow).
 func draw_furniture(ci: CanvasItem, anchor: Vector2i, id: int, rot: int, tint: Color = Color.WHITE,
 		ghost: bool = false, on: bool = false) -> void:
-	var tex := furn_tex(id, on)
+	var tex := furn_tex(id, on, rot)
 	if tex == null:
 		return
 	var t := float(Defs.TILE)
-	var base: Vector2 = Vector2(Defs.FURNITURE[id]["size"]) * t
 	var foot := Vector2(Defs.furn_size(id, rot)) * t
-	var center := Vector2(anchor) * t + foot / 2.0
-	var angle := rot * PI / 2.0
+	var origin := Vector2(anchor) * t
 	if not ghost:
-		# Soft drop shadow, always cast down-right whatever the rotation
-		for k in 2:
-			var off := Vector2(t * 0.05, t * 0.07) * (1.0 + k * 0.6)
-			ci.draw_set_transform(center + off, angle, Vector2.ONE)
-			ci.draw_texture_rect(tex, Rect2(-base / 2.0, base), false, Color(0, 0, 0, 0.28 - k * 0.1))
-	ci.draw_set_transform(center, angle, Vector2.ONE)
-	ci.draw_texture_rect(tex, Rect2(-base / 2.0, base), false, tint)
-	ci.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+		# Soft contact shadow on the floor under the footprint
+		ci.draw_rect(Rect2(origin + Vector2(t * 0.06, t * 0.1), foot - Vector2(t * 0.06, t * 0.06)), Color(0, 0, 0, 0.16))
+	var r := Rect2(origin - Vector2(0, FURN_TOP * t), Vector2(foot.x, foot.y + FURN_TOP * t))
+	ci.draw_texture_rect(tex, r, false, tint)
 
 
 ## Brightness for objects drawn over the map, matching the lamp light in rooms.

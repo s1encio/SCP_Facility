@@ -379,6 +379,7 @@ func _run(game: Node2D) -> void:
 	game.set_facility(Facility.new(), 100000)
 	var pf: Facility = game.facility
 	var st: Staff = game.staff
+	st.random_events = false
 	# Corridor y=20..22 from x=10..30, a lab above (keycard door) and a D-class cell below (security door)
 	game.select_tool(T.FLOOR)
 	game.select_subtype(Defs.Floor.CONCRETE)
