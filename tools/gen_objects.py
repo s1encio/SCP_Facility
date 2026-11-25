@@ -28,16 +28,16 @@ INK = (24, 20, 20)
 
 # ---------------------------------------------------------------- model parts
 
-def B(x0, y0, x1, y1, z0, z1, col, line=True):
-    return {"k": "box", "x0": x0, "y0": y0, "x1": x1, "y1": y1, "z0": z0, "z1": z1, "c": col, "line": line}
+def B(x0, y0, x1, y1, z0, z1, col, line=True, m=None):
+    return {"k": "box", "x0": x0, "y0": y0, "x1": x1, "y1": y1, "z0": z0, "z1": z1, "c": col, "line": line, "m": m}
 
 
-def C(cx, cy, r, z0, z1, col, line=True):
-    return {"k": "cyl", "cx": cx, "cy": cy, "r": r, "z0": z0, "z1": z1, "c": col, "line": line}
+def C(cx, cy, r, z0, z1, col, line=True, m=None):
+    return {"k": "cyl", "cx": cx, "cy": cy, "r": r, "z0": z0, "z1": z1, "c": col, "line": line, "m": m}
 
 
-def Ball(cx, cy, r, z, col, line=True):
-    return {"k": "ball", "cx": cx, "cy": cy, "r": r, "z": z, "c": col, "line": line}
+def Ball(cx, cy, r, z, col, line=True, m="leaf"):
+    return {"k": "ball", "cx": cx, "cy": cy, "r": r, "z": z, "c": col, "line": line, "m": m}
 
 
 def rotate(parts, w, h, rot):
@@ -63,14 +63,101 @@ def shade(c, f):
     return tuple(int(max(0, min(255, v * 255 * f))) for v in c)
 
 
+import sys
+sys.path.insert(0, os.path.dirname(__file__))
+from gen_textures import noise  # noqa: E402
+
+_NZ = {}
+
+
+def _n(H, W, beta, seed, ax=1.0, ay=1.0):
+    k = (H, W, beta, seed, ax, ay)
+    if k not in _NZ:
+        _NZ[k] = noise(H, W, beta, seed, ax, ay).astype(np.float32)
+    return _NZ[k]
+
+
+def material_of(p):
+    """Explicit material, or a guess from the colour."""
+    if p.get("m"):
+        return p["m"]
+    c = tuple(round(v, 2) for v in p["c"])
+    if c in {WOOD, WOOD_D, (0.72, 0.56, 0.34), (0.55, 0.4, 0.22)}:
+        return "wood"
+    if c in {STEEL, STEEL_D, (0.38, 0.4, 0.42), (0.3, 0.32, 0.34), (0.85, 0.87, 0.88), (0.86, 0.87, 0.88)}:
+        return "metal"
+    if c == PAPER or c == (0.92, 0.92, 0.88):
+        return "paper"
+    return "paint"
+
+
+def texture(mat, H, W, seed):
+    """Brightness multiplier field (H, W) for a material, around 1.0."""
+    if mat == "wood":
+        grain = _n(H, W, 1.0, seed, 1.0, 40.0)
+        rings = 0.5 + 0.5 * np.sin(np.mgrid[0:H, 0:W][0] / (T * 0.03) + _n(H, W, 3.0, seed + 1, 1.0, 5.0) * 8)
+        return 0.82 + 0.26 * grain + 0.08 * rings ** 4
+    if mat == "metal":
+        streak = _n(H, W, 1.0, seed, 1.0, 50.0)
+        scr = (_n(H, W, 0.3, seed + 2) > 0.985).astype(np.float32) * 0.15
+        return 0.9 + 0.14 * streak + scr + 0.05 * (_n(H, W, 2.4, seed + 3) - 0.5)
+    if mat == "fabric":
+        yy, xx = np.mgrid[0:H, 0:W].astype(np.float32)
+        weave = np.sin(xx / 2.2) * np.sin(yy / 2.2)
+        return 0.9 + 0.04 * weave + 0.12 * (_n(H, W, 2.6, seed) - 0.5) + 0.06 * (_n(H, W, 0.6, seed + 1) - 0.5)
+    if mat == "leather":
+        ridge = 1 - np.abs(2 * _n(H, W, 1.9, seed) - 1)
+        return 0.95 + 0.1 * (_n(H, W, 2.6, seed + 1) - 0.5) - 0.22 * np.clip((ridge - 0.9) * 10, 0, 1)
+    if mat == "card":
+        return 0.9 + 0.12 * (_n(H, W, 1.2, seed, 1.0, 6.0) - 0.5) + 0.08 * (_n(H, W, 2.4, seed + 1) - 0.5)
+    if mat == "leaf":
+        return 0.75 + 0.45 * _n(H, W, 0.9, seed) + 0.1 * (_n(H, W, 2.2, seed + 1) - 0.5)
+    if mat == "glass":
+        yy, xx = np.mgrid[0:H, 0:W].astype(np.float32)
+        band = np.exp(-(((xx + yy * 0.8) % (T * 0.9)) - T * 0.25) ** 2 / (2 * (T * 0.05) ** 2))
+        return 0.95 + 0.25 * band
+    if mat == "paper":
+        return 0.97 + 0.04 * (_n(H, W, 0.8, seed) - 0.5)
+    # painted / plastic surfaces: faint orange peel and grime
+    return 0.94 + 0.06 * (_n(H, W, 2.2, seed) - 0.5) + 0.04 * (_n(H, W, 0.7, seed + 1) - 0.5) \
+        - 0.08 * np.clip((_n(H, W, 1.6, seed + 4) - 0.7) * 4, 0, 1)
+
+
 def render(parts, w, h, name):
     W, H = int(w * T), int((h + TOP) * T)
-    img = Image.new("RGBA", (W, H), (0, 0, 0, 0))
-    d = ImageDraw.Draw(img)
-    lw = max(2, int(0.018 * T))
+    rgb = np.zeros((H, W, 3), np.float32)
+    alpha = np.zeros((H, W), np.float32)
+    lw = max(2, int(0.012 * T))
+    yy, xx = np.mgrid[0:H, 0:W].astype(np.float32)
+    tex_cache = {}
 
     def P(x, y, z):
         return (x * T, (y + TOP - z * LIFT) * T)
+
+    def mask(fn):
+        m = Image.new("L", (W, H), 0)
+        fn(ImageDraw.Draw(m))
+        return np.asarray(m, np.float32) / 255.0
+
+    def tex(p, seed):
+        key = (material_of(p), seed % 7)
+        if key not in tex_cache:
+            tex_cache[key] = texture(key[0], H, W, 100 + seed % 7 * 13 + hash(key[0]) % 50)
+        return tex_cache[key]
+
+    def paint(m, col, light):
+        nonlocal rgb, alpha
+        c = np.asarray(col, np.float32)[None, None, :] * light[..., None]
+        rgb = rgb * (1 - m[..., None]) + np.clip(c, 0, 1) * m[..., None]
+        alpha = np.maximum(alpha, m)
+
+    def outline(m, strength=0.85):
+        nonlocal rgb, alpha
+        e = np.asarray(Image.fromarray((m * 255).astype(np.uint8)).filter(ImageFilter.MaxFilter(lw * 2 + 1)),
+                       np.float32) / 255.0 - m
+        e = np.clip(e, 0, 1) * strength
+        rgb = rgb * (1 - e[..., None]) + np.asarray(INK, np.float32)[None, None, :] / 255.0 * e[..., None]
+        alpha = np.maximum(alpha, e)
 
     def key(p):
         if p["k"] == "box":
@@ -79,44 +166,76 @@ def render(parts, w, h, name):
             return (p["z0"], p["cy"] + p["r"], p["cx"])
         return (p["z"] - p["r"], p["cy"] + p["r"], p["cx"])
 
-    for p in sorted(parts, key=key):
-        ink = INK if p["line"] else None
-        width = lw if p["line"] else 0
+    for i, p in enumerate(sorted(parts, key=key)):
         c = p["c"]
+        mat = material_of(p)
+        t = tex(p, i)
+        spec = 0.35 if mat in ("metal", "glass") else (0.12 if mat in ("paint", "leather") else 0.0)
         if p["k"] == "box":
             x0, y0, x1, y1, z0, z1 = p["x0"], p["y0"], p["x1"], p["y1"], p["z0"], p["z1"]
-            front = [P(x0, y1, z1), P(x1, y1, z1), P(x1, y1, z0), P(x0, y1, z0)]
-            top = [P(x0, y0, z1), P(x1, y0, z1), P(x1, y1, z1), P(x0, y1, z1)]
+            fy0, fy1 = P(0, y1, z1)[1], P(0, y1, z0)[1]
+            tpy0 = P(0, y0, z1)[1]
+            whole = np.zeros((H, W), np.float32)
             if z1 > z0:
-                d.polygon(front, fill=shade(c, 0.72), outline=ink, width=width)
-            d.polygon(top, fill=shade(c, 1.0), outline=ink, width=width)
-            if p["line"] and z1 > z0 and (x1 - x0) > 0.06:
-                # Light catching the front edge of the top
-                a, b = P(x0 + 0.02, y1, z1), P(x1 - 0.02, y1, z1)
-                d.line([(a[0], a[1] - lw * 1.2), (b[0], b[1] - lw * 1.2)], fill=shade(c, 1.22), width=max(1, lw // 2))
+                fm = mask(lambda d: d.polygon([P(x0, y1, z1), P(x1, y1, z1), P(x1, y1, z0), P(x0, y1, z0)], fill=255))
+                v = np.clip((yy - fy0) / max(1.0, fy1 - fy0), 0, 1)
+                light = (0.78 - 0.16 * v) * t
+                # Contact darkening at the very bottom of the face
+                light *= 1 - 0.25 * np.clip((v - 0.85) / 0.15, 0, 1) * (z0 < 0.01)
+                paint(fm, c, light)
+                whole = np.maximum(whole, fm)
+            tm = mask(lambda d: d.polygon([P(x0, y0, z1), P(x1, y0, z1), P(x1, y1, z1), P(x0, y1, z1)], fill=255))
+            u = np.clip((xx - x0 * T) / max(1.0, (x1 - x0) * T), 0, 1)
+            v = np.clip((yy - tpy0) / max(1.0, fy0 - tpy0), 0, 1)
+            light = (1.04 - 0.08 * u - 0.04 * v) * t
+            if spec:
+                light = light + spec * np.exp(-((u - 0.3) ** 2 / 0.02 + (v - 0.35) ** 2 / 0.05))
+            paint(tm, c, light)
+            whole = np.maximum(whole, tm)
+            if z1 > z0 and (x1 - x0) > 0.06:
+                edge = mask(lambda d: d.line([P(x0 + 0.01, y1, z1), P(x1 - 0.01, y1, z1)], fill=255,
+                                             width=max(1, lw)))
+                paint(edge * 0.6, c, np.full((H, W), 1.25, np.float32))
+            if p["line"]:
+                outline(whole)
+                # Inner line where top meets front
+                if z1 > z0:
+                    seam = mask(lambda d: d.line([P(x0, y1, z1), P(x1, y1, z1)], fill=255, width=max(1, lw // 2)))
+                    paint(seam * 0.5, (0.08, 0.07, 0.07), np.ones((H, W), np.float32))
         elif p["k"] == "cyl":
             cx, cy, r, z0, z1 = p["cx"], p["cy"], p["r"], p["z0"], p["z1"]
             bx0, by0 = P(cx - r, cy - r, z0)
             bx1, by1 = P(cx + r, cy + r, z0)
             tx0, ty0 = P(cx - r, cy - r, z1)
             tx1, ty1 = P(cx + r, cy + r, z1)
-            body = Image.new("L", (W, H), 0)
-            bd = ImageDraw.Draw(body)
-            bd.ellipse([bx0, by0, bx1, by1], fill=255)
-            bd.rectangle([tx0, (ty0 + ty1) / 2, tx1, (by0 + by1) / 2], fill=255)
+            body = mask(lambda d: (d.ellipse([bx0, by0, bx1, by1], fill=255),
+                                   d.rectangle([tx0, (ty0 + ty1) / 2, tx1, (by0 + by1) / 2], fill=255)))
+            u = np.clip((xx - tx0) / max(1.0, tx1 - tx0), 0, 1)
+            # Round shading across the body: lit left of centre, dark at the right edge
+            light = (0.45 + 0.5 * np.sin(np.pi * np.clip(u * 0.9 + 0.05, 0, 1)) - 0.15 * u) * t
+            if spec:
+                light = light + spec * np.exp(-((u - 0.3) ** 2) / 0.004)
+            paint(body, c, light)
+            top = mask(lambda d: d.ellipse([tx0, ty0, tx1, ty1], fill=255))
+            paint(top, c, (1.02 - 0.1 * u) * t)
             if p["line"]:
-                grown = body.filter(ImageFilter.MaxFilter(lw * 2 + 1))
-                img.paste(Image.new("RGBA", (W, H), INK + (255,)), (0, 0), grown)
-            img.paste(Image.new("RGBA", (W, H), shade(c, 0.72) + (255,)), (0, 0), body)
-            d.ellipse([tx0, ty0, tx1, ty1], fill=shade(c, 1.0), outline=ink, width=width)
+                outline(np.maximum(body, top))
+                ring = mask(lambda d: d.ellipse([tx0, ty0, tx1, ty1], outline=255, width=max(1, lw // 2)))
+                paint(ring * 0.5, (0.08, 0.07, 0.07), np.ones((H, W), np.float32))
         else:
             cx, cy, r, z = p["cx"], p["cy"], p["r"], p["z"]
             x0, y0 = P(cx - r, cy - r, z)
             x1, y1 = P(cx + r, cy + r, z)
-            d.ellipse([x0, y0, x1, y1], fill=shade(c, 0.9), outline=ink, width=width)
-            hx0, hy0 = x0 + (x1 - x0) * 0.2, y0 + (y1 - y0) * 0.15
-            d.ellipse([hx0, hy0, hx0 + (x1 - x0) * 0.4, hy0 + (y1 - y0) * 0.35], fill=shade(c, 1.12))
-    img = img.resize((int(w * TILE), int((h + TOP) * TILE)), Image.LANCZOS)
+            bm = mask(lambda d: d.ellipse([x0, y0, x1, y1], fill=255))
+            ddx = (xx - (x0 + x1) / 2 + (x1 - x0) * 0.15) / max(1.0, (x1 - x0) / 2)
+            ddy = (yy - (y0 + y1) / 2 + (y1 - y0) * 0.15) / max(1.0, (y1 - y0) / 2)
+            dd = np.sqrt(ddx ** 2 + ddy ** 2)
+            light = np.clip(1.15 - 0.55 * dd, 0.45, 1.2) * t
+            paint(bm, c, light)
+            if p["line"]:
+                outline(bm, 0.7)
+    out = np.dstack([np.clip(rgb, 0, 1) * 255, alpha * 255]).astype(np.uint8)
+    img = Image.fromarray(out, "RGBA").resize((int(w * TILE), int((h + TOP) * TILE)), Image.LANCZOS)
     os.makedirs(OUT, exist_ok=True)
     img.save(os.path.join(OUT, name + ".png"))
 
@@ -169,8 +288,8 @@ def desk():
 def chair():
     seat = (0.2, 0.22, 0.27)
     return [C(0.5, 0.55, 0.05, 0.0, 0.3, BLACK),
-            B(0.2, 0.32, 0.8, 0.82, 0.3, 0.38, seat),
-            B(0.24, 0.18, 0.76, 0.3, 0.38, 0.88, seat),
+            B(0.2, 0.32, 0.8, 0.82, 0.3, 0.38, seat, m="fabric"),
+            B(0.24, 0.18, 0.76, 0.3, 0.38, 0.88, seat, m="fabric"),
             B(0.14, 0.4, 0.22, 0.76, 0.38, 0.52, BLACK), B(0.78, 0.4, 0.86, 0.76, 0.38, 0.52, BLACK)]
 
 
@@ -190,7 +309,7 @@ def computer(on):
          B(0.04, 0.1, 0.96, 0.92, top, top + 0.05, (0.6, 0.6, 0.58))]
     z = top + 0.05
     p += [B(0.24, 0.16, 0.76, 0.56, z, z + 0.42, BEIGE),                       # CRT
-          B(0.3, 0.56, 0.7, 0.58, z + 0.08, z + 0.37, screen),
+          B(0.3, 0.56, 0.7, 0.58, z + 0.08, z + 0.37, screen, m="glass"),
           B(0.2, 0.66, 0.8, 0.86, z, z + 0.03, BEIGE)]                         # keyboard
     p += [B(0.84, 0.7, 0.92, 0.82, z, z + 0.03, BEIGE)]
     return p
@@ -209,10 +328,10 @@ def bed():
     frame = (0.38, 0.4, 0.42)
     return [B(0.08, 0.06, 0.92, 0.14, 0, 0.75, frame), B(0.08, 1.86, 0.92, 1.94, 0, 0.5, frame),
             B(0.1, 0.12, 0.9, 1.88, 0.15, 0.25, frame),
-            B(0.14, 0.14, 0.86, 1.86, 0.25, 0.38, (0.78, 0.77, 0.72)),           # mattress
-            B(0.2, 0.18, 0.8, 0.46, 0.38, 0.5, (0.95, 0.95, 0.92)),               # pillow
-            B(0.12, 0.62, 0.88, 1.88, 0.38, 0.44, (0.4, 0.44, 0.34)),             # blanket
-            B(0.12, 0.62, 0.88, 0.72, 0.44, 0.46, (0.92, 0.92, 0.88))]            # folded sheet
+            B(0.14, 0.14, 0.86, 1.86, 0.25, 0.38, (0.78, 0.77, 0.72), m="fabric"),           # mattress
+            B(0.2, 0.18, 0.8, 0.46, 0.38, 0.5, (0.95, 0.95, 0.92), m="fabric"),               # pillow
+            B(0.12, 0.62, 0.88, 1.88, 0.38, 0.44, (0.4, 0.44, 0.34), m="fabric"),             # blanket
+            B(0.12, 0.62, 0.88, 0.72, 0.44, 0.46, (0.92, 0.92, 0.88), m="fabric")]            # folded sheet
 
 
 def locker():
@@ -240,7 +359,7 @@ def server(on):
 
 
 def plant():
-    p = [C(0.5, 0.55, 0.22, 0.0, 0.35, (0.66, 0.36, 0.22)), C(0.5, 0.55, 0.18, 0.35, 0.36, (0.25, 0.17, 0.1))]
+    p = [C(0.5, 0.55, 0.22, 0.0, 0.35, (0.66, 0.36, 0.22), m="paint"), C(0.5, 0.55, 0.18, 0.35, 0.36, (0.25, 0.17, 0.1))]
     for cx, cy, r, z in [(0.5, 0.5, 0.2, 0.62), (0.32, 0.55, 0.15, 0.52), (0.68, 0.56, 0.15, 0.52),
                          (0.42, 0.38, 0.14, 0.78), (0.6, 0.42, 0.13, 0.8), (0.5, 0.62, 0.13, 0.48)]:
         p.append(Ball(cx, cy, r, z, (0.25, 0.55, 0.22)))
@@ -251,7 +370,7 @@ def vending(on):
     red = (0.72, 0.13, 0.11)
     glass = (0.75, 0.88, 1.0) if on else (0.2, 0.24, 0.28)
     p = [B(0.08, 0.2, 0.92, 0.85, 0, 1.35, red),
-         B(0.14, 0.85, 0.62, 0.86, 0.35, 1.25, glass)]
+         B(0.14, 0.85, 0.62, 0.86, 0.35, 1.25, glass, m="glass")]
     for z in (0.55, 0.8, 1.05):
         for x in (0.18, 0.31, 0.44):
             p.append(B(x, 0.86, x + 0.1, 0.87, z, z + 0.12, [(0.9, 0.8, 0.2), (0.3, 0.6, 0.9), (0.9, 0.4, 0.3)][int(x * 10) % 3], line=False))
@@ -272,12 +391,12 @@ def lab_bench():
     p += [B(0.2, 0.3, 0.45, 0.6, z, z + 0.06, WHITE), B(0.3, 0.32, 0.36, 0.4, z + 0.06, z + 0.4, WHITE),
           C(0.33, 0.52, 0.05, z + 0.3, z + 0.45, BLACK)]                                    # microscope
     for cx, col in [(0.75, (0.3, 0.6, 0.95)), (0.95, (0.4, 0.85, 0.4)), (1.15, (0.95, 0.55, 0.2))]:
-        p += [C(cx, 0.5, 0.07, z, z + 0.18, (0.82, 0.9, 0.95)), C(cx, 0.5, 0.055, z, z + 0.1, col, line=False)]
+        p += [C(cx, 0.5, 0.07, z, z + 0.18, (0.82, 0.9, 0.95), m="glass"), C(cx, 0.5, 0.055, z, z + 0.1, col, line=False, m="glass")]
     return p
 
 
 def crate():
-    p = [B(0.12, 0.2, 0.88, 0.85, 0, 0.62, (0.72, 0.56, 0.34))]
+    p = [B(0.12, 0.2, 0.88, 0.85, 0, 0.62, (0.72, 0.56, 0.34), m="wood")]
     for z in (0.05, 0.27, 0.49):
         p.append(B(0.12, 0.85, 0.88, 0.86, z, z + 0.08, (0.55, 0.4, 0.22)))
     p += [B(0.12, 0.85, 0.2, 0.86, 0.0, 0.62, (0.55, 0.4, 0.22)), B(0.8, 0.85, 0.88, 0.86, 0.0, 0.62, (0.55, 0.4, 0.22))]
@@ -288,10 +407,10 @@ def crate():
 def sofa():
     leather = (0.46, 0.27, 0.17)
     dark = (0.36, 0.2, 0.12)
-    return [B(0.05, 0.12, 1.95, 0.9, 0, 0.28, dark),
-            B(0.05, 0.1, 1.95, 0.35, 0.28, 0.75, dark),
-            B(0.05, 0.3, 0.25, 0.9, 0.28, 0.52, dark), B(1.75, 0.3, 1.95, 0.9, 0.28, 0.52, dark),
-            B(0.27, 0.35, 0.99, 0.88, 0.28, 0.4, leather), B(1.01, 0.35, 1.73, 0.88, 0.28, 0.4, leather)]
+    return [B(0.05, 0.12, 1.95, 0.9, 0, 0.28, dark, m="leather"),
+            B(0.05, 0.1, 1.95, 0.35, 0.28, 0.75, dark, m="leather"),
+            B(0.05, 0.3, 0.25, 0.9, 0.28, 0.52, dark, m="leather"), B(1.75, 0.3, 1.95, 0.9, 0.28, 0.52, dark, m="leather"),
+            B(0.27, 0.35, 0.99, 0.88, 0.28, 0.4, leather, m="leather"), B(1.01, 0.35, 1.73, 0.88, 0.28, 0.4, leather, m="leather")]
 
 
 def toilet():
@@ -312,7 +431,7 @@ def shelf():
             wdt = rng.uniform(0.25, 0.4)
             hgt = rng.uniform(0.22, 0.38)
             col = [(0.72, 0.56, 0.36), (0.62, 0.48, 0.3), (0.82, 0.82, 0.78)][rng.integers(3)]
-            p.append(B(x, 0.32, min(x + wdt, 1.85), 0.8, z + 0.04, z + 0.04 + hgt, col))
+            p.append(B(x, 0.32, min(x + wdt, 1.85), 0.8, z + 0.04, z + 0.04 + hgt, col, m="card"))
             x += wdt + 0.04
     return p
 
@@ -321,9 +440,9 @@ def med_bed():
     frame = (0.86, 0.87, 0.88)
     return [B(0.1, 0.06, 0.9, 0.14, 0, 0.8, frame), B(0.1, 1.86, 0.9, 1.94, 0, 0.55, frame),
             B(0.12, 0.12, 0.88, 1.88, 0.2, 0.32, frame),
-            B(0.15, 0.14, 0.85, 1.86, 0.32, 0.44, (0.66, 0.78, 0.74)),
-            B(0.22, 0.18, 0.78, 0.45, 0.44, 0.56, (0.96, 0.97, 0.97)),
-            B(0.13, 0.62, 0.87, 1.88, 0.44, 0.49, (0.56, 0.72, 0.66)),
+            B(0.15, 0.14, 0.85, 1.86, 0.32, 0.44, (0.66, 0.78, 0.74), m="fabric"),
+            B(0.22, 0.18, 0.78, 0.45, 0.44, 0.56, (0.96, 0.97, 0.97), m="fabric"),
+            B(0.13, 0.62, 0.87, 1.88, 0.44, 0.49, (0.56, 0.72, 0.66), m="fabric"),
             B(0.06, 0.7, 0.1, 1.4, 0.32, 0.6, STEEL), B(0.9, 0.7, 0.94, 1.4, 0.32, 0.6, STEEL),
             C(0.92, 0.12, 0.03, 0.0, 1.5, STEEL), B(0.84, 0.08, 0.98, 0.14, 1.15, 1.42, (0.85, 0.92, 0.97))]
 
@@ -333,7 +452,7 @@ def console(on):
     screen = (0.45, 0.65, 0.85) if on else (0.06, 0.07, 0.08)
     p = [B(0.04, 0.2, 1.96, 0.9, 0, 0.45, body), B(0.02, 0.15, 1.98, 0.92, 0.45, 0.5, (0.3, 0.31, 0.33))]
     for cx in (0.45, 1.0, 1.55):
-        p += [B(cx - 0.24, 0.18, cx + 0.24, 0.38, 0.5, 0.95, BLACK), B(cx - 0.2, 0.38, cx + 0.2, 0.39, 0.55, 0.9, screen)]
+        p += [B(cx - 0.24, 0.18, cx + 0.24, 0.38, 0.5, 0.95, BLACK), B(cx - 0.2, 0.38, cx + 0.2, 0.39, 0.55, 0.9, screen, m="glass")]
     rng = np.random.default_rng(7)
     for i in range(10):
         col = [(0.85, 0.2, 0.15), (0.2, 0.75, 0.3), (0.9, 0.75, 0.2)][rng.integers(3)]
@@ -347,7 +466,7 @@ def console(on):
 def cooler():
     return [B(0.25, 0.3, 0.75, 0.8, 0, 0.72, WHITE), B(0.35, 0.8, 0.43, 0.84, 0.4, 0.48, (0.25, 0.4, 0.8)),
             B(0.57, 0.8, 0.65, 0.84, 0.4, 0.48, (0.8, 0.25, 0.2)),
-            C(0.5, 0.55, 0.2, 0.72, 1.12, (0.5, 0.72, 0.92)), C(0.5, 0.55, 0.08, 1.12, 1.17, (0.4, 0.62, 0.85))]
+            C(0.5, 0.55, 0.2, 0.72, 1.12, (0.5, 0.72, 0.92), m="glass"), C(0.5, 0.55, 0.08, 1.12, 1.17, (0.4, 0.62, 0.85))]
 
 
 def barrel():
