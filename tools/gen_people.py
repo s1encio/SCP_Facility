@@ -851,7 +851,61 @@ def guard(f, v, view, skin, rng):
         f.ink(f.mask(ell(HX, HY - 0.015, HR + 0.03, HR + 0.025)) * (np.abs(yy - (HY - 0.03)) < 0.008), (60, 62, 40))
 
 
-ROLES = {"dclass": dclass, "researcher": researcher, "janitor": janitor, "guard": guard}
+def employee(f, v, view, skin, rng):
+    # Business casual: collared shirt (colour varies), dark trousers, belt,
+    # ID badge on a red lanyard, tie on some
+    shirt = [(178, 204, 230), (238, 238, 232), (214, 186, 196), (196, 210, 186)][v]
+    pants = [(52, 56, 66), (70, 66, 62), (40, 42, 48), (84, 86, 92)][v]
+    split = BODY_TOP + 0.36
+    outfit(f, view, shirt, pants, split)
+    trouser_legs(f, view, split, pants)
+    shoes(f, view, (30, 22, 18))
+    belt(f, view, split + 0.01, (44, 32, 24), (190, 170, 110))
+    tie = v in (0, 3)
+    if view == "s":
+        panel(f, rrect(0.478, BODY_TOP + 0.06, 0.522, split - 0.005, 0.006), lighter(shirt, 1.03))   # placket
+        if tie:
+            tc = [(120, 30, 36), None, None, (34, 44, 80)][v]
+            panel(f, poly([(0.487, BODY_TOP + 0.035), (0.513, BODY_TOP + 0.035), (0.509, BODY_TOP + 0.055),
+                           (0.491, BODY_TOP + 0.055)]), tc, tex="hard")
+            panel(f, poly([(0.491, BODY_TOP + 0.055), (0.509, BODY_TOP + 0.055), (0.522, BODY_TOP + 0.24),
+                           (0.5, BODY_TOP + 0.27), (0.478, BODY_TOP + 0.24)]), tc, tex="hard")
+        else:
+            buttons(f, 0.5, BODY_TOP + 0.1, split - 0.04, 4, darker(shirt, 0.55))
+            f.ink(poly([(0.46, BODY_TOP + 0.02), (0.54, BODY_TOP + 0.02), (0.5, BODY_TOP + 0.07)]), skin)
+        for sx in (-1, 1):                                                              # collar points
+            panel(f, poly([(0.5 + sx * 0.012, BODY_TOP + 0.03), (0.5 + sx * 0.075, BODY_TOP + 0.0),
+                           (0.5 + sx * 0.06, BODY_TOP + 0.075)]), lighter(shirt, 1.05))
+        # Lanyard and ID badge
+        lan = (176, 40, 40)
+        f.ink(line([(0.44, BODY_TOP + 0.03), (0.42, BODY_TOP + 0.16)], 0.012), lan)
+        f.ink(line([(0.56, BODY_TOP + 0.03), (0.44, BODY_TOP + 0.16)], 0.012), lan)
+        panel(f, rrect(0.38, BODY_TOP + 0.16, 0.47, BODY_TOP + 0.27, 0.01), (240, 240, 236), tex="hard",
+              shadow=0.3)
+        f.ink(rrect(0.39, BODY_TOP + 0.175, 0.42, BODY_TOP + 0.21, 0.004), (150, 160, 175))
+        f.ink(line([(0.43, BODY_TOP + 0.185), (0.46, BODY_TOP + 0.185)], 0.006), (60, 60, 64))
+        f.ink(line([(0.43, BODY_TOP + 0.2), (0.455, BODY_TOP + 0.2)], 0.006), (60, 60, 64))
+        f.ink(rrect(0.39, BODY_TOP + 0.235, 0.46, BODY_TOP + 0.255, 0.003), (176, 40, 40))
+        pocket(f, 0.6, BODY_TOP + 0.12, 0.09, 0.09, shirt, flap=False)
+        f.ink(line([(0.585, BODY_TOP + 0.105), (0.585, BODY_TOP + 0.14)], 0.01), (30, 40, 110))
+    elif view == "n":
+        seam(f, [(0.33, BODY_TOP + 0.11), (0.67, BODY_TOP + 0.11)], darker(shirt, 0.7))
+        f.ink(line([(0.4, BODY_TOP + 0.02), (0.6, BODY_TOP + 0.02)], 0.012), (176, 40, 40))
+        f.part(rrect(0.4, BODY_TOP - 0.005, 0.6, BODY_TOP + 0.035, 0.012), lighter(shirt, 1.05), tex="cloth")
+    else:
+        panel(f, poly([(0.56, BODY_TOP + 0.0), (0.66, BODY_TOP + 0.02), (0.63, BODY_TOP + 0.08)]),
+              lighter(shirt, 1.05))
+        f.ink(line([(0.6, BODY_TOP + 0.04), (0.65, BODY_TOP + 0.16)], 0.012), (176, 40, 40))
+        panel(f, rrect(0.61, BODY_TOP + 0.16, 0.69, BODY_TOP + 0.26, 0.01), (240, 240, 236), tex="hard",
+              shadow=0.3)
+    head(f, skin, view)
+    hc = HAIR[[1, 0, 2, 3][v]]
+    hair(f, hc, [0, 2, 4, 1][v], view)
+    face(f, view, skin, hc, rng)
+    eyes(f, view, glasses=v == 3)
+
+
+ROLES = {"dclass": dclass, "researcher": researcher, "janitor": janitor, "guard": guard, "employee": employee}
 
 if __name__ == "__main__":
     os.makedirs(OUT, exist_ok=True)

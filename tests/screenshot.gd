@@ -151,7 +151,8 @@ func _initialize() -> void:
 	for sp in [[Defs.Role.RESEARCHER, Vector2i(2, 3)], [Defs.Role.RESEARCHER, Vector2i(4, 3)],
 			[Defs.Role.RESEARCHER, Vector2i(10, 3)], [Defs.Role.GUARD, Vector2i(-4, 3)],
 			[Defs.Role.GUARD, Vector2i(14, 3)], [Defs.Role.JANITOR, Vector2i(6, 3)],
-			[Defs.Role.JANITOR, Vector2i(-7, 3)]]:
+			[Defs.Role.JANITOR, Vector2i(-7, 3)], [Defs.Role.EMPLOYEE, Vector2i(11, 3)],
+			[Defs.Role.EMPLOYEE, Vector2i(12, 3)]]:
 		game.staff.spawn(sp[0], 0, c + sp[1])
 	game.camera.position = Vector2(c + Vector2i(5, 0)) * Defs.TILE
 	game.camera.zoom = Vector2(1.7, 1.7)

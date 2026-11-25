@@ -260,7 +260,7 @@ static func furn_size(id: int, rot: int) -> Vector2i:
 
 
 # ---------------------------------------------------------------- personnel
-enum Role { DCLASS, RESEARCHER, JANITOR, GUARD }
+enum Role { DCLASS, RESEARCHER, JANITOR, GUARD, EMPLOYEE }
 
 ## doors: door types this role can open (powered doors only; unpowered doors stay shut).
 ## sprite: assets/people/<sprite>_<variant>.png
@@ -273,11 +273,14 @@ const ROLES := {
 	Role.JANITOR: {"name": "Janitor", "sprite": "janitor", "speed": 1.4, "color": Color(0.35, 0.5, 0.65),
 		"doors": [Door.STANDARD, Door.KEYCARD],
 		"desc": "Wanders the facility mopping floors."},
+	Role.EMPLOYEE: {"name": "Employee", "sprite": "employee", "speed": 1.6, "color": Color(0.55, 0.68, 0.85),
+		"doors": [Door.STANDARD, Door.KEYCARD],
+		"desc": "Administrative staff. Does paperwork at desks, computers and filing cabinets in offices, takes breaks on sofas and at the vending machine."},
 	Role.GUARD: {"name": "Security Guard", "sprite": "guard", "speed": 2.0, "color": Color(0.3, 0.32, 0.34),
 		"doors": [Door.STANDARD, Door.KEYCARD, Door.SECURITY, Door.CONTAINMENT],
 		"desc": "Patrols corridors and doors, mans security consoles. Opens every door."},
 }
-const ROLE_ORDER := [Role.DCLASS, Role.RESEARCHER, Role.JANITOR, Role.GUARD]
+const ROLE_ORDER := [Role.DCLASS, Role.RESEARCHER, Role.JANITOR, Role.GUARD, Role.EMPLOYEE]
 const PERSON_VARIANTS := 4
 
 ## Furniture people can walk over (seats, beds); everything else blocks.

@@ -111,6 +111,7 @@ Obstacles block building until you clear them with **Erase → Clear** ($40 per 
 - **D-Class**: stay in their D-Class cell (pacing, lying on the cot, using the toilet). They can't open any door
 - **Researchers**: work at lab benches, computers and desks in labs and offices, and take breaks at vending machines and water coolers. Open standard, keycard and containment doors
 - **Janitors**: wander the facility mopping floors (the wet patches dry after a while). Open standard and keycard doors
+- **Employees**: office staff in business casual with an ID lanyard. Do paperwork at desks, computers and filing cabinets in offices, take breaks on sofas and at snack machines. Open standard and keycard doors
 - **Security Guards**: patrol between doors and man control consoles in security posts. Open every door
 - Everyone finds their own way around walls and furniture. Doors only open when powered, and slide open as people walk through
 - Hover over someone (Inspect tool) for their personnel file: name, role, current activity and door access

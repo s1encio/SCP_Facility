@@ -211,6 +211,13 @@ func _plan(p: Person) -> void:
 				[Defs.Zone.LAB, Defs.Zone.OFFICE], 0.25)
 		Defs.Role.JANITOR:
 			goal = _goal_janitor(p)
+		Defs.Role.EMPLOYEE:
+			if _rng.randf() < 0.15:
+				goal = _goal_furniture(p, {Defs.Furn.SOFA: "Taking a break"}, [], 0.0, true)
+			if goal.is_empty():
+				goal = _goal_furniture(p, {
+					Defs.Furn.DESK: "Doing paperwork", Defs.Furn.COMPUTER: "Typing up memos",
+					Defs.Furn.CABINET: "Filing documents"}, [Defs.Zone.OFFICE], 0.25)
 		Defs.Role.GUARD:
 			if _rng.randf() < 0.4:
 				goal = _goal_furniture(p, {Defs.Furn.CONSOLE: "Watching the cameras"}, [Defs.Zone.SECURITY], 0.0)
@@ -276,10 +283,10 @@ func _goal_dclass(p: Person) -> Dictionary:
 
 ## Goes to a free tile next to one of the given furniture types (in the given room types).
 ## coffee: chance of a break at a vending machine or water cooler instead.
-func _goal_furniture(p: Person, kinds: Dictionary, zones: Array, coffee: float) -> Dictionary:
+func _goal_furniture(p: Person, kinds: Dictionary, zones: Array, coffee: float, anywhere: bool = false) -> Dictionary:
 	var f: Facility = _levels()[p.level]
 	var use := kinds
-	var any_room := false
+	var any_room := anywhere
 	if coffee > 0.0 and _rng.randf() < coffee:
 		use = {Defs.Furn.VENDING: "Getting a snack", Defs.Furn.COOLER: "Getting a drink of water"}
 		any_room = true
@@ -303,7 +310,7 @@ func _goal_furniture(p: Person, kinds: Dictionary, zones: Array, coffee: float) 
 					spots.append([q, t, use[fid]])
 	if spots.is_empty():
 		# No snack machine or cooler around: get back to work instead
-		return _goal_furniture(p, kinds, zones, 0.0) if any_room else {}
+		return _goal_furniture(p, kinds, zones, 0.0) if any_room and not anywhere else {}
 	for _i in 5:
 		var s: Array = spots[_rng.randi() % spots.size()]
 		var g := _try_target(p, s[0], {"activity": s[2], "duration": _rng.randf_range(8, 20), "look": s[1]})

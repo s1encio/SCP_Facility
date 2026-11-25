@@ -413,6 +413,10 @@ func _run(game: Node2D) -> void:
 	check(guard != null and dboy != null and doc != null, "spawned a guard, a D-class and a researcher")
 	check(st.spawn(Defs.Role.JANITOR, 0, Vector2i(11, 13)) != null, "spawning on a wall moves to the nearest free tile")
 	check(st.count() == 4 and st.count(Defs.Role.JANITOR) == 1, "counts by role")
+	var clerk := st.spawn(Defs.Role.EMPLOYEE, 0, Vector2i(28, 22))
+	check(clerk != null and clerk.name.length() > 3, "spawned an employee (%s)" % (clerk.name if clerk else ""))
+	check(st.find_path(clerk, Vector2i(22, 25)).is_empty(), "employees cannot open heavy security doors")
+	st.remove(clerk)
 	# Doors have no power yet: nobody gets through
 	check(st.find_path(guard, Vector2i(22, 25)).is_empty(), "unpowered door blocks even guards")
 	game.select_tool(T.POWER)

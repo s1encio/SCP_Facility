@@ -45,6 +45,8 @@ static func make(p_id: int, p_role: int, p_level: int, at: Vector2i, rng: Random
 			p.name = "Dr. %s" % last
 		Defs.Role.GUARD:
 			p.name = "Officer %s" % last
+		Defs.Role.EMPLOYEE:
+			p.name = "%s. %s" % [String(FIRST[rng.randi() % FIRST.size()]).left(1), last]
 		_:
 			p.name = "%s %s" % [FIRST[rng.randi() % FIRST.size()], last]
 	return p
