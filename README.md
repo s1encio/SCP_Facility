@@ -13,6 +13,10 @@ You lay floors, raise walls, install doors and zone rooms, then keep the site ru
 
 ![Close-up of rooms](docs/closeup.png)
 
+![Furnished lab and office](docs/furniture.png)
+
+![Furniture tool](docs/furniture_tool.png)
+
 ![Amazon Basin](docs/terrain_amazon.png) ![Pacific Atoll](docs/terrain_atoll.png) ![Siberian Tundra](docs/terrain_siberia.png) ![Yukon Boreal Forest](docs/terrain_yukon.png)
 
 ![Jungle canopy](docs/trees_jungle.png) ![Spruce forest](docs/trees_conifer.png) ![Palm grove](docs/trees_palm.png)
@@ -46,7 +50,7 @@ You lay floors, raise walls, install doors and zone rooms, then keep the site ru
 
 | Input | Action |
 |---|---|
-| `1`–`8` | Tools: Inspect, Floor, Wall, Door, Zones, Erase, Lift, Power (also the pictogram buttons, hover for names) |
+| `1`–`9` | Tools: Inspect, Floor, Wall, Door, Zones, Erase, Lift, Power, Furniture (also the pictogram buttons, hover for names) |
 | `Q` / `E` | Cycle material / room type |
 | Left drag | Build (floors and zones fill a rectangle; walls draw an outline or a line) |
 | Right click / `Esc` | Cancel drag, back to Inspect (`Esc` again opens the pause menu) |
@@ -57,6 +61,8 @@ You lay floors, raise walls, install doors and zone rooms, then keep the site ru
 | `PgUp` / `PgDn` | Switch level: Surface / Sublevel 1 |
 | `7` | Lift tool (personnel / freight) |
 | `8` | Power tool (cable / lamp / generator) |
+| `9` | Furniture tool (pick an item from the picture buttons) |
+| `R` | Rotate furniture a quarter turn |
 | `G` | Toggle grid |
 | `F5` | Save (in game) |
 
@@ -108,10 +114,14 @@ Obstacles block building until you clear them with **Erase → Clear** ($40 per 
 - **Power map mode** shows cables (green powered, red overloaded, amber no generator) and a mark on every device
 
 **Walls** (strength in brackets, used by room rules)
-- Brick (1), Office (1), Concrete (2), Light Zone Panels (2), Clean Tile (2), Observation Glass (2), Steel Bulkhead (3), Heavy Zone (3), Reinforced (4)
-- Office walls are wallpaper over wood panelling; Light Zone Panels are white enamel with a black band; Heavy Zone walls are dark concrete lined with pipes
+- General: Brick (1), Concrete (2), Observation Glass (2), Steel Bulkhead (3), Reinforced (4)
+- Entrance Zone: EZ Office Wall (1, wallpaper over wood panelling), EZ Wall (2, warm plaster with a wooden rail and light strip)
+- Light Containment Zone: LCZ Panel Wall (2, white enamel with a black band), LCZ Lab Wall (2, white and grey with a blue stripe), Clean Tile (2)
+- Heavy Containment Zone: HCZ Pipe Wall (3, dark concrete lined with pipes), HCZ Blast Wall (4, bolted armour plate over a hazard-striped kickplate)
 
-**Floors**: concrete, clean tile, office carpet, steel grating, reinforced
+**Floors**: concrete, clean tile, LCZ vinyl, office carpet, EZ terrazzo, steel grating, HCZ concrete (with drains), reinforced
+
+**Furniture** (tool `9`, `R` rotates): desk, office chair, computer, filing cabinet, table, sofa, potted plant, water cooler, vending machine, locker, cot, toilet, medical bed, lab bench, server rack, control console, shelving, supply crate, hazard barrel. Computers, server racks, vending machines and consoles use power and light up when connected.
 
 **Build mode**
 
@@ -139,6 +149,8 @@ Obstacles block building until you clear them with **Erase → Clear** ($40 per 
 
 Enclosed rooms (and everything underground) also need powered doors and lamp light.
 
+Some rooms also need furniture: Office (desk, computer and chair), D-Class Cell (cot), Research Lab (lab bench and computer), Security Post (control console), Medical Bay (medical bed), Storage (shelving or crates).
+
 Room rules and costs live in `scripts/defs.gd`; locations in `scripts/locations.gd`.
 
 ## Project layout
@@ -158,6 +170,7 @@ tools/build_world_map.py  regenerates data/world_map.json
 tools/gen_textures.py     regenerates the material textures in assets/textures/ (numpy + Pillow)
 tools/gen_terrain.py      regenerates the grass, sand, snow, soil, rock and foliage textures
 tools/gen_icons.py        regenerates the HUD pictograms in assets/icons/
+tools/gen_furniture.py    regenerates the furniture sprites in assets/furniture/
 scripts/defs.gd           all static data: tiles, costs, colors, room rules
 scripts/facility.gd       one level's grid data, room detection and validation, save format
 scripts/power_grid.gd     electricity networks, overloads and lamp lighting

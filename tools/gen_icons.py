@@ -207,8 +207,22 @@ def icon_level_down():
     save("level_down", img, 13)
 
 
+def icon_furniture():
+    img, d = canvas()
+    # Chair in profile beside a desk
+    line(d, [(10, 8), (10, 52)])            # chair back + rear leg
+    line(d, [(10, 34), (26, 34)])           # seat
+    line(d, [(26, 34), (26, 52)])           # front leg
+    line(d, [(32, 26), (60, 26)])           # desk top
+    line(d, [(36, 26), (36, 56)])
+    line(d, [(56, 26), (56, 56)])
+    rect(d, 40, 10, 54, 20, width=10)       # monitor
+    line(d, [(47, 20), (47, 26)], width=10)
+    save("furniture", img, 14)
+
+
 if __name__ == "__main__":
     os.makedirs(OUT, exist_ok=True)
     for fn in [icon_inspect, icon_floor, icon_wall, icon_door, icon_zones, icon_erase, icon_lift,
-               icon_power, icon_map_build, icon_map_zones, icon_map_power, icon_level_surface, icon_level_down]:
+               icon_power, icon_map_build, icon_map_zones, icon_map_power, icon_level_surface, icon_level_down, icon_furniture]:
         fn()

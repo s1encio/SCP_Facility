@@ -4,7 +4,7 @@ extends RefCounted
 ##
 ## Cables form networks (4-connected per level). Lift shafts carry cables between levels:
 ## a cable on the same lift tile on two adjacent levels joins their networks.
-## Generators feed the network a cable touches; devices (doors, lifts, lamps) draw from the
+## Generators feed the network a cable touches; devices (doors, lifts, lamps, electronics) draw from the
 ## network a cable on or next to them belongs to. A network is powered when it has at least
 ## one generator and its demand does not exceed its supply; otherwise everything on it is off.
 ## Powered lamps then light the tiles around them (light does not pass walls or doors).
@@ -90,6 +90,15 @@ static func compute(levels: Array) -> Dictionary:
 					devices.append({"tiles": [[li, i]], "demand": int(Defs.DOORS[door]["power"])})
 			if f.objects[i] == Defs.Obj.LAMP:
 				devices.append({"tiles": [[li, i]], "demand": Defs.LAMP_POWER})
+			var fv := int(f.furniture[i])
+			if fv != 0 and fv != Defs.FURN_PART:
+				var fid := Defs.furn_id(fv)
+				var fp := int(Defs.FURNITURE[fid]["power"]) if Defs.FURNITURE.has(fid) else 0
+				if fp > 0:
+					var ftiles: Array = []
+					for fc: Vector2i in f.furniture_tiles(c):
+						ftiles.append([li, f.idx(fc)])
+					devices.append({"tiles": ftiles, "demand": fp})
 	# Lifts: one device spanning every level
 	var f0: Facility = levels[0]
 	for i in n:

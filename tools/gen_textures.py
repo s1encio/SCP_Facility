@@ -379,10 +379,89 @@ def face_office():
     return np.where((v < top)[..., None], rgb, sk)
 
 
+def face_lab():
+    """LCZ lab wall: washable white upper wall, grey lower half, a blue guide stripe."""
+    v, x = _face_grids()
+    split, top = 0.5, 0.88
+    upper = col([0.83, 0.84, 0.84]) * (0.95 + 0.06 * noise(FACE_H, FACE_W, 2.4, 830))[..., None]
+    lower = col([0.5, 0.52, 0.53]) * (0.9 + 0.12 * noise(FACE_H, FACE_W, 2.0, 831))[..., None]
+    # Panel joints every 96px on the lower half
+    joint = smoothstep(1.6, 0.4, np.minimum(x % 96, 96 - x % 96))
+    lower *= (1 - 0.35 * joint)[..., None]
+    rgb = np.where((v < split)[..., None], upper, lower)
+    stripe = (v > split - 0.07) & (v < split - 0.02)
+    rgb[stripe] = (col([0.12, 0.3, 0.55]) * (0.92 + 0.1 * noise(FACE_H, FACE_W, 2.0, 832))[..., None])[stripe]
+    rgb[(v > split - 0.005) & (v < split + 0.01)] *= 0.55
+    grime = smoothstep(0.62, 0.85, noise(FACE_H, FACE_W, 1.6, 833, ay=8.0)) * (v > split)
+    rgb *= (1 - 0.18 * grime)[..., None]
+    rgb *= (1 - 0.25 * np.exp(-v / 0.05))[..., None]
+    sk = _skirting(v, x, top, 834, 0.18)
+    return np.where((v < top)[..., None], rgb, sk)
+
+
+def face_blast():
+    """HCZ blast wall: bolted dark armour plates over a yellow/black hazard kickplate."""
+    v, x = _face_grids()
+    top = 0.8
+    pw, ph = 128.0, 0.4
+    px, pv = x % pw, (v % ph) / ph
+    seam = smoothstep(2.0, 0.5, np.minimum(px, pw - px)) + smoothstep(0.02, 0.005, np.minimum(pv, 1 - pv))
+    seam = np.clip(seam, 0, 1)
+    h = 1.0 - seam + 0.08 * noise(FACE_H, FACE_W, 2.2, 840)
+    plate = col([0.2, 0.21, 0.22]) * (0.85 + 0.25 * noise(FACE_H, FACE_W, 2.0, 841))[..., None]
+    rust = smoothstep(0.66, 0.86, noise(FACE_H, FACE_W, 2.0, 842)) * (0.5 + 0.5 * v)
+    plate = plate * (1 - 0.4 * rust[..., None]) + col([0.28, 0.13, 0.06]) * (0.4 * rust)[..., None]
+    plate += col([0.1, 0.1, 0.1]) * scratches(FACE_H, FACE_W, 40, 843, (5, 25), 1, alpha=0.6)[..., None]
+    rgb = plate * shade(h, 2.0, wrap=False)[..., None]
+    # Bolts along each plate edge
+    bx = (x % 32) - 16
+    for bv in (0.05, 0.35, 0.45, 0.75):
+        d = np.sqrt(bx ** 2 + ((v - bv) * FACE_H) ** 2)
+        bolt = d < 4.0
+        rgb[bolt] = (col([0.36, 0.37, 0.38]) * (1.2 - d / 6.0)[..., None])[bolt]
+    # Hazard kickplate
+    kick = (v > top - 0.12) & (v < top)
+    diag = ((x + v * FACE_H) // 22) % 2 == 0
+    haz = np.where(diag[..., None], col([0.72, 0.56, 0.1]), col([0.06, 0.06, 0.06]))
+    haz *= (0.8 + 0.3 * noise(FACE_H, FACE_W, 2.0, 844))[..., None]
+    wear = smoothstep(0.7, 0.9, noise(FACE_H, FACE_W, 2.4, 845))
+    haz = haz * (1 - 0.5 * wear[..., None]) + col([0.25, 0.25, 0.25]) * (0.5 * wear)[..., None]
+    rgb = np.where(kick[..., None], haz, rgb)
+    rgb *= (1 - 0.3 * np.exp(-v / 0.06))[..., None]
+    sk = _skirting(v, x, top, 846, 0.1)
+    return np.where((v < top)[..., None], rgb, sk)
+
+
+def face_entrance():
+    """EZ wall: warm plaster, a wooden rail with a recessed light strip, dark base."""
+    v, x = _face_grids()
+    rail, top = 0.58, 0.9
+    plaster = col([0.72, 0.68, 0.61]) * (0.93 + 0.08 * noise(FACE_H, FACE_W, 2.6, 850))[..., None]
+    plaster *= (0.97 + 0.04 * noise(FACE_H, FACE_W, 0.8, 851))[..., None]
+    plaster *= (1 - 0.3 * np.exp(-v / 0.06))[..., None]
+    lower = col([0.6, 0.56, 0.5]) * (0.92 + 0.08 * noise(FACE_H, FACE_W, 2.2, 852))[..., None]
+    joint = smoothstep(1.4, 0.3, np.minimum(x % 128, 128 - x % 128))
+    lower *= (1 - 0.25 * joint)[..., None]
+    rgb = np.where((v < rail)[..., None], plaster, lower)
+    rv = (v - rail) * FACE_H
+    grain = noise(FACE_H, FACE_W, 1.4, 853, ax=1.0, ay=18.0)
+    wood = col([0.42, 0.27, 0.15]) * (0.8 + 0.4 * grain)[..., None]
+    band = (rv > -7) & (rv < 5)
+    light = 0.7 + 0.5 * np.clip(-rv / 7.0, 0, 1)
+    rgb[band] = (wood * light[..., None])[band]
+    glow = (rv > -11) & (rv <= -7)
+    rgb[glow] = col([0.95, 0.88, 0.7])
+    above = (rv > -26) & (rv <= -11)
+    rgb[above] = rgb[above] * (1 + 0.35 * np.clip((rv[above] + 26) / 15.0, 0, 1))[..., None]
+    rgb[(rv >= 5) & (rv < 8)] *= 0.6
+    sk = _skirting(v, x, top, 854, 0.12)
+    return np.where((v < top)[..., None], rgb, sk)
+
+
 def wall_faces_atlas(concrete_face):
     """All wall faces stacked vertically, in Defs.Wall order (CONCRETE=1 first row)."""
     rows = [concrete_face, face_reinforced(concrete_face), face_brick(), face_tiled(), face_steel(), face_glass(),
-            face_lcz(), face_hcz(), face_office()]
+            face_lcz(), face_hcz(), face_office(), face_lab(), face_blast(), face_entrance()]
     save("wall_faces.png", np.concatenate(rows, axis=0))
 
 
@@ -509,6 +588,78 @@ def carpet_floor():
     stain = smoothstep(0.78, 0.86, noise(s, s, 2.4, 105))
     rgb = rgb * (1 - 0.35 * stain[..., None]) + col([0.12, 0.08, 0.04]) * (0.2 * stain)[..., None]
     save("floor_carpet.png", rgb)
+
+
+def terrazzo_floor():
+    """EZ terrazzo: polished cement with marble chips, brass divider strips per 2 tiles."""
+    s = 256
+    yy, xx = np.mgrid[0:s, 0:s].astype(np.float32)
+    rgb = col([0.66, 0.64, 0.6]) * (0.94 + 0.08 * noise(s, s, 2.0, 160))[..., None]
+    rng = np.random.default_rng(161)
+    img = Image.new("RGB", (s * 2, s * 2), (0, 0, 0))
+    d = ImageDraw.Draw(img)
+    chips = [(200, 196, 186), (120, 112, 100), (70, 68, 66), (170, 140, 110), (230, 228, 220)]
+    for _ in range(800):
+        x, y = rng.uniform(0, s * 2, 2)
+        r = rng.uniform(1.2, 4.5)
+        pts = [(x + np.cos(a) * r * rng.uniform(0.6, 1.2), y + np.sin(a) * r * rng.uniform(0.6, 1.2))
+               for a in np.linspace(0, 2 * np.pi, 6, endpoint=False)]
+        c = chips[rng.integers(len(chips))]
+        for ox in (-s * 2, 0, s * 2):
+            for oy in (-s * 2, 0, s * 2):
+                d.polygon([(px + ox, py + oy) for px, py in pts], fill=c)
+    chip = np.asarray(img.resize((s, s), Image.LANCZOS), np.float32) / 255.0
+    has = chip.sum(-1) > 0.05
+    rgb = np.where(has[..., None], chip * 0.5 + rgb * 0.5, rgb)
+    strip = (np.minimum(xx % 128, 127 - xx % 128) < 1.2) | (np.minimum(yy % 128, 127 - yy % 128) < 1.2)
+    rgb[strip] = col([0.62, 0.5, 0.28])
+    # Polished: soft broad reflection
+    rgb *= (0.95 + 0.1 * noise(s, s, 3.0, 162))[..., None]
+    save("floor_terrazzo.png", rgb)
+
+
+def vinyl_floor():
+    """LCZ vinyl: large off-white/grey sheet tiles, alternating, with scuffs."""
+    s, cell = 256, 64
+    yy, xx = np.mgrid[0:s, 0:s].astype(np.float32)
+    chk = ((xx // cell + yy // cell) % 2).astype(np.float32)
+    rgb = np.where(chk[..., None] > 0.5, col([0.74, 0.75, 0.74]), col([0.62, 0.63, 0.63]))
+    rgb = rgb * (0.95 + 0.07 * noise(s, s, 2.2, 170))[..., None]
+    fleck = np.random.default_rng(171).random((s, s))
+    rgb *= (0.97 + 0.05 * fleck)[..., None]
+    d = np.minimum(np.minimum(xx % cell, cell - 1 - xx % cell), np.minimum(yy % cell, cell - 1 - yy % cell))
+    rgb *= (1 - 0.15 * (d < 0.8))[..., None]
+    rgb *= (1 - 0.35 * scratches(s, s, 60, 172, (8, 40), 1, alpha=0.5))[..., None]
+    scuff = smoothstep(0.7, 0.9, noise(s, s, 2.0, 173))
+    rgb *= (1 - 0.12 * scuff)[..., None]
+    save("floor_vinyl.png", rgb)
+
+
+def hazard_floor():
+    """HCZ floor: dark worn concrete with oil stains, cracks and a drain grate per 2x2."""
+    s = 256
+    yy, xx = np.mgrid[0:s, 0:s].astype(np.float32)
+    h = 0.5 * noise(s, s, 2.3, 180)
+    rgb = col([0.3, 0.3, 0.29]) * (0.8 + 0.35 * noise(s, s, 2.0, 181))[..., None]
+    oil = smoothstep(0.66, 0.82, noise(s, s, 2.2, 182))
+    rgb *= (1 - 0.45 * oil)[..., None]
+    rust = smoothstep(0.75, 0.9, noise(s, s, 1.8, 183))
+    rgb = rgb * (1 - 0.3 * rust[..., None]) + col([0.25, 0.12, 0.05]) * (0.3 * rust)[..., None]
+    ridge = 1 - np.abs(2 * noise(s, s, 1.9, 184) - 1)
+    crack = smoothstep(0.975, 0.995, ridge)
+    rgb *= (1 - 0.6 * crack)[..., None]
+    h -= crack * 0.3
+    # Saw-cut expansion joints per game tile
+    joint = (np.minimum(xx % 128, 127 - xx % 128) < 1.0) | (np.minimum(yy % 128, 127 - yy % 128) < 1.0)
+    rgb[joint] *= 0.5
+    # Drain grate centred in one tile of the 2x2
+    gx, gy = np.abs(xx - 64), np.abs(yy - 64)
+    grate = (gx < 14) & (gy < 14)
+    slots = grate & ((xx % 4) < 2) & (gx < 12) & (gy < 12)
+    rgb[grate] = col([0.2, 0.2, 0.2])
+    rgb[slots] = col([0.03, 0.03, 0.03])
+    rgb *= shade(h, 2.5)[..., None]
+    save("floor_hazard.png", rgb)
 
 
 def door_metal():
@@ -1063,6 +1214,9 @@ if __name__ == "__main__":
     steel_floor()
     grating_floor()
     carpet_floor()
+    terrazzo_floor()
+    vinyl_floor()
+    hazard_floor()
     door_metal()
     for kind in ("standard", "security"):
         door_front(kind)

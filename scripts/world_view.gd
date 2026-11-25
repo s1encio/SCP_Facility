@@ -22,6 +22,9 @@ const MATERIALS := {
 	"tex_steel": "res://assets/textures/floor_steel.png",
 	"tex_grating": "res://assets/textures/floor_grating.png",
 	"tex_carpet": "res://assets/textures/floor_carpet.png",
+	"tex_terrazzo": "res://assets/textures/floor_terrazzo.png",
+	"tex_vinyl": "res://assets/textures/floor_vinyl.png",
+	"tex_hazard": "res://assets/textures/floor_hazard.png",
 	"tex_soil": "res://assets/textures/ground_soil.png",
 	"tex_rock": "res://assets/textures/terrain_rock.png",
 	"tex_foliage": "res://assets/textures/terrain_foliage.png",
@@ -121,7 +124,7 @@ func _ready() -> void:
 	move_child(_anim, -1)   # animated parts draw on top of the generator textures
 	_material.set_shader_parameter("show_grid", show_grid)
 	var caps: Array[Color] = []
-	for k in 12:
+	for k in 16:
 		caps.append(Defs.WALLS[k]["color"] if Defs.WALLS.has(k) else Color(0.4, 0.4, 0.4))
 	_material.set_shader_parameter("wall_caps", caps)
 	for param: String in MATERIALS:
@@ -143,6 +146,52 @@ func _ready() -> void:
 		if ResourceLoader.exists(LOGO_PATH):
 			_logo_tex = _mipmapped(LOGO_PATH)
 	refresh()
+
+
+static var _furn_cache := {}
+
+
+## Sprite for a furniture item (the lit variant for powered electronics).
+static func furn_tex(id: int, on: bool = false) -> Texture2D:
+	if not Defs.FURNITURE.has(id):
+		return null
+	var name: String = Defs.FURNITURE[id]["sprite"]
+	if on and int(Defs.FURNITURE[id]["power"]) > 0:
+		name += "_on"
+	if not _furn_cache.has(name):
+		var path := "res://assets/furniture/%s.png" % name
+		_furn_cache[name] = _mipmapped(path) if ResourceLoader.exists(path) else null
+	return _furn_cache[name]
+
+
+## Draws one item with its top-left tile at anchor. ghost = placement preview (no shadow, no lighting).
+func draw_furniture(ci: CanvasItem, anchor: Vector2i, id: int, rot: int, tint: Color = Color.WHITE,
+		ghost: bool = false, on: bool = false) -> void:
+	var tex := furn_tex(id, on)
+	if tex == null:
+		return
+	var t := float(Defs.TILE)
+	var base: Vector2 = Vector2(Defs.FURNITURE[id]["size"]) * t
+	var foot := Vector2(Defs.furn_size(id, rot)) * t
+	var center := Vector2(anchor) * t + foot / 2.0
+	var angle := rot * PI / 2.0
+	if not ghost:
+		# Soft drop shadow, always cast down-right whatever the rotation
+		for k in 2:
+			var off := Vector2(t * 0.05, t * 0.07) * (1.0 + k * 0.6)
+			ci.draw_set_transform(center + off, angle, Vector2.ONE)
+			ci.draw_texture_rect(tex, Rect2(-base / 2.0, base), false, Color(0, 0, 0, 0.28 - k * 0.1))
+	ci.draw_set_transform(center, angle, Vector2.ONE)
+	ci.draw_texture_rect(tex, Rect2(-base / 2.0, base), false, tint)
+	ci.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
+
+## Brightness for objects drawn over the map, matching the lamp light in rooms.
+func _furniture_tint(i: int) -> Color:
+	var l := float(facility.light[i]) / 255.0
+	var lo := 0.3 if facility.depth > 0 else 0.5
+	var v := clampf(lo + (1.0 - lo) * l * 1.3, lo, 1.0)
+	return Color(v, v, v * 0.97)
 
 
 ## Uses assets/textures/custom/<file> if you put your own image there, else the built-in one.
@@ -247,6 +296,13 @@ func _draw_decor(ci: CanvasItem) -> void:
 		return
 	var t := float(Defs.TILE)
 	var w := facility.width
+	for i in facility.furniture.size():
+		var fv := int(facility.furniture[i])
+		if fv == 0 or fv == Defs.FURN_PART:
+			continue
+		var fid := Defs.furn_id(fv)
+		draw_furniture(ci, Vector2i(i % w, i / w), fid, Defs.furn_rot(fv), _furniture_tint(i), false,
+			facility.power_state[i] == 1)
 	for i in facility.doors.size():
 		if facility.doors[i] == 0:
 			continue

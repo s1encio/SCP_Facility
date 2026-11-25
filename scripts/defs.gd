@@ -36,8 +36,8 @@ const GENERATOR_SIZE := 2
 const LAMP_POWER := 1
 const LAMP_RADIUS := 5.5
 
-enum Floor { GROUND, CONCRETE, TILE, REINFORCED, GRATING, CARPET }
-enum Wall { NONE, CONCRETE, REINFORCED, BRICK, TILED, STEEL, GLASS, PANEL, HEAVY, OFFICE }
+enum Floor { GROUND, CONCRETE, TILE, REINFORCED, GRATING, CARPET, TERRAZZO, VINYL, HAZARD }
+enum Wall { NONE, CONCRETE, REINFORCED, BRICK, TILED, STEEL, GLASS, PANEL, HEAVY, OFFICE, LAB, BLAST, ENTRANCE }
 enum Door { NONE, STANDARD, SECURITY, CONTAINMENT, KEYCARD }
 enum Terrain { OPEN, OBSTACLE, WATER }
 enum Zone { NONE, CORRIDOR, CONTAINMENT, DCLASS, OFFICE, LAB, SECURITY, MEDICAL, STORAGE }
@@ -50,7 +50,13 @@ const FLOORS := {
 	Floor.REINFORCED: {"name": "Reinforced Floor", "cost": 30, "color": Color(0.27, 0.31, 0.36)},
 	Floor.GRATING: {"name": "Steel Grating", "cost": 20, "color": Color(0.22, 0.22, 0.23)},
 	Floor.CARPET: {"name": "Office Carpet", "cost": 15, "color": Color(0.27, 0.31, 0.37)},
+	Floor.TERRAZZO: {"name": "EZ Terrazzo", "cost": 25, "color": Color(0.62, 0.6, 0.56)},
+	Floor.VINYL: {"name": "LCZ Vinyl", "cost": 10, "color": Color(0.7, 0.71, 0.7)},
+	Floor.HAZARD: {"name": "HCZ Concrete", "cost": 18, "color": Color(0.3, 0.3, 0.29)},
 }
+## Floors in tool order, grouped by zone style.
+const FLOOR_ORDER := [Floor.CONCRETE, Floor.TILE, Floor.VINYL, Floor.CARPET, Floor.TERRAZZO,
+	Floor.GRATING, Floor.HAZARD, Floor.REINFORCED]
 
 ## grade: strength, used for room requirements. color: the wall top (cap).
 const WALLS := {
@@ -67,15 +73,22 @@ const WALLS := {
 		"desc": "Riveted steel panels."},
 	Wall.REINFORCED: {"name": "Reinforced Wall", "cost": 80, "grade": 4, "color": Color(0.22, 0.235, 0.25),
 		"desc": "Heavy containment-grade wall."},
-	Wall.PANEL: {"name": "Light Zone Panels", "cost": 35, "grade": 2, "color": Color(0.62, 0.62, 0.6),
+	Wall.PANEL: {"name": "LCZ Panel Wall", "cost": 35, "grade": 2, "color": Color(0.62, 0.62, 0.6),
 		"desc": "White enamel panels with a black band. Clean light-zone corridors."},
-	Wall.HEAVY: {"name": "Heavy Zone Wall", "cost": 65, "grade": 3, "color": Color(0.2, 0.2, 0.21),
+	Wall.HEAVY: {"name": "HCZ Pipe Wall", "cost": 65, "grade": 3, "color": Color(0.2, 0.2, 0.21),
 		"desc": "Dark poured concrete lined with pipes. Grim but sturdy."},
-	Wall.OFFICE: {"name": "Office Wall", "cost": 20, "grade": 1, "color": Color(0.5, 0.45, 0.38),
+	Wall.OFFICE: {"name": "EZ Office Wall", "cost": 20, "grade": 1, "color": Color(0.5, 0.45, 0.38),
 		"desc": "Wallpaper over wood panelling. For offices and lounges."},
+	Wall.LAB: {"name": "LCZ Lab Wall", "cost": 45, "grade": 2, "color": Color(0.68, 0.69, 0.7),
+		"desc": "Washable white upper wall, grey lower half and a blue guide stripe."},
+	Wall.BLAST: {"name": "HCZ Blast Wall", "cost": 95, "grade": 4, "color": Color(0.17, 0.17, 0.18),
+		"desc": "Bolted armour plate over a hazard-striped kickplate. Containment-grade."},
+	Wall.ENTRANCE: {"name": "EZ Wall", "cost": 40, "grade": 2, "color": Color(0.6, 0.57, 0.52),
+		"desc": "Warm plaster with a wooden rail and recessed light strip. Lobbies and offices."},
 }
-const WALL_ORDER := [Wall.BRICK, Wall.OFFICE, Wall.CONCRETE, Wall.PANEL, Wall.TILED, Wall.GLASS,
-	Wall.STEEL, Wall.HEAVY, Wall.REINFORCED]
+## Tool order: generic, then Entrance Zone, Light Containment Zone, Heavy Containment Zone.
+const WALL_ORDER := [Wall.BRICK, Wall.CONCRETE, Wall.GLASS, Wall.OFFICE, Wall.ENTRANCE,
+	Wall.PANEL, Wall.LAB, Wall.TILED, Wall.STEEL, Wall.HEAVY, Wall.BLAST, Wall.REINFORCED]
 
 ## grade:   security level, used for room requirements (higher = more secure)
 ## width:   tiles the door spans along the wall (gates are 3 wide)
@@ -150,9 +163,92 @@ static func cell_value(cell: Dictionary) -> int:
 		+ int(DOORS[cell["door"]]["cost"])
 	if int(cell.get("cable", 0)) != 0:
 		v += CABLE_COST
+	var fv := int(cell.get("furniture", 0))
+	if fv != 0 and fv != FURN_PART:
+		v += int(FURNITURE.get(fv & 63, {"cost": 0})["cost"])
 	match int(cell.get("object", 0)):
 		Obj.LAMP:
 			v += LAMP_COST
 		Obj.GENERATOR:
 			v += GENERATOR_COST
 	return v
+
+
+
+# ---------------------------------------------------------------- furniture
+## Furniture layer value: 0 = none, FURN_PART = covered by a bigger item,
+## otherwise (rotation << 6) | id on the item's top-left tile.
+const FURN_PART := 255
+
+enum Furn { NONE, DESK, CHAIR, TABLE, COMPUTER, CABINET, BED, LOCKER, SERVER, PLANT, VENDING,
+	LAB_BENCH, CRATE, SOFA, TOILET, SHELF, MED_BED, CONSOLE, COOLER, BARREL }
+
+## size: tiles at rotation 0 (x across, y down). power: units drawn when connected.
+const FURNITURE := {
+	Furn.DESK: {"name": "Desk", "size": Vector2i(2, 1), "cost": 120, "power": 0, "sprite": "desk",
+		"desc": "Office desk with paperwork."},
+	Furn.CHAIR: {"name": "Office Chair", "size": Vector2i(1, 1), "cost": 40, "power": 0, "sprite": "chair",
+		"desc": "Swivel chair. Faces down at rotation 0 (R to rotate)."},
+	Furn.TABLE: {"name": "Table", "size": Vector2i(2, 2), "cost": 100, "power": 0, "sprite": "table",
+		"desc": "Meeting or canteen table."},
+	Furn.COMPUTER: {"name": "Computer", "size": Vector2i(1, 1), "cost": 350, "power": 2, "sprite": "computer",
+		"desc": "Workstation with a CRT terminal. Screen lights up when powered."},
+	Furn.CABINET: {"name": "Filing Cabinet", "size": Vector2i(1, 1), "cost": 60, "power": 0, "sprite": "cabinet",
+		"desc": "Four drawers of classified paperwork."},
+	Furn.BED: {"name": "Cot", "size": Vector2i(1, 2), "cost": 80, "power": 0, "sprite": "bed",
+		"desc": "Metal-frame cot. D-class cells need one."},
+	Furn.LOCKER: {"name": "Locker", "size": Vector2i(1, 1), "cost": 70, "power": 0, "sprite": "locker",
+		"desc": "Steel personnel locker."},
+	Furn.SERVER: {"name": "Server Rack", "size": Vector2i(1, 1), "cost": 600, "power": 4, "sprite": "server",
+		"desc": "Database node. LEDs blink when powered."},
+	Furn.PLANT: {"name": "Potted Plant", "size": Vector2i(1, 1), "cost": 30, "power": 0, "sprite": "plant",
+		"desc": "Somebody has to water it."},
+	Furn.VENDING: {"name": "Vending Machine", "size": Vector2i(1, 1), "cost": 250, "power": 2, "sprite": "vending",
+		"desc": "Snacks and soda. Front lights up when powered."},
+	Furn.LAB_BENCH: {"name": "Lab Bench", "size": Vector2i(2, 1), "cost": 220, "power": 0, "sprite": "lab_bench",
+		"desc": "Epoxy bench with a microscope, glassware and a sink. Research labs need one."},
+	Furn.CRATE: {"name": "Supply Crate", "size": Vector2i(1, 1), "cost": 50, "power": 0, "sprite": "crate",
+		"desc": "Wooden supply crate."},
+	Furn.SOFA: {"name": "Sofa", "size": Vector2i(2, 1), "cost": 150, "power": 0, "sprite": "sofa",
+		"desc": "Worn leather sofa for the break room."},
+	Furn.TOILET: {"name": "Toilet", "size": Vector2i(1, 1), "cost": 90, "power": 0, "sprite": "toilet",
+		"desc": "Stainless steel toilet."},
+	Furn.SHELF: {"name": "Shelving", "size": Vector2i(2, 1), "cost": 90, "power": 0, "sprite": "shelf",
+		"desc": "Metal shelving with boxes. Storage rooms need shelving or crates."},
+	Furn.MED_BED: {"name": "Medical Bed", "size": Vector2i(1, 2), "cost": 260, "power": 0, "sprite": "med_bed",
+		"desc": "Hospital bed with an IV stand. Medical bays need one."},
+	Furn.CONSOLE: {"name": "Control Console", "size": Vector2i(2, 1), "cost": 900, "power": 3, "sprite": "console",
+		"desc": "CCTV monitors and door controls. Security posts need one."},
+	Furn.COOLER: {"name": "Water Cooler", "size": Vector2i(1, 1), "cost": 40, "power": 0, "sprite": "cooler",
+		"desc": "Office water cooler."},
+	Furn.BARREL: {"name": "Hazard Barrel", "size": Vector2i(1, 1), "cost": 45, "power": 0, "sprite": "barrel",
+		"desc": "Sealed drum of something you should not open."},
+}
+const FURN_ORDER := [Furn.DESK, Furn.CHAIR, Furn.COMPUTER, Furn.CABINET, Furn.TABLE, Furn.SOFA, Furn.PLANT,
+	Furn.COOLER, Furn.VENDING, Furn.LOCKER, Furn.BED, Furn.TOILET, Furn.MED_BED, Furn.LAB_BENCH,
+	Furn.SERVER, Furn.CONSOLE, Furn.SHELF, Furn.CRATE, Furn.BARREL]
+
+## Furniture each room type needs to be operational: list of alternatives per requirement.
+## e.g. Office needs a desk AND a computer AND a chair.
+const ROOM_FURNITURE := {
+	Zone.OFFICE: [[Furn.DESK], [Furn.COMPUTER], [Furn.CHAIR]],
+	Zone.DCLASS: [[Furn.BED]],
+	Zone.LAB: [[Furn.LAB_BENCH], [Furn.COMPUTER]],
+	Zone.SECURITY: [[Furn.CONSOLE]],
+	Zone.MEDICAL: [[Furn.MED_BED]],
+	Zone.STORAGE: [[Furn.SHELF, Furn.CRATE]],
+}
+
+
+static func furn_id(v: int) -> int:
+	return 0 if v == 0 or v == FURN_PART else v & 63
+
+
+static func furn_rot(v: int) -> int:
+	return (v >> 6) & 3
+
+
+## Footprint of an item in tiles at a rotation (odd rotations swap width and height).
+static func furn_size(id: int, rot: int) -> Vector2i:
+	var s: Vector2i = FURNITURE[id]["size"] if FURNITURE.has(id) else Vector2i.ONE
+	return Vector2i(s.y, s.x) if rot % 2 == 1 else s

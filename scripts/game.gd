@@ -2,13 +2,14 @@ extends Node2D
 ## Main controller: owns the facility, handles build tools, money, undo and save/load.
 ## Starts from GameState.pending_new / pending_load (set by the menus).
 
-enum Tool { INSPECT, FLOOR, WALL, DOOR, ZONE, ERASE, LIFT, POWER }
+enum Tool { INSPECT, FLOOR, WALL, DOOR, ZONE, ERASE, LIFT, POWER, FURNITURE }
 enum MapMode { BUILD, ZONES, POWER }
-enum Erase { STRUCTURES, ZONES, FLOORS, ALL, TERRAIN, POWER }
+enum Erase { STRUCTURES, ZONES, FLOORS, ALL, TERRAIN, POWER, FURNITURE }
 
 const TOOL_INFO := [
 	["Inspect", "1", "inspect"], ["Floor", "2", "floor"], ["Wall", "3", "wall"], ["Door", "4", "door"],
 	["Zones", "5", "zones"], ["Erase", "6", "erase"], ["Lift", "7", "lift"], ["Power", "8", "power"],
+	["Furniture", "9", "furniture"],
 ]
 const DEFAULT_SUBTYPE := {
 	Tool.INSPECT: 0,
@@ -19,6 +20,7 @@ const DEFAULT_SUBTYPE := {
 	Tool.ERASE: Erase.STRUCTURES,
 	Tool.LIFT: Defs.LIFT_PERSONNEL,
 	Tool.POWER: Defs.PowerTool.CABLE,
+	Tool.FURNITURE: Defs.Furn.DESK,
 }
 const MAX_UNDO := 100
 
@@ -41,6 +43,8 @@ var _undo: Array[Dictionary] = []
 var _dirty := false
 ## Map mode chosen by the player. The Zones and Power tools switch to their mode while in use.
 var map_mode: int = MapMode.BUILD
+## Rotation (0-3, quarter turns clockwise) for the furniture tool. R rotates.
+var furn_rot := 0
 
 var view: WorldView
 var overlay: Overlay
@@ -219,15 +223,15 @@ func _subtype_options(t: int) -> Array:
 	var out: Array = []
 	match t:
 		Tool.FLOOR:
-			for k: int in [Defs.Floor.CONCRETE, Defs.Floor.TILE, Defs.Floor.CARPET, Defs.Floor.GRATING, Defs.Floor.REINFORCED]:
+			for k: int in Defs.FLOOR_ORDER:
 				var d: Dictionary = Defs.FLOORS[k]
-				out.append({"id": k, "label": "%s  $%d" % [d["name"], d["cost"]], "color": d["color"],
-					"tooltip": "Drag to fill a rectangle."})
+				out.append({"id": k, "label": d["name"], "color": d["color"],
+					"tooltip": "%s  $%d per tile.  Drag to fill a rectangle." % [d["name"], d["cost"]]})
 		Tool.WALL:
 			for k: int in Defs.WALL_ORDER:
 				var d: Dictionary = Defs.WALLS[k]
-				out.append({"id": k, "label": "%s  $%d" % [d["name"], d["cost"]], "color": d["color"],
-					"tooltip": "%s Strength %d.  Drag to build a rectangular outline (or a straight line)." % [d["desc"], d["grade"]]})
+				out.append({"id": k, "label": String(d["name"]).replace(" Wall", ""), "color": d["color"],
+					"tooltip": "%s  $%d per tile, strength %d.\n%s\nDrag to build a rectangular outline (or a straight line)." % [d["name"], d["cost"], d["grade"], d["desc"]]})
 		Tool.DOOR:
 			for k: int in Defs.DOOR_ORDER:
 				var d: Dictionary = Defs.DOORS[k]
@@ -251,6 +255,8 @@ func _subtype_options(t: int) -> Array:
 				{"id": Erase.FLOORS, "label": "Floors", "color": Color(0.8, 0.3, 0.3)},
 				{"id": Erase.POWER, "label": "Power", "color": Color(0.95, 0.75, 0.2),
 					"tooltip": "Removes cables, lamps and generators."},
+				{"id": Erase.FURNITURE, "label": "Furniture", "color": Color(0.6, 0.45, 0.3),
+					"tooltip": "Removes furniture and decorations."},
 				{"id": Erase.ALL, "label": "Everything", "color": Color(1.0, 0.2, 0.2)},
 				_terrain_erase_option(),
 			]
@@ -270,6 +276,16 @@ func _subtype_options(t: int) -> Array:
 					"color": Color(0.8, 0.3, 0.2),
 					"tooltip": "Produces %d power for the cable network it touches." % Defs.GENERATOR_OUTPUT},
 			]
+		Tool.FURNITURE:
+			for k: int in Defs.FURN_ORDER:
+				var d: Dictionary = Defs.FURNITURE[k]
+				var sz: Vector2i = d["size"]
+				var tip := "%s  %dx%d  $%d\n%s" % [d["name"], sz.x, sz.y, d["cost"], d["desc"]]
+				if int(d["power"]) > 0:
+					tip += "\nUses %d power (cable on or next to it)." % d["power"]
+				tip += "\nR to rotate."
+				out.append({"id": k, "label": d["name"], "icon": WorldView.furn_tex(k), "tooltip": tip,
+					"color": Color(0.6, 0.45, 0.3)})
 	return out
 
 
@@ -302,6 +318,12 @@ func _cells_for(a: Vector2i, b: Vector2i) -> Array[Vector2i]:
 		var size := Defs.lift_size(subtype)
 		for dy in size:
 			for dx in size:
+				cells.append(b + Vector2i(dx, dy))
+		return cells
+	if tool == Tool.FURNITURE:
+		var fs := Defs.furn_size(subtype, furn_rot)
+		for dy in fs.y:
+			for dx in fs.x:
 				cells.append(b + Vector2i(dx, dy))
 		return cells
 	if tool == Tool.POWER:
@@ -338,19 +360,24 @@ func plan_action(a: Vector2i, b: Vector2i) -> Dictionary:
 		return _plan_lift(b, subtype)
 	if tool == Tool.POWER and subtype == Defs.PowerTool.GENERATOR:
 		return _plan_generator(b)
+	if tool == Tool.FURNITURE:
+		return _plan_furniture(b, subtype, furn_rot)
 	var changes: Array[Dictionary] = []
 	var blocked: Array[Vector2i] = []
 	var cost := 0
 	var cells := _cells_for(a, b)
 	var erasing_structures := tool == Tool.ERASE and (subtype == Erase.STRUCTURES or subtype == Erase.ALL)
 	var erasing_power := tool == Tool.ERASE and (subtype == Erase.POWER or subtype == Erase.ALL)
+	# Furniture goes with its floor, and with the Furniture / Everything erase modes
+	var erasing_furniture := tool == Tool.ERASE and (subtype == Erase.FURNITURE or subtype == Erase.ALL \
+		or subtype == Erase.FLOORS)
 	if tool == Tool.DOOR and subtype == Defs.Door.CONTAINMENT and not cells.is_empty():
 		var gate := facility.gate_cells_at(cells[0], int(Defs.DOORS[Defs.Door.CONTAINMENT]["width"]))
 		if gate.is_empty():
 			blocked.append(cells[0])
 			return {"changes": changes, "cost": 0, "blocked": blocked}
 		cells = gate
-	if erasing_structures or erasing_power:
+	if erasing_structures or erasing_power or erasing_furniture:
 		# Gates and generators are removed as a whole
 		var seen := {}
 		for c in cells:
@@ -365,6 +392,10 @@ func plan_action(a: Vector2i, b: Vector2i) -> Dictionary:
 					for dy in Defs.GENERATOR_SIZE:
 						for dx in Defs.GENERATOR_SIZE:
 							extra.append(g + Vector2i(dx, dy))
+			if erasing_furniture:
+				var fa := facility.furniture_anchor(c)
+				if fa.x >= 0:
+					extra.append_array(facility.furniture_tiles(fa))
 			for e in extra:
 				if not seen.has(e):
 					seen[e] = true
@@ -395,7 +426,7 @@ func plan_action(a: Vector2i, b: Vector2i) -> Dictionary:
 				if tool != Tool.ZONE:
 					blocked.append(c)
 				continue
-			if on_generator and (tool == Tool.WALL or tool == Tool.DOOR):
+			if (on_generator or int(before["furniture"]) != 0) and (tool == Tool.WALL or tool == Tool.DOOR):
 				blocked.append(c)
 				continue
 			if facility.is_blocked(c):
@@ -437,6 +468,8 @@ func plan_action(a: Vector2i, b: Vector2i) -> Dictionary:
 				if erasing_power:
 					after["cable"] = 0
 					after["object"] = 0
+				if erasing_furniture:
+					after["furniture"] = 0
 				if subtype == Erase.ZONES or subtype == Erase.ALL:
 					after["zone"] = 0
 				if (subtype == Erase.FLOORS or subtype == Erase.ALL) and not on_lift:
@@ -545,11 +578,43 @@ func _plan_generator(anchor: Vector2i) -> Dictionary:
 	return {"changes": changes, "cost": cost, "blocked": blocked}
 
 
+## A furniture item at `anchor` with the given rotation, on the current level.
+func _plan_furniture(anchor: Vector2i, id: int, rot: int) -> Dictionary:
+	var changes: Array[Dictionary] = []
+	var blocked: Array[Vector2i] = []
+	var size := Defs.furn_size(id, rot)
+	var cost := int(Defs.FURNITURE[id]["cost"])
+	for dy in size.y:
+		for dx in size.x:
+			var c := anchor + Vector2i(dx, dy)
+			if not facility.in_bounds(c):
+				blocked.append(c)
+				continue
+			var before := facility.get_cell(c)
+			var obj := int(before["object"])
+			if int(before["floor"]) == 0 or facility.is_blocked(c) or facility.is_solid(c) or before["lift"] != 0 \
+					or obj == Defs.Obj.GENERATOR or obj == Defs.Obj.GEN_PART or int(before["furniture"]) != 0:
+				blocked.append(c)
+				continue
+			var after := before.duplicate()
+			after["furniture"] = (rot << 6) | id if dx == 0 and dy == 0 else Defs.FURN_PART
+			changes.append({"level": level, "cell": c, "before": before, "after": after})
+	if not blocked.is_empty():
+		changes.clear()
+		for dy in size.y:
+			for dx in size.x:
+				var c := anchor + Vector2i(dx, dy)
+				if not blocked.has(c):
+					blocked.append(c)
+		return {"changes": changes, "cost": 0, "blocked": blocked}
+	return {"changes": changes, "cost": cost, "blocked": blocked}
+
+
 static func _same_cell(a: Dictionary, b: Dictionary) -> bool:
 	return a["floor"] == b["floor"] and a["wall"] == b["wall"] \
 		and a["door"] == b["door"] and a["zone"] == b["zone"] and a["terrain"] == b["terrain"] \
 		and a.get("lift", 0) == b.get("lift", 0) and a.get("cable", 0) == b.get("cable", 0) \
-		and a.get("object", 0) == b.get("object", 0)
+		and a.get("object", 0) == b.get("object", 0) and a.get("furniture", 0) == b.get("furniture", 0)
 
 
 ## Plans and applies an action. Returns true if anything was built.
@@ -598,6 +663,8 @@ func _blocked_reason(c: Vector2i) -> String:
 	if tool == Tool.LIFT:
 		var size := Defs.lift_size(subtype)
 		return "A lift needs a clear %dx%d area on every level (no walls, doors, objects, water or surface obstacles)." % [size, size]
+	if tool == Tool.FURNITURE:
+		return "Furniture goes on built floor, clear of walls, doors, lifts, generators and other furniture."
 	if tool == Tool.POWER:
 		match subtype:
 			Defs.PowerTool.LAMP:
@@ -616,6 +683,13 @@ func _blocked_reason(c: Vector2i) -> String:
 	if tool == Tool.DOOR and subtype == Defs.Door.CONTAINMENT:
 		return "A containment gate needs 2 straight wall tiles, away from corners."
 	return "Doors must be placed in a wall, between two wall segments."
+
+
+func rotate_furniture() -> void:
+	furn_rot = (furn_rot + 1) % 4
+	if tool == Tool.FURNITURE:
+		hud.flash("Rotated %d°" % (furn_rot * 90))
+	_update_plan()
 
 
 func _after_change() -> void:
@@ -669,8 +743,10 @@ func _unhandled_input(event: InputEvent) -> void:
 			set_level(level - 1)
 		elif k.keycode == KEY_PAGEDOWN:
 			set_level(level + 1)
-		elif k.keycode >= KEY_1 and k.keycode <= KEY_8:
+		elif k.keycode >= KEY_1 and k.keycode <= KEY_9:
 			select_tool(k.keycode - KEY_1)
+		elif k.keycode == KEY_R:
+			rotate_furniture()
 		elif k.keycode == KEY_Q:
 			_cycle_subtype(-1)
 		elif k.keycode == KEY_E:
@@ -751,7 +827,7 @@ func _update_cursor_text() -> void:
 			if tool == Tool.LIFT:
 				var size := Defs.lift_size(subtype)
 				text = "Needs clear %dx%d on all levels" % [size, size]
-			elif tool == Tool.POWER:
+			elif tool == Tool.POWER or tool == Tool.FURNITURE:
 				text = "Can't place here"
 			elif facility.is_lift(blocked[0]):
 				text = "Lift shaft"
@@ -792,6 +868,10 @@ func _draw_overlay(ci: CanvasItem) -> void:
 			ci.draw_rect(Rect2(Vector2(c) * t, Vector2(t, t)), fill)
 		for c: Vector2i in _plan["blocked"]:
 			ci.draw_rect(Rect2(Vector2(c) * t, Vector2(t, t)), Color(1, 0.2, 0.2, 0.35))
+		if tool == Tool.FURNITURE and _hover_valid:
+			# Ghost of the item, rotated, so you can see which way it faces
+			var ok: bool = not (_plan["changes"] as Array).is_empty()
+			view.draw_furniture(ci, _clamped_hover(), subtype, furn_rot, Color(1, 1, 1, 0.75) if ok else Color(1, 0.4, 0.4, 0.5), true)
 		if _dragging:
 			var a := _drag_start
 			var b := _clamped_hover()
@@ -834,6 +914,8 @@ func _tool_color() -> Color:
 			return Color(0.95, 0.75, 0.2)
 		Tool.POWER:
 			return Color(1.0, 0.85, 0.3)
+		Tool.FURNITURE:
+			return Color(0.75, 0.6, 0.4)
 	return Color.WHITE
 
 
@@ -897,6 +979,15 @@ func _update_info() -> void:
 		elif c["terrain"] == Defs.Terrain.WATER:
 			lines.append("[color=#6fa8d6]WATER[/color]  [color=#7d7e79](UNBUILDABLE)[/color]")
 		lines.append(_kv("FLOOR", String(Defs.FLOORS[c["floor"]]["name"]).to_upper()))
+		var fa := facility.furniture_anchor(_hover)
+		if fa.x >= 0:
+			var fv := int(facility.furniture[facility.idx(fa)])
+			var fd: Dictionary = Defs.FURNITURE[Defs.furn_id(fv)]
+			var fstate := ""
+			if int(fd["power"]) > 0:
+				var fps := int(facility.power_state[facility.idx(fa)])
+				fstate = "  [color=#7fbf6a]POWERED[/color]" if fps == 1 else "  [color=#d9534f]NO POWER[/color]"
+			lines.append(_kv("ITEM", String(fd["name"]).to_upper()) + fstate)
 		if c["wall"] != 0:
 			lines.append(_kv("WALL", String(Defs.WALLS[c["wall"]]["name"]).to_upper()))
 		if c["door"] != 0:
@@ -917,7 +1008,7 @@ func _update_info() -> void:
 					lines.append("[color=#e0716c]  ! %s[/color]" % issue)
 
 	lines.append("")
-	lines.append("[color=#5d5e5a][font_size=13]LMB BUILD  RMB/ESC CANCEL  WASD PAN\nWHEEL ZOOM  Q/E VARIANT  CTRL+Z UNDO\nTAB MAP MODE  PGUP/PGDN LEVEL  G GRID\nF5 SAVE  ESC MENU[/font_size][/color]")
+	lines.append("[color=#5d5e5a][font_size=13]LMB BUILD  RMB/ESC CANCEL  WASD PAN\nWHEEL ZOOM  Q/E VARIANT  CTRL+Z UNDO\nTAB MAP MODE  PGUP/PGDN LEVEL  G GRID\nR ROTATE  F5 SAVE  ESC MENU[/font_size][/color]")
 	hud.set_info("\n".join(lines))
 
 

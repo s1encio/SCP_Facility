@@ -21,6 +21,8 @@ var lifts := PackedByteArray()
 var cables := PackedByteArray()
 ## Defs.Obj values: lamps, generators (top-left tile) and generator parts.
 var objects := PackedByteArray()
+## Furniture and decorations: see Defs.FURN_PART / Defs.furn_id / Defs.furn_rot.
+var furniture := PackedByteArray()
 
 # Computed by PowerGrid (not saved)
 ## Per tile: 0 = no powered device here, 1 = device powered, 2 = device without power
@@ -60,6 +62,8 @@ func _init(w: int = Defs.MAP_W, h: int = Defs.MAP_H) -> void:
 	cables.fill(0)
 	objects.resize(n)
 	objects.fill(0)
+	furniture.resize(n)
+	furniture.fill(0)
 	power_state.resize(n)
 	power_state.fill(0)
 	cable_status.resize(n)
@@ -85,7 +89,7 @@ func idx(c: Vector2i) -> int:
 func get_cell(c: Vector2i) -> Dictionary:
 	var i := idx(c)
 	return {"floor": floors[i], "wall": walls[i], "door": doors[i], "zone": zones[i], "terrain": terrain[i],
-		"lift": lifts[i], "cable": cables[i], "object": objects[i]}
+		"lift": lifts[i], "cable": cables[i], "object": objects[i], "furniture": furniture[i]}
 
 
 func set_cell(c: Vector2i, d: Dictionary) -> void:
@@ -98,6 +102,7 @@ func set_cell(c: Vector2i, d: Dictionary) -> void:
 	lifts[i] = d.get("lift", lifts[i])
 	cables[i] = d.get("cable", cables[i])
 	objects[i] = d.get("object", objects[i])
+	furniture[i] = d.get("furniture", furniture[i])
 
 
 func is_solid(c: Vector2i) -> bool:
@@ -145,6 +150,40 @@ func generator_anchor(c: Vector2i) -> Vector2i:
 		if in_bounds(a) and objects[idx(a)] == Defs.Obj.GENERATOR:
 			return a
 	return Vector2i(-1, -1)
+
+
+## Top-left tile of the furniture item covering c, or (-1, -1).
+func furniture_anchor(c: Vector2i) -> Vector2i:
+	if not in_bounds(c):
+		return Vector2i(-1, -1)
+	var v := int(furniture[idx(c)])
+	if v == 0:
+		return Vector2i(-1, -1)
+	if v != Defs.FURN_PART:
+		return c
+	for dy in range(0, -3, -1):
+		for dx in range(0, -3, -1):
+			var a := c + Vector2i(dx, dy)
+			if not in_bounds(a):
+				continue
+			var av := int(furniture[idx(a)])
+			if av == 0 or av == Defs.FURN_PART:
+				continue
+			var size := Defs.furn_size(Defs.furn_id(av), Defs.furn_rot(av))
+			if -dx < size.x and -dy < size.y:
+				return a
+	return Vector2i(-1, -1)
+
+
+## Tiles covered by the furniture item anchored at a.
+func furniture_tiles(a: Vector2i) -> Array[Vector2i]:
+	var out: Array[Vector2i] = []
+	var v := int(furniture[idx(a)])
+	var size := Defs.furn_size(Defs.furn_id(v), Defs.furn_rot(v))
+	for dy in size.y:
+		for dx in size.x:
+			out.append(a + Vector2i(dx, dy))
+	return out
 
 
 ## Builds an empty sublevel under `surface`: same size and location, solid bedrock everywhere.
@@ -326,6 +365,29 @@ func _evaluate_room(room: Dictionary) -> Array[String]:
 			brightest = maxi(brightest, int(light[idx(c)]))
 		if brightest < 60:
 			issues.append("Too dark: needs powered lamps")
+	# Furniture the room type needs (any item touching one of the room's tiles counts)
+	var needs: Array = Defs.ROOM_FURNITURE.get(int(room["zone"]), [])
+	if not needs.is_empty():
+		var present := {}
+		for c in cells:
+			if furniture[idx(c)] == 0:
+				continue
+			var fa := furniture_anchor(c)
+			if fa.x >= 0:
+				present[Defs.furn_id(int(furniture[idx(fa)]))] = true
+		var missing: Array[String] = []
+		for options: Array in needs:
+			var ok := false
+			for o: int in options:
+				if present.has(o):
+					ok = true
+			if not ok:
+				var names: Array[String] = []
+				for o: int in options:
+					names.append(String(Defs.FURNITURE[o]["name"]))
+				missing.append(" or ".join(names))
+		if not missing.is_empty():
+			issues.append("Needs furniture: %s" % ", ".join(missing))
 	return issues
 
 
@@ -343,6 +405,7 @@ func to_dict() -> Dictionary:
 		"lifts": Marshalls.raw_to_base64(lifts),
 		"cables": Marshalls.raw_to_base64(cables),
 		"objects": Marshalls.raw_to_base64(objects),
+		"furniture": Marshalls.raw_to_base64(furniture),
 	}
 
 
@@ -357,7 +420,7 @@ static func from_dict(d: Dictionary) -> Facility:
 	}
 	if d.has("terrain"):
 		layers["terrain"] = Marshalls.base64_to_raw(d["terrain"])
-	for key: String in ["lifts", "cables", "objects"]:
+	for key: String in ["lifts", "cables", "objects", "furniture"]:
 		if d.has(key):
 			layers[key] = Marshalls.base64_to_raw(d[key])
 	f.depth = int(d.get("depth", 0))
@@ -379,6 +442,8 @@ static func from_dict(d: Dictionary) -> Facility:
 		f.cables = layers["cables"]
 	if layers.has("objects"):
 		f.objects = layers["objects"]
+	if layers.has("furniture"):
+		f.furniture = layers["furniture"]
 	f.recompute_rooms()
 	return f
 

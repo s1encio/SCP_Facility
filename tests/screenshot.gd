@@ -47,7 +47,7 @@ func _initialize() -> void:
 	# Clear the whole build area of rock first
 	_clear(game, c + Vector2i(-15, -8), c + Vector2i(22, 7))
 	# Corridor
-	_b(game, T.FLOOR, Defs.Floor.CONCRETE, c + Vector2i(-10, 2), c + Vector2i(10, 4))
+	_b(game, T.FLOOR, Defs.Floor.TERRAZZO, c + Vector2i(-10, 2), c + Vector2i(10, 4))
 	_b(game, T.ZONE, Defs.Zone.CORRIDOR, c + Vector2i(-10, 2), c + Vector2i(10, 4))
 	# Containment cell: reinforced walls, 3-wide gate
 	_b(game, T.FLOOR, Defs.Floor.REINFORCED, c + Vector2i(-8, -4), c + Vector2i(-4, 0))
@@ -56,7 +56,7 @@ func _initialize() -> void:
 	_b(game, T.DOOR, Defs.Door.CONTAINMENT, c + Vector2i(-6, 1), c + Vector2i(-6, 1))
 	# Research lab: clean tile walls with an observation window
 	_b(game, T.FLOOR, Defs.Floor.TILE, c + Vector2i(0, -4), c + Vector2i(6, 0))
-	_b(game, T.WALL, Defs.Wall.TILED, c + Vector2i(-1, -5), c + Vector2i(7, 1))
+	_b(game, T.WALL, Defs.Wall.LAB, c + Vector2i(-1, -5), c + Vector2i(7, 1))
 	_b(game, T.WALL, Defs.Wall.GLASS, c + Vector2i(1, 1), c + Vector2i(2, 1))
 	_b(game, T.WALL, Defs.Wall.GLASS, c + Vector2i(4, 1), c + Vector2i(5, 1))
 	_b(game, T.ZONE, Defs.Zone.LAB, c + Vector2i(0, -4), c + Vector2i(6, 0))
@@ -71,7 +71,7 @@ func _initialize() -> void:
 	_b(game, T.WALL, Defs.Wall.STEEL, c + Vector2i(15, -5), c + Vector2i(20, 1))
 	_b(game, T.ZONE, Defs.Zone.STORAGE, c + Vector2i(16, -4), c + Vector2i(19, 0))
 	_b(game, T.DOOR, Defs.Door.STANDARD, c + Vector2i(17, 1), c + Vector2i(17, 1))
-	_b(game, T.FLOOR, Defs.Floor.CONCRETE, c + Vector2i(11, 2), c + Vector2i(18, 4))
+	_b(game, T.FLOOR, Defs.Floor.TERRAZZO, c + Vector2i(11, 2), c + Vector2i(18, 4))
 	_b(game, T.ZONE, Defs.Zone.CORRIDOR, c + Vector2i(11, 2), c + Vector2i(18, 4))
 	_b(game, T.POWER, P.GENERATOR, c + Vector2i(16, -4), c + Vector2i(16, -4))
 	_b(game, T.POWER, P.GENERATOR, c + Vector2i(18, -4), c + Vector2i(18, -4))
@@ -85,8 +85,31 @@ func _initialize() -> void:
 	# Cables: generators -> trunk along the corridor -> doors, lamps, lifts
 	for seg in [[Vector2i(18, -2), Vector2i(17, 4)], [Vector2i(20, 4), Vector2i(-12, 4)],
 			[Vector2i(20, 4), Vector2i(20, 3)], [Vector2i(-6, 4), Vector2i(-6, -2)],
-			[Vector2i(3, 4), Vector2i(3, -2)], [Vector2i(10, 4), Vector2i(10, -2)]]:
+			[Vector2i(3, 4), Vector2i(3, -2)], [Vector2i(10, 4), Vector2i(10, -2)],
+			[Vector2i(3, -2), Vector2i(6, -4)], [Vector2i(10, -2), Vector2i(11, -4)], [Vector2i(7, 4), Vector2i(7, 3)]]:
 		_b(game, T.POWER, P.CABLE, c + seg[0], c + seg[1])
+	# Furniture: [item, position, rotation]
+	for it in [
+			# Lab
+			[Defs.Furn.LAB_BENCH, Vector2i(0, -4), 0], [Defs.Furn.LAB_BENCH, Vector2i(0, -2), 2],
+			[Defs.Furn.COMPUTER, Vector2i(6, -4), 0], [Defs.Furn.CHAIR, Vector2i(6, -3), 2],
+			[Defs.Furn.SERVER, Vector2i(5, -4), 0], [Defs.Furn.CABINET, Vector2i(0, 0), 0],
+			[Defs.Furn.PLANT, Vector2i(6, 0), 0],
+			# Office
+			[Defs.Furn.DESK, Vector2i(9, -4), 0], [Defs.Furn.COMPUTER, Vector2i(11, -4), 0],
+			[Defs.Furn.CHAIR, Vector2i(9, -3), 2], [Defs.Furn.CHAIR, Vector2i(11, -3), 2],
+			[Defs.Furn.CABINET, Vector2i(12, -4), 0], [Defs.Furn.SOFA, Vector2i(9, 0), 2],
+			[Defs.Furn.PLANT, Vector2i(12, 0), 0], [Defs.Furn.COOLER, Vector2i(12, -2), 0],
+			# Generator room (storage)
+			[Defs.Furn.SHELF, Vector2i(18, 0), 2], [Defs.Furn.CRATE, Vector2i(16, -1), 0],
+			[Defs.Furn.BARREL, Vector2i(19, -1), 0], [Defs.Furn.BARREL, Vector2i(16, 0), 0],
+			# Corridor
+			[Defs.Furn.VENDING, Vector2i(7, 2), 0], [Defs.Furn.COOLER, Vector2i(6, 2), 0],
+			[Defs.Furn.PLANT, Vector2i(-10, 2), 0], [Defs.Furn.PLANT, Vector2i(14, 2), 0],
+			[Defs.Furn.LOCKER, Vector2i(12, 2), 0], [Defs.Furn.LOCKER, Vector2i(13, 2), 0]]:
+		game.furn_rot = it[2]
+		_b(game, T.FURNITURE, it[0], c + it[1], c + it[1])
+	game.furn_rot = 0
 	game.select_tool(T.INSPECT)
 	game.camera.position = Vector2(c + Vector2i(3, -1)) * Defs.TILE
 	game.camera.zoom = Vector2(0.85, 0.85)
@@ -114,15 +137,18 @@ func _initialize() -> void:
 	game.camera.position = Vector2(c + Vector2i(18, -3)) * Defs.TILE
 	game.camera.zoom = Vector2(4.5, 4.5)
 	await _shot("game_generator_zoom.png")
+	game.camera.position = Vector2(c + Vector2i(7, -2)) * Defs.TILE
+	game.camera.zoom = Vector2(2.6, 2.6)
+	await _shot("game_furniture.png")
 
 	# Underground: same lifts, rooms dug out of bedrock, powered through the lift shafts
 	game.set_level(1)
-	_b(game, T.FLOOR, Defs.Floor.CONCRETE, c + Vector2i(-10, 5), c + Vector2i(20, 7))
+	_b(game, T.FLOOR, Defs.Floor.HAZARD, c + Vector2i(-10, 5), c + Vector2i(20, 7))
 	_b(game, T.ZONE, Defs.Zone.CORRIDOR, c + Vector2i(-10, 5), c + Vector2i(20, 7))
 	_b(game, T.FLOOR, Defs.Floor.CONCRETE, c + Vector2i(-13, 5), c + Vector2i(-11, 7))
 	_b(game, T.FLOOR, Defs.Floor.CONCRETE, c + Vector2i(19, 4), c + Vector2i(20, 4))
 	_b(game, T.FLOOR, Defs.Floor.REINFORCED, c + Vector2i(-8, -3), c + Vector2i(-4, 3))
-	_b(game, T.WALL, Defs.Wall.REINFORCED, c + Vector2i(-9, -4), c + Vector2i(-3, 4))
+	_b(game, T.WALL, Defs.Wall.BLAST, c + Vector2i(-9, -4), c + Vector2i(-3, 4))
 	_b(game, T.ZONE, Defs.Zone.CONTAINMENT, c + Vector2i(-8, -3), c + Vector2i(-4, 3))
 	_b(game, T.DOOR, Defs.Door.CONTAINMENT, c + Vector2i(-6, 4), c + Vector2i(-6, 4))
 	_b(game, T.FLOOR, Defs.Floor.GRATING, c + Vector2i(0, -1), c + Vector2i(3, 3))
@@ -130,7 +156,7 @@ func _initialize() -> void:
 	_b(game, T.ZONE, Defs.Zone.DCLASS, c + Vector2i(0, -1), c + Vector2i(3, 3))
 	_b(game, T.DOOR, Defs.Door.SECURITY, c + Vector2i(1, 4), c + Vector2i(1, 4))
 	# Light-zone style storeroom: white panel walls, clean tile
-	_b(game, T.FLOOR, Defs.Floor.TILE, c + Vector2i(7, -1), c + Vector2i(11, 3))
+	_b(game, T.FLOOR, Defs.Floor.VINYL, c + Vector2i(7, -1), c + Vector2i(11, 3))
 	_b(game, T.WALL, Defs.Wall.PANEL, c + Vector2i(6, -2), c + Vector2i(12, 4))
 	_b(game, T.ZONE, Defs.Zone.STORAGE, c + Vector2i(7, -1), c + Vector2i(11, 3))
 	_b(game, T.DOOR, Defs.Door.STANDARD, c + Vector2i(9, 4), c + Vector2i(9, 4))
@@ -141,6 +167,13 @@ func _initialize() -> void:
 			[Vector2i(-12, 7), Vector2i(-12, 4)], [Vector2i(-6, 7), Vector2i(-6, 0)],
 			[Vector2i(1, 7), Vector2i(1, 1)], [Vector2i(9, 7), Vector2i(9, 1)]]:
 		_b(game, T.POWER, P.CABLE, c + seg[0], c + seg[1])
+	for it in [
+			[Defs.Furn.BED, Vector2i(0, -1), 0], [Defs.Furn.BED, Vector2i(3, -1), 0],
+			[Defs.Furn.TOILET, Vector2i(3, 3), 0], [Defs.Furn.BARREL, Vector2i(-8, -3), 0],
+			[Defs.Furn.SHELF, Vector2i(7, -1), 0], [Defs.Furn.SHELF, Vector2i(10, -1), 0],
+			[Defs.Furn.CRATE, Vector2i(7, 3), 0], [Defs.Furn.CRATE, Vector2i(11, 3), 0],
+			[Defs.Furn.CRATE, Vector2i(11, 2), 0], [Defs.Furn.BARREL, Vector2i(7, 2), 0]]:
+		_b(game, T.FURNITURE, it[0], c + it[1], c + it[1])
 	game.select_tool(T.INSPECT)
 	game.camera.position = Vector2(c + Vector2i(3, 1)) * Defs.TILE
 	game.camera.zoom = Vector2(0.85, 0.85)
@@ -148,6 +181,10 @@ func _initialize() -> void:
 	game.camera.position = Vector2(c + Vector2i(5, 2)) * Defs.TILE
 	game.camera.zoom = Vector2(2.2, 2.2)
 	await _shot("game_underground_walls.png")
+	game.select_tool(T.FURNITURE)
+	game.select_subtype(Defs.Furn.DESK)
+	await _shot("game_furniture_tool.png")
+	game.select_tool(T.INSPECT)
 	game.camera.position = Vector2(c + Vector2i(3, 1)) * Defs.TILE
 	game.camera.zoom = Vector2(0.85, 0.85)
 	game.set_map_mode(game.MapMode.POWER)

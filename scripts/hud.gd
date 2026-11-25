@@ -21,7 +21,7 @@ var _location_label: Label
 var _clock: Label
 var _message_label: Label
 var _tool_bar: HBoxContainer
-var _sub_bar: HBoxContainer
+var _sub_bar: HFlowContainer
 var _info: RichTextLabel
 var _cursor_label: Label
 var _tool_group := ButtonGroup.new()
@@ -256,8 +256,8 @@ func _build_message() -> void:
 	_message_label.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
 	_message_label.offset_left = -500
 	_message_label.offset_right = 500
-	_message_label.offset_top = -168
-	_message_label.offset_bottom = -138
+	_message_label.offset_top = -236
+	_message_label.offset_bottom = -206
 	_message_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_message_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_message_label.add_theme_font_override("font", UiStyle.FONT_TYPE)
@@ -278,10 +278,12 @@ func _build_bottom_bar() -> void:
 	col.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_root.add_child(col)
 
-	_sub_bar = HBoxContainer.new()
-	_sub_bar.custom_minimum_size.y = 34
-	_sub_bar.alignment = BoxContainer.ALIGNMENT_CENTER
-	_sub_bar.add_theme_constant_override("separation", 6)
+	# Wraps onto extra rows when a tool has many variants
+	_sub_bar = HFlowContainer.new()
+	_sub_bar.custom_minimum_size = Vector2(1000, 34)
+	_sub_bar.alignment = FlowContainer.ALIGNMENT_CENTER
+	_sub_bar.add_theme_constant_override("h_separation", 6)
+	_sub_bar.add_theme_constant_override("v_separation", 6)
 	col.add_child(_sub_bar)
 
 	var tool_row := HBoxContainer.new()
@@ -493,6 +495,31 @@ func set_subtypes(options: Array, selected: int) -> void:
 	_sub_bar.add_child(rule)
 	var group := ButtonGroup.new()
 	for opt: Dictionary in options:
+		if opt.get("icon") != null:
+			# Picture button (furniture): the sprite itself, name in the tooltip
+			var ib := Button.new()
+			ib.icon = opt["icon"]
+			ib.expand_icon = true
+			ib.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+			ib.tooltip_text = opt.get("tooltip", opt["label"])
+			ib.toggle_mode = true
+			ib.button_group = group
+			ib.focus_mode = Control.FOCUS_NONE
+			ib.custom_minimum_size = Vector2(46, 46)
+			for state: String in ["normal", "hover", "pressed", "hover_pressed"]:
+				var st := (_root.theme.get_stylebox(state, "Button") as StyleBoxFlat).duplicate() as StyleBoxFlat
+				st.content_margin_left = 5
+				st.content_margin_right = 5
+				st.content_margin_top = 5
+				st.content_margin_bottom = 5
+				if state.begins_with("hover_pressed") or state == "pressed":
+					st.bg_color = Color(0.45, 0.45, 0.43, 0.9)
+				ib.add_theme_stylebox_override(state, st)
+			var iid: int = opt["id"]
+			ib.button_pressed = iid == selected
+			ib.pressed.connect(func() -> void: subtype_selected.emit(iid))
+			_sub_bar.add_child(ib)
+			continue
 		var b := Button.new()
 		b.text = String(opt["label"]).to_upper()
 		b.tooltip_text = opt.get("tooltip", "")
@@ -524,7 +551,7 @@ func set_subtypes(options: Array, selected: int) -> void:
 		b.button_pressed = id == selected
 		b.pressed.connect(func() -> void: subtype_selected.emit(id))
 		_sub_bar.add_child(b)
-	var cyc := _corner_label("Q / E", 12, DIM)
+	var cyc := _corner_label("Q / E" + ("   R ROTATE" if options[0].get("icon") != null else ""), 12, DIM)
 	cyc.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_sub_bar.add_child(cyc)
 

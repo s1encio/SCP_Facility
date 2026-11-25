@@ -26,7 +26,8 @@ func check(cond: bool, what: String) -> void:
 ## Room issues ignoring power and lighting (checked separately in the power tests).
 func core(issues: Array) -> Array:
 	return issues.filter(func(i: String) -> bool:
-		return not (i.begins_with("Door has no power") or i.begins_with("Too dark")))
+		return not (i.begins_with("Door has no power") or i.begins_with("Too dark") \
+			or i.begins_with("Needs furniture")))
 
 
 func _run(game: Node2D) -> void:
@@ -201,6 +202,9 @@ func _run(game: Node2D) -> void:
 	check(game.build(Vector2i(31, 30), Vector2i(21, 22)), "underground cable from the lift shaft to the room")
 	check(b1.power_state[b1.idx(Vector2i(21, 24))] == 1, "door powered through the lift shaft")
 	check(b1.power_state[b1.idx(Vector2i(21, 21))] == 1 and b1.light[b1.idx(Vector2i(22, 22))] > 60, "lamp on and lighting the room")
+	game.select_tool(T.FURNITURE)
+	game.select_subtype(Defs.Furn.CRATE)
+	check(game.build(Vector2i(22, 21), Vector2i(22, 21)), "supply crate placed in the storage room")
 	store = b1.room_for_cell(Vector2i(21, 21))
 	check(store["issues"].is_empty(), "underground room fully operational: %s" % [store["issues"]])
 	check(int(PowerGrid.last_summary["demand"]) == Defs.LIFTS[Defs.LIFT_PERSONNEL]["power"] + 1 + Defs.LAMP_POWER,
@@ -290,6 +294,60 @@ func _run(game: Node2D) -> void:
 	check(not alps.is_blocked(rock), "rock removed")
 	game.undo()
 	check(alps.is_blocked(rock) and game.money == m2, "undo restores rock and money")
+
+	print("Furniture:")
+	game.set_facility(Facility.new(), 100000)
+	var ff: Facility = game.facility
+	game.select_tool(T.FLOOR)
+	game.select_subtype(Defs.Floor.CARPET)
+	game.build(Vector2i(10, 10), Vector2i(14, 13))
+	game.select_tool(T.WALL)
+	game.select_subtype(Defs.Wall.ENTRANCE)
+	game.build(Vector2i(9, 9), Vector2i(15, 14))
+	game.select_tool(T.DOOR)
+	game.select_subtype(Defs.Door.STANDARD)
+	game.build(Vector2i(12, 14), Vector2i(12, 14))
+	game.select_tool(T.ZONE)
+	game.select_subtype(Defs.Zone.OFFICE)
+	game.build(Vector2i(10, 10), Vector2i(14, 13))
+	var office: Dictionary = ff.room_for_cell(Vector2i(11, 11))
+	check((office["issues"] as Array).any(func(i: String) -> bool: return i.begins_with("Needs furniture")),
+		"empty office asks for furniture: %s" % [office["issues"]])
+	game.select_tool(T.FURNITURE)
+	game.select_subtype(Defs.Furn.DESK)
+	var fm3: int = game.money
+	check(game.build(Vector2i(10, 10), Vector2i(10, 10)), "desk placed")
+	check(game.money == fm3 - int(Defs.FURNITURE[Defs.Furn.DESK]["cost"]), "desk costs its price")
+	check(ff.furniture[ff.idx(Vector2i(11, 10))] == Defs.FURN_PART, "2-wide desk covers two tiles")
+	check(ff.furniture_anchor(Vector2i(11, 10)) == Vector2i(10, 10), "part tile finds its anchor")
+	check(not game.build(Vector2i(11, 10), Vector2i(11, 10)), "cannot stack furniture")
+	game.select_subtype(Defs.Furn.LAB_BENCH)
+	game.rotate_furniture()
+	check(game.build(Vector2i(14, 11), Vector2i(14, 11)), "rotated bench fits a 1x2 gap")
+	check(ff.furniture_anchor(Vector2i(14, 12)) == Vector2i(14, 11), "rotation turns 2x1 into 1x2")
+	check(not game.build(Vector2i(14, 13), Vector2i(14, 13)), "rotated bench blocked by the wall below")
+	game.furn_rot = 0
+	game.select_subtype(Defs.Furn.COMPUTER)
+	game.build(Vector2i(12, 10), Vector2i(12, 10))
+	game.select_subtype(Defs.Furn.CHAIR)
+	game.build(Vector2i(10, 11), Vector2i(10, 11))
+	office = ff.room_for_cell(Vector2i(11, 11))
+	check(not (office["issues"] as Array).any(func(i: String) -> bool: return i.begins_with("Needs furniture")),
+		"desk + computer + chair furnish an office: %s" % [office["issues"]])
+	check(ff.power_state[ff.idx(Vector2i(12, 10))] == 2, "computer without cable is unpowered")
+	game.select_tool(T.WALL)
+	check(not game.build(Vector2i(10, 11), Vector2i(10, 11)), "walls cannot go on furniture")
+	game.select_tool(T.ERASE)
+	game.select_subtype(game.Erase.FURNITURE)
+	var fm4: int = game.money
+	check(game.build(Vector2i(11, 10), Vector2i(11, 10)), "erasing a part removes the whole desk")
+	check(ff.furniture[ff.idx(Vector2i(10, 10))] == 0 and ff.furniture[ff.idx(Vector2i(11, 10))] == 0, "desk gone")
+	check(game.money > fm4, "furniture refunds")
+	game.undo()
+	check(ff.furniture_anchor(Vector2i(11, 10)) == Vector2i(10, 10), "undo brings the desk back")
+	var fsaved := ff.to_dict()
+	var floaded := Facility.from_dict(fsaved)
+	check(floaded.furniture == ff.furniture, "furniture survives save/load")
 
 	print("Map mode:")
 	game.select_tool(T.INSPECT)
