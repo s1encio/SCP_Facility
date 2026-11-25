@@ -608,9 +608,13 @@ func _draw_lamp(ci: CanvasItem, c: Vector2i, on: bool) -> void:
 			ci.draw_circle(center, t * (0.55 - k * 0.1), Color(1.0, 0.92, 0.7, 0.05 + k * 0.03))
 	var tex := _lamp_on_tex if on else _lamp_off_tex
 	var r := Rect2(center - Vector2(t, t) / 2.0, Vector2(t, t))
+	# Ceiling fittings hang above the room: barely there in the normal view (you mostly
+	# see their light), fully drawn in the power view where you work with them.
+	var vis := lerpf(0.18, 1.0, _power_view)
 	if tex:
-		ci.draw_texture_rect(tex, Rect2(r.position + Vector2(t * 0.04, t * 0.06), r.size), false, Color(0, 0, 0, 0.35))
-		ci.draw_texture_rect(tex, r, false)
+		ci.draw_texture_rect(tex, Rect2(r.position + Vector2(t * 0.04, t * 0.06), r.size), false,
+			Color(0, 0, 0, 0.35 * vis))
+		ci.draw_texture_rect(tex, r, false, Color(1, 1, 1, vis))
 	else:
 		ci.draw_rect(Rect2(center - Vector2(t * 0.32, t * 0.11), Vector2(t * 0.64, t * 0.22)),
 			Color(1.0, 0.96, 0.85) if on else Color(0.32, 0.33, 0.33))

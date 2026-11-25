@@ -110,7 +110,7 @@ Obstacles block building until you clear them with **Erase → Clear** ($40 per 
 - **Cables** ($3/tile) run under floors and through walls. Drag to lay an L-shaped run. A cable on a lift shaft tile on two levels carries power between them
 - Everything electric draws power: lamps 1, doors 1–3, containment gates 6, personnel lifts 8, freight lifts 15. A device is connected when a cable is on it or next to it
 - If a network needs more than its generators supply, it **overloads** and everything on it switches off
-- **Lamps** ($40) light the area around them; light stops at walls and doors. Enclosed rooms and everything underground are dark without them, and rooms flag "Too dark"
+- **Lamps** ($40) light the area around them (the fittings are drawn faintly in the normal view and fully in the Power view); light stops at walls and doors. Enclosed rooms and everything underground are dark without them, and rooms flag "Too dark"
 - **Power map mode** shows cables (green powered, red overloaded, amber no generator) and a mark on every device
 - **Wall lights** ($60) mount on a wall face (a wall with open floor below it) and throw a warm fan of light onto the floor in front. Cable them like any other device
 

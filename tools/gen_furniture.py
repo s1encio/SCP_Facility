@@ -54,7 +54,8 @@ class Sprite:
         fn(ImageDraw.Draw(img), self.P)
         return np.asarray(img, np.float32) / 255.0
 
-    def part(self, shape, colour, h, round=0.02, spec=0.0, gloss=20.0, alpha=1.0, dome=False, set_alpha=True):
+    def part(self, shape, colour, h, round=0.02, spec=0.0, gloss=20.0, alpha=1.0, dome=False, set_alpha=True,
+             hfield=None):
         """Paints a shape with colour at height h. round: how far (tiles) the edges roll off.
         dome: the whole shape bulges (cushions, pillows) instead of a flat top."""
         m = shape if isinstance(shape, np.ndarray) else self.mask(shape)
@@ -62,7 +63,9 @@ class Sprite:
         if m.max() <= 0:
             return m
         inside = m > 0.5
-        if round > 0:
+        if hfield is not None:
+            hv = hfield
+        elif round > 0:
             d = ndimage.distance_transform_edt(inside) / (round * T)
             prof = np.sqrt(np.clip(d, 0, 1)) if not dome else np.clip(d, 0, 1) ** 0.5
             hv = h - round * (0.9 if not dome else 2.5) * (1 - prof)
@@ -456,13 +459,24 @@ def bed():
         for by in (0.3, 0.6):
             s.part(ell(bx, by, 0.014), (0.6, 0.6, 0.57), 0.545, round=0.012, set_alpha=False)
             s.bump(blur(s.mask(ell(bx, by, 0.03)), T * 0.02) * mat, -0.12, np.ones_like(xx))
-    # Pillow: puffy, slept-in dent, case seam
-    pil = s.part(rrect(0.2, 0.14, 0.8, 0.44, 0.1), mat_fabric(s, (0.88, 0.88, 0.84), 64, 0.007), 0.7,
-                 round=0.14, dome=True)
-    dent = blur(s.mask(ell(0.53, 0.3, 0.16, 0.09)), T * 0.05)
-    s.bump(pil, -0.12, 0.5 + dent)
-    s.bump(pil, 0.015, wrinkles(s, 65, 0.6))
-    s.part(lines([(0.22, 0.42), (0.78, 0.42)], 0.006), (0.72, 0.72, 0.68), 0.66, round=0.0, set_alpha=False)
+    # Pillow: a soft rounded cushion (super-ellipse dome), pinched corners, a gentle crease
+    pcx, pcy, prx, pry = 0.5, 0.28, 0.32, 0.15
+    u = (xx - pcx) / prx
+    v = (yy - pcy) / pry
+    shape = np.abs(u) ** 3.6 + np.abs(v) ** 3.6
+    # Stuffed pillows bulge in the middle of each edge and pinch at the corners
+    shape *= 1.0 + 0.18 * (np.abs(u) * np.abs(v)) ** 2
+    pmask = np.clip((1.0 - shape) * 25, 0, 1).astype(np.float32)
+    puff = np.clip(1 - np.abs(u) ** 2.2, 0, 1) ** 0.6 * np.clip(1 - np.abs(v) ** 2.2, 0, 1) ** 0.6
+    crease = 0.06 * np.exp(-((xx - pcx - 0.04) / 0.05) ** 2) * np.clip(1 - np.abs(v), 0, 1)
+    ph = 0.56 + 0.16 * puff - crease
+    cotton = np.array([0.9, 0.9, 0.87])[None, None, :] * (0.95 + 0.06 * (_n(s, 1.0, 64) - 0.5)
+                                                            + 0.05 * (_n(s, 2.8, 640) - 0.5))[..., None]
+    pil = s.part(pmask, cotton, 0.72, hfield=ph.astype(np.float32), spec=0.08, gloss=10)
+    s.bump(pil, 0.012, wrinkles(s, 65, 0.4))
+    # Seam around the edge of the case
+    seam = np.clip((1.0 - shape) * 25, 0, 1) - np.clip((0.82 - shape) * 25, 0, 1)
+    s.tint(np.clip(seam, 0, 1).astype(np.float32) * 0.6, (0.82, 0.82, 0.8))
     # Blanket: grey-green wool with two cream stripes near the foot, draped over the rails,
     # rumpled; the white sheet is folded back over its top edge
     edge = (_n(s, 3.0, 66) - 0.5) * 0.05
