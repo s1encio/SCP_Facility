@@ -278,7 +278,7 @@ const ROLES := {
 		"desc": "Patrols corridors and doors, mans security consoles. Opens every door."},
 }
 const ROLE_ORDER := [Role.DCLASS, Role.RESEARCHER, Role.JANITOR, Role.GUARD]
-const PERSON_VARIANTS := 3
+const PERSON_VARIANTS := 4
 
 ## Furniture people can walk over (seats, beds); everything else blocks.
 const WALKABLE_FURNITURE := [Furn.CHAIR, Furn.BED, Furn.MED_BED, Furn.TOILET, Furn.SOFA]
