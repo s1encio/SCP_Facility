@@ -239,104 +239,12 @@ EYE_COLOURS = [(92, 62, 38), (70, 46, 28), (64, 96, 130), (78, 100, 66), (48, 34
 
 
 def face(f, view, skin, hair_c, rng, stubble=False):
-    """Painted, near-photographic face inside the outlined head: rounded skin
-    shading, eye sockets, eyes with iris and catchlight, brows, a nose made of
-    light and shadow, lips, ear and jaw shading."""
-    yy, xx = _rows()
-    head_m = f.mask(ell(HX, HY, HR))
-    lip = tuple(int(c * 0.72 + r * 0.28) for c, r in zip(skin, (175, 85, 80)))
-    eye_c = EYE_COLOURS[rng.integers(len(EYE_COLOURS))] if sum(skin) > 450 else EYE_COLOURS[(rng.integers(2) * 4)]
-
-    tone = float(np.clip(sum(skin) / 600.0, 0.45, 1.0))       # darker skin: gentler shadows
-
-    def dk(m, a):
-        f.darken(m * head_m, a * (0.45 + 0.55 * tone))
-
-    def gl(m, c, a):
-        f.glaze(m * head_m, c, a)
-    # Form: a sphere lit from the upper left, darker toward the jaw and the far side
-    d = np.sqrt(((xx - HX + 0.045) / HR) ** 2 + ((yy - HY + 0.05) / HR) ** 2)
-    dk(np.clip(d - 0.5, 0, 1) * 1.1, 0.4)
-    gl(_soft(f, ell(HX - 0.05, HY - 0.06, 0.07, 0.05), 0.03), lighter(skin, 1.12 + 0.25 * (1 - tone)), 0.35)
-    # Sheen on forehead, nose and cheekbones (reads strongly on darker skin)
-    for c in ((HX - 0.04, HY - 0.07, 0.035, 0.02), (HX - 0.005, HY + 0.05, 0.01, 0.02),
-              (HX - 0.075, HY + 0.045, 0.02, 0.012)):
-        gl(_soft(f, ell(*c), 0.01), lighter(skin, 1.35), 0.18 + 0.25 * (1 - tone))
-    # Skin texture: faint mottling
-    f.darken(head_m * (_noise(0.4, 21) - 0.5).clip(0, 1) * 0.6, 0.12)
-    if view == "n":
-        dk(_soft(f, ell(HX, HY + HR, HR * 0.8, 0.05), 0.02), 0.25)
-        return
+    """Colony-sim face: two dark dot eyes, nothing else."""
     if view == "s":
-        ey = HY + 0.01
-        ex = (HX - 0.062, HX + 0.062)
-        for x in ex:
-            dk(_soft(f, ell(x, ey - 0.006, 0.044, 0.03), 0.016), 0.28)                       # socket
-        for x in (HX - 0.088, HX + 0.088):
-            gl(_soft(f, ell(x, HY + 0.065, 0.038, 0.028), 0.02), (214, 120, 110), 0.14)       # cheeks
-        dk(_soft(f, ell(HX - 0.1, HY + 0.1, 0.03, 0.05), 0.02), 0.12)                          # cheekbone shade
-        dk(_soft(f, ell(HX + 0.1, HY + 0.1, 0.035, 0.05), 0.02), 0.22)
-        # Nose: lit bridge, shaded side, shadow beneath, nostrils
-        gl(_soft(f, line([(HX - 0.006, HY + 0.0), (HX - 0.006, HY + 0.065)], 0.01), 0.006), lighter(skin, 1.2), 0.45)
-        dk(_soft(f, ell(HX + 0.017, HY + 0.045, 0.011, 0.034), 0.01), 0.28)
-        dk(_soft(f, ell(HX + 0.003, HY + 0.088, 0.03, 0.011), 0.008), 0.35)
-        gl(_soft(f, ell(HX - 0.004, HY + 0.07, 0.011, 0.009), 0.006), lighter(skin, 1.22), 0.4)
         for sx in (-1, 1):
-            dk(_soft(f, ell(HX + sx * 0.014, HY + 0.081, 0.008, 0.005), 0.003), 0.6)
-        # Mouth: upper lip in shadow, fuller lit lower lip, the line between, shadow under
-        gl(_soft(f, ell(HX, HY + 0.114, 0.033, 0.008), 0.004), darker(lip, 0.85), 0.75)
-        gl(_soft(f, ell(HX, HY + 0.125, 0.029, 0.01), 0.004), lip, 0.7)
-        gl(_soft(f, ell(HX - 0.008, HY + 0.123, 0.01, 0.004), 0.003), lighter(lip, 1.25), 0.5)
-        dk(_soft(f, line([(HX - 0.034, HY + 0.118), (HX, HY + 0.12), (HX + 0.034, HY + 0.118)], 0.005), 0.002), 0.6)
-        dk(_soft(f, ell(HX, HY + 0.142, 0.025, 0.008), 0.006), 0.25)
-        dk(_soft(f, ell(HX, HY + 0.17, 0.07, 0.025), 0.015), 0.25)                             # under the chin
-        # Eyes
-        for x in ex:
-            sclera = f.mask(ell(x, ey, 0.026, 0.0125)) * head_m
-            f._paint(sclera, (226, 222, 214))
-            f.darken(sclera * _soft(f, ell(x, ey - 0.012, 0.03, 0.01), 0.006), 0.35)          # lid shadow
-            ix = x + 0.002
-            iris = f.mask(ell(ix, ey + 0.001, 0.0115)) * sclera
-            f._paint(iris, eye_c)
-            f.darken(iris * f.mask(ring_mask(ix, ey + 0.001, 0.008, 0.0115)), 0.35)
-            f._paint(f.mask(ell(ix, ey + 0.001, 0.0052)) * sclera, (12, 10, 10))
-            f._paint(f.mask(ell(ix - 0.004, ey - 0.004, 0.0025)) * sclera, (250, 250, 250))
-            gl(_soft(f, line([(x - 0.03, ey + 0.002), (x - 0.012, ey - 0.012), (x + 0.012, ey - 0.013),
-                              (x + 0.03, ey + 0.001)], 0.006), 0.002), (40, 28, 24), 0.85)  # lash line
-            dk(_soft(f, line([(x - 0.026, ey - 0.02), (x, ey - 0.027), (x + 0.026, ey - 0.02)], 0.004), 0.004), 0.25)
-            dk(_soft(f, line([(x - 0.022, ey + 0.014), (x + 0.022, ey + 0.014)], 0.003), 0.004), 0.15)
-        # Brows: feathered strokes
-        for x, sx in zip(ex, (-1, 1)):
-            m = _soft(f, line([(x - 0.034, ey - 0.03 + (0.004 if sx < 0 else 0)), (x - 0.005 * sx, ey - 0.042),
-                               (x + 0.033, ey - 0.033 + (0.004 if sx > 0 else 0))], 0.011), 0.004)
-            gl(m * (0.75 + 0.5 * _noise(0.6, 22)), darker(hair_c, 0.9), 0.85)
-        if stubble:
-            jaw = f.mask(ell(HX, HY + 0.07, HR * 0.95, HR * 0.75)) * (yy > HY + 0.06)
-            jaw *= 1 - f.mask(ell(HX, HY + 0.12, 0.04, 0.02))
-            gl(_soft(f, jaw, 0.01) * (_noise(0.3, 23) > 0.55), darker(hair_c, 0.8), 0.45)
+            f.ink(ell(HX + sx * 0.065, HY + 0.02, 0.022, 0.026))
     elif view == "e":
-        ey = HY + 0.01
-        x = HX + 0.105
-        dk(_soft(f, ell(x, ey - 0.005, 0.03, 0.028), 0.014), 0.25)
-        sclera = f.mask(ell(x + 0.005, ey, 0.014, 0.011)) * head_m
-        f._paint(sclera, (226, 222, 214))
-        f._paint(f.mask(ell(x + 0.012, ey + 0.001, 0.008, 0.0105)) * sclera, eye_c)
-        f._paint(f.mask(ell(x + 0.014, ey + 0.001, 0.004, 0.006)) * sclera, (12, 10, 10))
-        gl(_soft(f, line([(x - 0.01, ey - 0.008), (x + 0.02, ey - 0.012)], 0.006), 0.002), (40, 28, 24), 0.85)
-        gl(_soft(f, line([(x - 0.02, ey - 0.034), (x + 0.025, ey - 0.03)], 0.011), 0.004) *
-           (0.75 + 0.5 * _noise(0.6, 22)), darker(hair_c, 0.9), 0.85)
-        # Mouth at the front of the face
-        gl(_soft(f, ell(HX + 0.135, HY + 0.12, 0.02, 0.009), 0.004), lip, 0.7)
-        dk(_soft(f, line([(HX + 0.11, HY + 0.118), (HX + 0.155, HY + 0.118)], 0.005), 0.002), 0.5)
-        # Ear: shaded shell with an inner fold
-        ear = f.mask(ell(HX - 0.03, HY + 0.02, 0.03, 0.044)) * head_m
-        gl(ear, darker(skin, 0.92), 0.6)
-        dk(_soft(f, ring_mask(HX - 0.03, HY + 0.02, 0.02, 0.032), 0.004) * ear, 0.35)
-        gl(_soft(f, ell(HX - 0.04, HY + 0.005, 0.01, 0.02), 0.004), lighter(skin, 1.15), 0.3)
-        dk(_soft(f, ell(HX + 0.02, HY + 0.15, 0.08, 0.03), 0.015), 0.3)                        # jaw shadow
-        if stubble:
-            jaw = f.mask(ell(HX + 0.05, HY + 0.08, 0.11, 0.07)) * (yy > HY + 0.07)
-            gl(_soft(f, jaw, 0.01) * (_noise(0.3, 23) > 0.55), darker(hair_c, 0.8), 0.45)
+        f.ink(ell(HX + 0.1, HY + 0.02, 0.022, 0.026))
 
 
 def ring_mask(cx, cy, r0, r1):
@@ -352,42 +260,31 @@ def nose_profile(f, skin):
 
 
 def eyes(f, view, glasses=False):
-    """Thin wire-frame glasses (the eyes themselves are painted by face())."""
     if not glasses:
         return
-    frame = (40, 36, 34)
     if view == "s":
         for sx in (-1, 1):
-            cx = HX + sx * 0.062
-            lens = f.mask(lambda d, cx=cx: d.rounded_rectangle([P(cx - 0.042, HY - 0.018), P(cx + 0.042, HY + 0.04)],
-                                                               radius=0.016 * S, fill=255))
-            f.glaze(lens, (200, 220, 235), 0.12)
-            f.glaze(_soft(f, line([(cx - 0.03, HY + 0.03), (cx - 0.01, HY - 0.01)], 0.008), 0.003) * lens,
-                    (255, 255, 255), 0.35)
-            f.ink(lambda d, cx=cx: d.rounded_rectangle([P(cx - 0.042, HY - 0.018), P(cx + 0.042, HY + 0.04)],
-                                                       radius=0.016 * S, outline=255, width=int(0.007 * S)), frame)
-        f.ink(line([(HX - 0.02, HY - 0.002), (HX, HY - 0.008), (HX + 0.02, HY - 0.002)], 0.006), frame)
+            f.ink(lambda d, sx=sx: d.rounded_rectangle([P(HX + sx * 0.065 - 0.05, HY - 0.025),
+                                                        P(HX + sx * 0.065 + 0.05, HY + 0.06)],
+                                                       radius=0.02 * S, outline=255, width=int(0.016 * S)))
+        f.ink(line([(HX - 0.02, HY + 0.005), (HX + 0.02, HY + 0.005)], 0.014))
     elif view == "e":
-        f.ink(lambda d: d.rounded_rectangle([P(HX + 0.1, HY - 0.018), P(HX + 0.135, HY + 0.04)],
-                                            radius=0.01 * S, outline=255, width=int(0.007 * S)), frame)
-        f.ink(line([(HX + 0.1, HY + 0.0), (HX - 0.03, HY - 0.005)], 0.006), frame)
+        f.ink(lambda d: d.rounded_rectangle([P(HX + 0.05, HY - 0.025), P(HX + 0.16, HY + 0.06)],
+                                            radius=0.02 * S, outline=255, width=int(0.016 * S)))
+        f.ink(line([(HX + 0.05, HY + 0.0), (HX - 0.06, HY - 0.01)], 0.012))
 
 
 def beard(f, colour, view):
-    """Full beard: soft-edged and stippled like real facial hair."""
+    """Flat beard covering the lower face, with a small mouth gap."""
     head_m = f.mask(ell(HX, HY, HR))
     yy, xx = _rows()
     if view == "s":
-        m = f.mask(lambda d: d.chord([P(HX - HR, HY - HR * 0.55), P(HX + HR, HY + HR)], 15, 165, fill=255))
-        m *= 1 - f.mask(ell(HX, HY + 0.122, 0.034, 0.013))
+        f.part(lambda d: d.chord([P(HX - HR, HY - HR * 0.6), P(HX + HR, HY + HR)], 20, 160, fill=255), colour,
+               outline=False, clip=head_m)
+        f.ink(rrect(HX - 0.035, HY + 0.09, HX + 0.035, HY + 0.11, 0.01), darker(colour, 1.8))
     elif view == "e":
-        m = f.mask(ell(HX + 0.05, HY + 0.095, 0.115, 0.075)) * (yy > HY + 0.04)
-    else:
-        return
-    m = _soft(f, m * head_m, 0.006) * head_m
-    tex = 0.7 + 0.3 * _noise(0.3, 24) + 0.15 * (_noise(1.0, 25, 1.0, 6.0) - 0.5)
-    f.glaze(m * np.clip(tex, 0, 1), colour, 0.92)
-    f.darken(m * _soft(f, ell(HX + 0.04, HY + 0.14, 0.1, 0.05), 0.02), 0.25)
+        m = head_m * (yy > HY + 0.06) * (xx > HX - 0.03)
+        f.part(m.astype(np.float32), colour, outline=False)
 
 
 def hair(f, colour, style, view):
@@ -641,8 +538,6 @@ def dclass(f, v, view, skin, rng):
     outfit(f, view, shirt, pants, split)
     trouser_legs(f, view, split, pants)
     shoes(f, view, (40, 34, 30))
-    arms(f, view, shirt, skin, short=True)
-    sleeve_hems(f, view, shirt)
     if view == "s":
         # Placket with buttons, breast pocket with the emblem
         seam(f, [(0.475, BODY_TOP + 0.12), (0.475, split - 0.01)], darker(shirt, 0.6))
@@ -670,8 +565,6 @@ def dclass(f, v, view, skin, rng):
                lighter(shirt, 1.05), outline=False, tex="cloth")
         seam(f, [(0.6, BODY_TOP + 0.08), (0.62, split - 0.02)], darker(shirt, 0.6))
     head(f, skin, view)
-    if view == "e":
-        nose_profile(f, skin)
     face(f, view, skin, HAIR[[0, 1, 0, 0][v]], rng, stubble=v in (1, 3))
     styles = [3, 0, 5, 3]
     hair(f, HAIR[[0, 1, 0, 0][v]], styles[v], view)
@@ -701,7 +594,6 @@ def researcher(f, v, view, skin, rng):
         f._paint(opening * stripes * 0.45, (140, 142, 148))
         seam(f, [(0.5, BODY_TOP + 0.36), (0.5 - 0.075, split + 0.0)], darker(jacket, 0.6))
         seam(f, [(0.5, BODY_TOP + 0.36), (0.5 + 0.075, split + 0.0)], darker(jacket, 0.6))
-    arms(f, view, jacket, skin)
     if view == "s":
         # Shirt, collar points and tie
         f.part(poly([(0.42, BODY_TOP + 0.02), (0.58, BODY_TOP + 0.02), (0.5, BODY_TOP + 0.26)]), shirt,
@@ -736,8 +628,6 @@ def researcher(f, v, view, skin, rng):
         f.part(poly([(0.655, BODY_TOP + 0.02), (0.68, BODY_TOP + 0.04), (0.67, BODY_TOP + 0.24)]), shirt,
                outline=False)
     head(f, skin, view)
-    if view == "e":
-        nose_profile(f, skin)
     face(f, view, skin, HAIR[[0, 3, 0, 2][v]], rng, stubble=v == 1)
     hair(f, HAIR[[0, 3, 0, 2][v]], [1, 3, 4, 2][v], view)
     if v in (0, 1) and view != "n":
@@ -747,14 +637,9 @@ def researcher(f, v, view, skin, rng):
 
 def moustache(f, colour, view):
     if view == "s":
-        m = f.mask(poly([(HX - 0.045, HY + 0.112), (HX - 0.03, HY + 0.095), (HX, HY + 0.098), (HX + 0.03, HY + 0.095),
-                         (HX + 0.045, HY + 0.112), (HX + 0.02, HY + 0.106), (HX, HY + 0.108),
-                         (HX - 0.02, HY + 0.106)]))
+        f.part(rrect(HX - 0.05, HY + 0.08, HX + 0.05, HY + 0.105, 0.012), colour, outline=False)
     else:
-        m = f.mask(poly([(HX + 0.1, HY + 0.1), (HX + 0.16, HY + 0.095), (HX + 0.165, HY + 0.112),
-                         (HX + 0.12, HY + 0.11)]))
-    m = _soft(f, m, 0.004)
-    f.glaze(m * np.clip(0.75 + 0.35 * (_noise(1.0, 26, 1.0, 5.0) - 0.5), 0, 1), colour, 0.95)
+        f.part(rrect(HX + 0.08, HY + 0.08, HX + 0.16, HY + 0.105, 0.012), colour, outline=False)
 
 
 def janitor(f, v, view, skin, rng):
@@ -766,8 +651,6 @@ def janitor(f, v, view, skin, rng):
     outfit(f, view, shirt, pants, split)
     trouser_legs(f, view, split, pants)
     shoes(f, view, (34, 30, 28))
-    arms(f, view, shirt, skin, short=True)
-    sleeve_hems(f, view, shirt)
     belt(f, view, split + 0.01, (46, 40, 36), (190, 190, 196))
     if view == "s":
         panel(f, rrect(0.475, BODY_TOP + 0.08, 0.525, split - 0.005, 0.006), lighter(shirt, 1.03))   # placket
@@ -790,8 +673,6 @@ def janitor(f, v, view, skin, rng):
         f.ink(ell(0.4, split + 0.045, 0.02), (180, 180, 186))
         f.ink(line([(0.4, split + 0.06), (0.39, split + 0.1)], 0.01), (150, 150, 156))
     head(f, skin, view)
-    if view == "e":
-        nose_profile(f, skin)
     face(f, view, skin, HAIR[[0, 1, 0, 3][v]], rng, stubble=v in (1, 3))
     hair(f, HAIR[[0, 1, 0, 3][v]], [0, 1, 3, 0][v], view)
     if v == 2:
@@ -825,7 +706,6 @@ def guard(f, v, view, skin, rng):
         y = BODY_TOP + 0.17 + k * 0.06
         f.ink(vest * (np.abs(yy - y) < 0.009), (26, 27, 30))
         f.ink(vest * (np.abs(yy - (y - 0.01)) < 0.003), (62, 64, 68))
-    arms(f, view, grey, skin, hand=(26, 26, 28))
     if view != "e":
         for sx in (-1, 1):
             panel(f, ell(0.5 + sx * 0.175, BODY_TOP + 0.09, 0.075, 0.055), (32, 33, 36), tex="hard", shadow=0.4)
