@@ -1,17 +1,23 @@
 #!/usr/bin/env python3
-"""Generates the furniture sprites in assets/furniture/.
+"""Generates the furniture sprites in assets/furniture/ (and the ceiling lamp).
 
     python3 tools/gen_furniture.py
 
-Top-down drawings, light from the top-left, front of each item facing the
-bottom of the image (rotation 0 in game). 128 px per tile, drawn 4x larger and
-downsampled. Electronics get an extra <name>_on.png with screens and LEDs lit.
-Drop shadows are added in game, so they always fall the right way after rotation.
+Each item is built from parts that have a colour/material AND a height. The
+renderer then lights the height field: surface normals, soft self-shadows
+(a monitor shades the desk, a backrest shades the seat), ambient occlusion in
+crevices and specular highlights on shiny materials. Light comes from the
+top-left; the front of each item faces the bottom of the image (rotation 0).
+
+128 px per tile, drawn 4x larger and downsampled. Electronics get an extra
+<name>_on.png with screens and LEDs lit. The drop shadow on the floor is added
+in game so it always falls the right way after rotation.
 """
 import os
 
 import numpy as np
 from PIL import Image, ImageDraw, ImageFilter
+from scipy import ndimage
 
 from gen_textures import noise, smoothstep
 
@@ -20,6 +26,14 @@ TILE = 128
 K = 4
 T = TILE * K                 # canvas pixels per tile
 
+LIGHT = np.array([-0.5, -0.6, 0.62])
+LIGHT = LIGHT / np.linalg.norm(LIGHT)
+HEIGHT_PX = 0.22             # pixels of relief per height unit, as a fraction of a tile
+
+
+def blur(a, sigma):
+    return ndimage.gaussian_filter(a, sigma)
+
 
 class Sprite:
     def __init__(self, w, h):
@@ -27,8 +41,11 @@ class Sprite:
         self.H, self.W = h * T, w * T
         self.rgb = np.zeros((self.H, self.W, 3), np.float32)
         self.a = np.zeros((self.H, self.W), np.float32)
+        self.hgt = np.zeros((self.H, self.W), np.float32)
+        self.spec = np.zeros((self.H, self.W), np.float32)
+        self.gloss = np.full((self.H, self.W), 20.0, np.float32)
+        self.emit = np.zeros((self.H, self.W, 3), np.float32)   # unlit glow (screens, LEDs)
 
-    # --- coordinates: (x, y) in tiles -> canvas pixels
     def P(self, x, y):
         return (x * T, y * T)
 
@@ -37,51 +54,95 @@ class Sprite:
         fn(ImageDraw.Draw(img), self.P)
         return np.asarray(img, np.float32) / 255.0
 
-    def put(self, m, colour, alpha=1.0):
-        c = np.asarray(colour, np.float32)
-        if c.ndim == 1:
-            c = c[None, None, :]
+    def part(self, shape, colour, h, round=0.02, spec=0.0, gloss=20.0, alpha=1.0, dome=False, set_alpha=True):
+        """Paints a shape with colour at height h. round: how far (tiles) the edges roll off.
+        dome: the whole shape bulges (cushions, pillows) instead of a flat top."""
+        m = shape if isinstance(shape, np.ndarray) else self.mask(shape)
         m = m * alpha
-        self.rgb = self.rgb * (1 - m[..., None]) + c * m[..., None]
-        self.a = np.maximum(self.a, m)
-
-    def shade(self, m, colour, alpha=1.0):
-        """Darken (colour < 1) or tint an existing area without touching alpha."""
+        if m.max() <= 0:
+            return m
+        inside = m > 0.5
+        if round > 0:
+            d = ndimage.distance_transform_edt(inside) / (round * T)
+            prof = np.sqrt(np.clip(d, 0, 1)) if not dome else np.clip(d, 0, 1) ** 0.5
+            hv = h - round * (0.9 if not dome else 2.5) * (1 - prof)
+        else:
+            hv = np.full_like(m, h)
         c = np.asarray(colour, np.float32)
         if c.ndim == 1:
             c = c[None, None, :]
-        self.rgb = self.rgb * (1 - m[..., None] * alpha) + self.rgb * c * (m[..., None] * alpha)
+        self.rgb = self.rgb * (1 - m[..., None]) + c * m[..., None]
+        self.hgt = self.hgt * (1 - m) + hv * m
+        self.spec = self.spec * (1 - m) + spec * m
+        self.gloss = self.gloss * (1 - m) + gloss * m
+        self.emit *= (1 - m[..., None])
+        if set_alpha:
+            self.a = np.maximum(self.a, m)
+        return m
 
-    def add(self, m, colour):
-        self.rgb += np.asarray(colour, np.float32)[None, None, :] * m[..., None]
+    def bump(self, m, amount, field):
+        """Adds surface relief (weave, grain, creases) inside m."""
+        self.hgt += (field - 0.5) * amount * m
 
-    def bevel(self, m, width=0.02, strength=0.25):
-        """Highlight on top-left edges, shadow on bottom-right edges of a shape."""
-        px = max(1, int(width * T))
-        soft = np.asarray(Image.fromarray((m * 255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(px * 0.6)),
-                          np.float32) / 255.0
-        hi = np.clip(soft - np.roll(np.roll(soft, px, 0), px, 1), 0, 1)
-        lo = np.clip(soft - np.roll(np.roll(soft, -px, 0), -px, 1), 0, 1)
-        self.rgb += (hi * strength * m)[..., None]
-        self.rgb -= (lo * strength * 1.4 * m)[..., None]
+    def tint(self, m, mult):
+        self.rgb *= (1 + (np.asarray(mult, np.float32)[None, None, :] - 1) * m[..., None])
 
-    def noise_mul(self, m, amount, beta=2.0, seed=0, ax=1.0, ay=1.0):
-        n = noise(self.H, self.W, beta, seed, ax, ay)
-        self.rgb *= (1 + (n - 0.5) * 2 * amount * m)[..., None]
+    def mul(self, m, field):
+        self.rgb *= (1 + (field[..., None] - 1) * m[..., None])
+
+    def glow(self, m, colour, spread=0.0, strength=1.0):
+        c = np.asarray(colour, np.float32)[None, None, :]
+        self.emit += c * m[..., None] * strength
+        if spread > 0:
+            g = blur(m, spread * T)
+            g = g / max(g.max(), 1e-6)
+            self.emit += c * (g * strength * 0.35)[..., None] * self.a[..., None]
+
+    # ---------------------------------------------------------------- lighting
+    def render(self):
+        hp = self.hgt * T * HEIGHT_PX
+        gy, gx = np.gradient(hp)
+        n = np.dstack([-gx, -gy, np.ones_like(hp)])
+        n /= np.linalg.norm(n, axis=2, keepdims=True)
+        diff = np.clip(n @ LIGHT, 0, None) / LIGHT[2]
+        # Soft self-shadow: march toward the light, compare heights
+        lxy = LIGHT[:2] / np.linalg.norm(LIGHT[:2])
+        slope = LIGHT[2] / np.linalg.norm(LIGHT[:2])
+        shadow = np.zeros_like(hp)
+        pad = int(T * 0.4)
+        hpad = np.pad(hp, pad)
+        step = max(1, int(T * 0.012))
+        for k in range(1, 30):
+            dx = int(round(lxy[0] * k * step))
+            dy = int(round(lxy[1] * k * step))
+            q = hpad[pad + dy:pad + dy + self.H, pad + dx:pad + dx + self.W]
+            occl = (q - hp - k * step * slope) / (T * 0.03)
+            shadow = np.maximum(shadow, np.clip(occl, 0, 1))
+        shadow = blur(shadow, T * 0.006)
+        # Ambient occlusion: pixels below their surroundings get darker
+        ao = np.clip((blur(hp, T * 0.05) - hp) / (T * 0.04), 0, 1)
+        ao = np.maximum(ao, 0.6 * np.clip((blur(hp, T * 0.015) - hp) / (T * 0.012), 0, 1))
+        # Specular (Blinn-Phong, viewer straight above)
+        half = LIGHT + np.array([0, 0, 1.0])
+        half /= np.linalg.norm(half)
+        sp = self.spec * np.clip(n @ half, 0, 1) ** self.gloss
+        light = (0.32 + 0.68 * diff) * (1 - 0.55 * shadow) * (1 - 0.45 * ao)
+        rgb = self.rgb * light[..., None] + sp[..., None] * (1 - 0.7 * shadow[..., None])
+        return rgb + self.emit
 
     def save(self, name):
         os.makedirs(OUT, exist_ok=True)
-        rgba = np.dstack([np.clip(self.rgb, 0, 1), np.clip(self.a, 0, 1)])
+        rgba = np.dstack([np.clip(self.render(), 0, 1), np.clip(self.a, 0, 1)])
         img = Image.fromarray((rgba * 255 + 0.5).astype(np.uint8), "RGBA")
         img = img.resize((self.w * TILE, self.h * TILE), Image.LANCZOS)
         img.save(os.path.join(OUT, name + ".png"))
         print("wrote", name)
 
 
-# ---------------------------------------------------------------- shape helpers
+# ---------------------------------------------------------------- shapes
 
-def rrect(x0, y0, x1, y1, r):
-    return lambda d, P: d.rounded_rectangle([P(x0, y0), P(x1, y1)], radius=r * T, fill=255)
+def rrect(x0, y0, x1, y1, r=0.02):
+    return lambda d, P: d.rounded_rectangle([P(x0, y0), P(x1, y1)], radius=max(0, r) * T, fill=255)
 
 
 def ell(cx, cy, rx, ry=None):
@@ -94,441 +155,571 @@ def poly(pts):
 
 
 def lines(pts, width):
-    return lambda d, P: d.line([P(*p) for p in pts], fill=255, width=int(width * T), joint="curve")
+    return lambda d, P: d.line([P(*p) for p in pts], fill=255, width=max(1, int(width * T)), joint="curve")
 
 
-def box(s, x0, y0, x1, y1, colour, r=0.03, bevel=0.25, tex=0.0, seed=0, ax=1.0, ay=1.0, bw=0.02):
-    m = s.mask(rrect(x0, y0, x1, y1, r))
-    s.put(m, colour)
-    if tex:
-        s.noise_mul(m, tex, 2.0, seed, ax, ay)
-    s.bevel(m, bw, bevel)
+def ring(cx, cy, r0, r1):
+    return lambda d, P: (d.ellipse([P(cx - r1, cy - r1), P(cx + r1, cy + r1)], fill=255),
+                         d.ellipse([P(cx - r0, cy - r0), P(cx + r0, cy + r0)], fill=0))
+
+
+# ---------------------------------------------------------------- materials
+# Each returns an (H, W, 3) colour field for the whole sprite; parts use it where they paint.
+
+_cache = {}
+
+
+def _n(s, beta, seed, ax=1.0, ay=1.0):
+    key = (s.H, s.W, beta, seed, ax, ay)
+    if key not in _cache:
+        _cache[key] = noise(s.H, s.W, beta, seed, ax, ay).astype(np.float32)
+    return _cache[key]
+
+
+def mat_wood(s, light, dark, seed, along_x=True):
+    yy, xx = np.mgrid[0:s.H, 0:s.W].astype(np.float32)
+    u = yy if along_x else xx
+    warp = _n(s, 3.0, seed, *((1.0, 4.0) if along_x else (4.0, 1.0))) * T * 0.12
+    rings = 0.5 + 0.5 * np.sin((u + warp) / (T * 0.035))
+    fibre = _n(s, 1.0, seed + 1, *((1.0, 60.0) if along_x else (60.0, 1.0)))
+    t = np.clip(0.3 * rings ** 4 + 0.7 * fibre, 0, 1)
+    c = np.asarray(dark)[None, None, :] * (1 - t[..., None]) + np.asarray(light)[None, None, :] * t[..., None]
+    return c * (0.92 + 0.16 * _n(s, 2.0, seed + 2))[..., None]
+
+
+def mat_fabric(s, colour, seed, scale=0.012):
+    yy, xx = np.mgrid[0:s.H, 0:s.W].astype(np.float32)
+    p = T * scale
+    weave = 0.5 + 0.25 * np.sin(xx / p * np.pi) * np.sin(yy / p * np.pi) + 0.25 * np.sin((xx + yy) / p * 0.5)
+    fuzz = _n(s, 0.8, seed)
+    v = 0.9 + 0.08 * weave + 0.05 * (fuzz - 0.5) + 0.08 * (_n(s, 2.6, seed + 1) - 0.5)
+    return np.asarray(colour)[None, None, :] * v[..., None]
+
+
+def weave_bump(s, scale=0.012):
+    yy, xx = np.mgrid[0:s.H, 0:s.W].astype(np.float32)
+    p = T * scale
+    return 0.5 + 0.5 * np.sin(xx / p * np.pi) * np.sin(yy / p * np.pi)
+
+
+def mat_leather(s, colour, seed):
+    ridge = 1 - np.abs(2 * _n(s, 1.9, seed) - 1)
+    crease = smoothstep(0.92, 0.99, ridge)
+    grain = _n(s, 0.7, seed + 1)
+    v = 0.92 + 0.06 * (_n(s, 2.6, seed + 2) - 0.5) + 0.04 * (grain - 0.5) - 0.15 * crease
+    return np.asarray(colour)[None, None, :] * v[..., None], crease
+
+
+def mat_metal(s, colour, seed, brushed=True, chips=0.0):
+    streak = _n(s, 1.2, seed, 1.0, 40.0) if brushed else _n(s, 1.4, seed)
+    v = 0.9 + 0.14 * (streak - 0.5) + 0.08 * (_n(s, 2.2, seed + 1) - 0.5)
+    c = np.asarray(colour)[None, None, :] * v[..., None]
+    if chips:
+        ch = smoothstep(0.78, 0.84, _n(s, 2.3, seed + 2)) * chips
+        c = c * (1 - ch[..., None]) + np.array([0.55, 0.56, 0.58])[None, None, :] * ch[..., None]
+    sc = _scratches(s, seed + 3)
+    return c * (1 + 0.25 * sc[..., None])
+
+
+def mat_plastic(s, colour, seed):
+    v = 0.95 + 0.06 * (_n(s, 2.4, seed) - 0.5) + 0.04 * (_n(s, 0.6, seed + 1) - 0.5)
+    return np.asarray(colour)[None, None, :] * v[..., None]
+
+
+def _scratches(s, seed):
+    key = ("scr", s.H, s.W, seed)
+    if key in _cache:
+        return _cache[key]
+    rng = np.random.default_rng(seed)
+    img = Image.new("L", (s.W, s.H), 0)
+    d = ImageDraw.Draw(img)
+    for _ in range(int(40 * s.w * s.h)):
+        x, y = rng.uniform(0, s.W), rng.uniform(0, s.H)
+        a = rng.uniform(0, np.pi)
+        ln = rng.uniform(0.02, 0.12) * T
+        d.line([(x, y), (x + np.cos(a) * ln, y + np.sin(a) * ln)], fill=int(rng.uniform(60, 160)), width=2)
+    out = np.asarray(img, np.float32) / 255.0
+    _cache[key] = out
+    return out
+
+
+def grime(s, seed, amount=0.15):
+    return 1 - amount * smoothstep(0.6, 0.85, _n(s, 1.8, seed))
+
+
+# ---------------------------------------------------------------- small props
+
+def paper(s, cx, cy, w, h, angle, seed, base_h, colour=(0.9, 0.89, 0.84)):
+    c, sn = np.cos(angle), np.sin(angle)
+
+    def pt(dx, dy):
+        return (cx + dx * c - dy * sn, cy + dx * sn + dy * c)
+    m = s.part(poly([pt(-w / 2, -h / 2), pt(w / 2, -h / 2), pt(w / 2, h / 2), pt(-w / 2, h / 2)]),
+               colour, base_h + 0.006, round=0.004)
+    rng = np.random.default_rng(seed)
+    n_lines = int(h / 0.032) - 2
+    for i in range(n_lines):
+        ly = -h / 2 + 0.05 + i * 0.032
+        lw = w * rng.uniform(0.45, 0.8) if i else w * 0.4
+        a = pt(-w / 2 + 0.035, ly)
+        b = (a[0] + lw * c, a[1] + lw * sn)
+        lm = s.mask(lines([a, b], 0.007 if i else 0.011))
+        s.rgb = s.rgb * (1 - 0.6 * lm[..., None]) + np.array([0.3, 0.3, 0.33]) * 0.6 * lm[..., None]
     return m
 
 
-def paper(s, cx, cy, w, h, angle, seed, colour=(0.9, 0.89, 0.84)):
-    c, sn = np.cos(angle), np.sin(angle)
-    pts = [(cx + dx * c - dy * sn, cy + dx * sn + dy * c) for dx, dy in
-           [(-w / 2, -h / 2), (w / 2, -h / 2), (w / 2, h / 2), (-w / 2, h / 2)]]
-    m = s.mask(poly(pts))
-    s.put(m, colour)
-    # Lines of text
-    rng = np.random.default_rng(seed)
-    for i in range(int(h / 0.035) - 2):
-        ly = -h / 2 + 0.05 + i * 0.035
-        lw = w * rng.uniform(0.5, 0.8)
-        a = (cx + (-w / 2 + 0.04) * c - ly * sn, cy + (-w / 2 + 0.04) * sn + ly * c)
-        b = (a[0] + lw * c, a[1] + lw * sn)
-        s.put(s.mask(lines([a, b], 0.008)), (0.45, 0.45, 0.47), 0.7)
-    s.bevel(m, 0.006, 0.12)
+def mug(s, cx, cy, base_h, colour=(0.85, 0.84, 0.8), coffee=True):
+    s.part(lines([(cx + 0.07, cy - 0.02), (cx + 0.11, cy - 0.01), (cx + 0.11, cy + 0.03), (cx + 0.07, cy + 0.04)],
+                 0.018), colour, base_h + 0.07, round=0.008, spec=0.3)
+    s.part(ell(cx, cy, 0.075), colour, base_h + 0.1, round=0.01, spec=0.5, gloss=40)
+    if coffee:
+        s.part(ell(cx, cy, 0.058), (0.16, 0.08, 0.03), base_h + 0.08, round=0.0, spec=0.6, gloss=60)
 
 
-def wood(s, m, base, seed, ax=1.0, ay=14.0):
-    s.put(m, base)
-    s.noise_mul(m, 0.18, 1.6, seed, ax=ay, ay=ax)   # grain along x
-    s.noise_mul(m, 0.08, 2.4, seed + 1)
+def keyboard(s, x0, y0, x1, y1, base_h, body=(0.74, 0.71, 0.62), key=(0.83, 0.81, 0.73), rows=4, cols=12):
+    s.part(rrect(x0, y0, x1, y1, 0.015), mat_plastic(s, body, 5), base_h + 0.025, round=0.01, spec=0.15)
+    kw = (x1 - x0 - 0.03) / cols
+    kh = (y1 - y0 - 0.03) / rows
+    for r in range(rows):
+        for c in range(cols):
+            x = x0 + 0.015 + c * kw
+            y = y0 + 0.015 + r * kh
+            s.part(rrect(x + 0.003, y + 0.003, x + kw - 0.003, y + kh - 0.003, 0.004), key,
+                   base_h + 0.045, round=0.006, spec=0.2)
+
+
+def tube_light(s, x0, y0, x1, y1, base_h, on):
+    m = s.part(rrect(x0, y0, x1, y1, (y1 - y0) / 2), (0.95, 0.95, 0.92) if on else (0.6, 0.62, 0.62),
+               base_h, round=(y1 - y0) / 2, dome=True, spec=0.4, gloss=30)
+    if on:
+        s.glow(m, (0.55, 0.5, 0.4), 0.0, 1.0)
 
 
 # ---------------------------------------------------------------- items
 
 def desk():
     s = Sprite(2, 1)
-    m = s.mask(rrect(0.05, 0.1, 1.95, 0.92, 0.02))
-    wood(s, m, (0.46, 0.36, 0.26), 11)
-    s.bevel(m, 0.02, 0.22)
-    # Darker front edge
-    s.shade(s.mask(rrect(0.05, 0.86, 1.95, 0.92, 0.01)), (0.6, 0.6, 0.6))
-    # Blotter, papers, folder, mug, pen
-    box(s, 0.6, 0.35, 1.3, 0.8, (0.18, 0.24, 0.2), 0.01, 0.1, tex=0.1, seed=12)
-    paper(s, 0.85, 0.55, 0.32, 0.4, -0.12, 1)
-    paper(s, 1.05, 0.58, 0.3, 0.38, 0.15, 2)
-    box(s, 1.45, 0.2, 1.85, 0.48, (0.78, 0.66, 0.38), 0.01, 0.15)          # manila folder
-    s.put(s.mask(rrect(1.45, 0.2, 1.85, 0.24, 0.005)), (0.6, 0.48, 0.25))
-    paper(s, 0.28, 0.4, 0.26, 0.34, 0.3, 3)
-    mug = s.mask(ell(1.62, 0.7, 0.085))
-    s.put(mug, (0.82, 0.82, 0.8))
-    s.bevel(mug, 0.012, 0.3)
-    s.put(s.mask(ell(1.62, 0.7, 0.06)), (0.18, 0.1, 0.05))
-    s.put(s.mask(lines([(1.7, 0.67), (1.74, 0.66)], 0.025)), (0.82, 0.82, 0.8))
-    s.put(s.mask(lines([(0.4, 0.7), (0.55, 0.78)], 0.012)), (0.1, 0.12, 0.35))
+    top = s.part(rrect(0.04, 0.08, 1.96, 0.93, 0.025), mat_wood(s, (0.55, 0.4, 0.26), (0.34, 0.22, 0.13), 11),
+                 0.75, round=0.025, spec=0.25, gloss=25)
+    s.mul(top, grime(s, 12, 0.08))
+    # Leather blotter, papers, a folder, mug, pen, desk lamp
+    bl, _ = mat_leather(s, (0.14, 0.2, 0.16), 13)
+    s.part(rrect(0.6, 0.36, 1.32, 0.82, 0.015), bl, 0.758, round=0.008)
+    paper(s, 0.86, 0.57, 0.3, 0.38, -0.12, 1, 0.76)
+    paper(s, 1.06, 0.6, 0.3, 0.38, 0.14, 2, 0.765)
+    s.part(rrect(1.44, 0.18, 1.86, 0.48, 0.008), mat_plastic(s, (0.78, 0.65, 0.38), 14), 0.762, round=0.004)
+    s.part(rrect(1.46, 0.2, 1.84, 0.46, 0.008), mat_plastic(s, (0.8, 0.68, 0.4), 15), 0.768, round=0.004)
+    paper(s, 0.3, 0.42, 0.26, 0.34, 0.3, 3, 0.755)
+    mug(s, 1.62, 0.7, 0.75)
+    s.part(lines([(0.38, 0.72), (0.54, 0.8)], 0.014), (0.08, 0.1, 0.3), 0.765, round=0.006, spec=0.6, gloss=50)
+    # Desk lamp: round base and an angled arm/shade
+    s.part(ell(0.18, 0.2, 0.07), mat_metal(s, (0.15, 0.25, 0.2), 16, False), 0.79, round=0.02, spec=0.5)
+    s.part(lines([(0.18, 0.2), (0.32, 0.12)], 0.02), (0.6, 0.6, 0.6), 0.95, round=0.01, spec=0.7, gloss=60)
+    s.part(ell(0.36, 0.13, 0.07, 0.05), mat_metal(s, (0.15, 0.25, 0.2), 17, False), 1.05, round=0.03,
+           spec=0.6, dome=True)
     s.save("desk")
 
 
 def chair():
     s = Sprite(1, 1)
-    # Star base, wheels
+    black = (0.1, 0.1, 0.11)
     for k in range(5):
-        a = -np.pi / 2 + k * 2 * np.pi / 5 + 0.3
-        e = (0.5 + np.cos(a) * 0.4, 0.52 + np.sin(a) * 0.4)
-        s.put(s.mask(lines([(0.5, 0.52), e], 0.05)), (0.12, 0.12, 0.13))
-        w = s.mask(ell(e[0], e[1], 0.045))
-        s.put(w, (0.08, 0.08, 0.08))
-    # Seat
-    seat = box(s, 0.24, 0.32, 0.76, 0.84, (0.2, 0.21, 0.24), 0.12, 0.3, tex=0.25, seed=21, bw=0.04)
-    s.shade(s.mask(ell(0.5, 0.6, 0.18, 0.16)), (1.12, 1.12, 1.12), 0.6)
+        a = -np.pi / 2 + k * 2 * np.pi / 5 + 0.31
+        e = (0.5 + np.cos(a) * 0.38, 0.54 + np.sin(a) * 0.38)
+        s.part(lines([(0.5, 0.54), e], 0.05), black, 0.12, round=0.02, spec=0.4, gloss=30)
+        s.part(ell(e[0], e[1], 0.045), (0.06, 0.06, 0.06), 0.08, round=0.03, dome=True, spec=0.3)
+    # Seat cushion (fabric with weave), slightly domed
+    seat = s.part(rrect(0.23, 0.32, 0.77, 0.86, 0.12), mat_fabric(s, (0.2, 0.22, 0.27), 21), 0.5,
+                  round=0.08, dome=True)
+    s.bump(seat, 0.008, weave_bump(s))
     # Armrests
-    for x in (0.2, 0.8):
-        box(s, x - 0.045, 0.38, x + 0.045, 0.7, (0.12, 0.12, 0.13), 0.03, 0.3)
-    # Backrest at the top (chair faces down)
-    back = s.mask(lambda d, P: d.chord([P(0.18, 0.08), P(0.82, 0.5)], 180, 360, fill=255))
-    back *= s.mask(rrect(0.0, 0.0, 1.0, 0.3, 0.0))
-    s.put(back, (0.16, 0.17, 0.19))
-    s.noise_mul(back, 0.2, 2.0, 22)
-    s.bevel(back, 0.03, 0.35)
+    for x in (0.18, 0.82):
+        s.part(rrect(x - 0.045, 0.38, x + 0.045, 0.72, 0.035), mat_plastic(s, black, 22), 0.66, round=0.025,
+               spec=0.35, gloss=30)
+    # Backrest at the top (chair faces down): curved, padded
+    back = s.mask(lambda d, P: d.chord([P(0.17, 0.08), P(0.83, 0.52)], 180, 360, fill=255))
+    back *= s.mask(rrect(0.0, 0.0, 1.0, 0.31, 0.0))
+    m = s.part(back, mat_fabric(s, (0.18, 0.19, 0.23), 23), 0.95, round=0.05, dome=True)
+    s.bump(m, 0.008, weave_bump(s))
     s.save("chair")
 
 
 def table():
     s = Sprite(2, 2)
-    m = box(s, 0.12, 0.12, 1.88, 1.88, (0.6, 0.61, 0.6), 0.08, 0.3, tex=0.06, seed=31, bw=0.03)
-    s.put(s.mask(rrect(0.12, 0.12, 1.88, 1.88, 0.08)) - s.mask(rrect(0.16, 0.16, 1.84, 1.84, 0.07)),
-          (0.32, 0.33, 0.34))
-    # Coffee ring stains, a tray with cups, a stray paper
-    for cx, cy, r in [(0.55, 0.6, 0.07), (1.4, 1.3, 0.065)]:
-        ring = s.mask(ell(cx, cy, r)) - s.mask(ell(cx, cy, r - 0.012))
-        s.shade(ring, (0.7, 0.62, 0.5), 0.7)
-    box(s, 0.8, 0.8, 1.2, 1.15, (0.35, 0.3, 0.26), 0.03, 0.25)
-    for cx in (0.9, 1.1):
-        cup = s.mask(ell(cx, 0.97, 0.06))
-        s.put(cup, (0.9, 0.9, 0.88))
-        s.bevel(cup, 0.01, 0.3)
-        s.put(s.mask(ell(cx, 0.97, 0.042)), (0.25, 0.14, 0.07))
-    paper(s, 1.45, 0.55, 0.3, 0.4, 0.4, 4)
+    top = s.part(rrect(0.1, 0.1, 1.9, 1.9, 0.1), mat_plastic(s, (0.66, 0.66, 0.63), 31), 0.74, round=0.03,
+                 spec=0.35, gloss=35)
+    speck = (np.random.default_rng(32).random((s.H, s.W)) > 0.993).astype(np.float32)
+    s.mul(top, 1 - 0.25 * blur(speck, 1.2) * 3)
+    s.part(s.mask(rrect(0.1, 0.1, 1.9, 1.9, 0.1)) - s.mask(rrect(0.14, 0.14, 1.86, 1.86, 0.09)),
+           mat_metal(s, (0.45, 0.46, 0.48), 33), 0.745, round=0.01, spec=0.6, gloss=50)
+    for cx, cy, r in [(0.52, 0.6, 0.07), (1.42, 1.32, 0.065), (1.5, 0.4, 0.06)]:
+        rm = s.mask(ring(cx, cy, r - 0.012, r))
+        s.tint(rm, (0.82, 0.74, 0.62))
+    # Tray with two cups, a napkin dispenser, scattered papers
+    s.part(rrect(0.78, 0.78, 1.24, 1.16, 0.03), mat_plastic(s, (0.32, 0.28, 0.24), 34), 0.77, round=0.015,
+           spec=0.3)
+    mug(s, 0.9, 0.97, 0.76)
+    mug(s, 1.1, 0.95, 0.76, (0.75, 0.2, 0.15))
+    s.part(rrect(0.25, 1.4, 0.45, 1.55, 0.01), mat_metal(s, (0.7, 0.7, 0.72), 35), 0.88, round=0.01, spec=0.7)
+    s.part(rrect(0.27, 1.42, 0.43, 1.53, 0.005), (0.95, 0.95, 0.93), 0.9, round=0.0)
+    paper(s, 1.45, 0.75, 0.3, 0.4, 0.4, 4, 0.745)
     s.save("table")
 
 
 def computer(on):
     s = Sprite(1, 1)
-    m = s.mask(rrect(0.03, 0.08, 0.97, 0.95, 0.02))
-    wood(s, m, (0.42, 0.42, 0.42), 41)
-    s.bevel(m, 0.02, 0.2)
+    top = s.part(rrect(0.03, 0.06, 0.97, 0.95, 0.02), mat_wood(s, (0.5, 0.5, 0.48), (0.38, 0.38, 0.37), 41),
+                 0.75, round=0.02, spec=0.2)
+    # CRT: deep beige case narrowing to the back, vents on top
+    case = mat_plastic(s, (0.74, 0.71, 0.62), 42) * grime(s, 43, 0.1)[..., None]
+    s.part(poly([(0.25, 0.1), (0.75, 0.1), (0.82, 0.46), (0.18, 0.46)]), case, 1.2, round=0.05, spec=0.25)
+    s.part(poly([(0.3, 0.1), (0.7, 0.1), (0.73, 0.25), (0.27, 0.25)]), case, 1.26, round=0.04, spec=0.25)
+    for y in (0.15, 0.18, 0.21):
+        s.part(lines([(0.36, y), (0.64, y)], 0.012), (0.4, 0.38, 0.33), 1.245, round=0.0)
+    s.part(rrect(0.16, 0.44, 0.84, 0.53, 0.015), mat_plastic(s, (0.6, 0.58, 0.5), 44), 1.15, round=0.02, spec=0.2)
+    scr = s.part(rrect(0.22, 0.49, 0.78, 0.53, 0.006), (0.15, 0.4, 0.2) if on else (0.05, 0.07, 0.06), 1.1,
+                 round=0.0, spec=0.8, gloss=80)
     if on:
-        # Screen light spilling onto the desk in front of the monitor
-        glow = s.mask(ell(0.5, 0.58, 0.38, 0.22))
-        glow = np.asarray(Image.fromarray((glow * 255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(40)),
-                          np.float32) / 255.0
-        s.add(glow * m, (0.05, 0.3, 0.12))
-    # CRT: deep beige box, narrower at the back
-    crt = s.mask(poly([(0.24, 0.12), (0.76, 0.12), (0.84, 0.48), (0.16, 0.48)]))
-    s.put(crt, (0.72, 0.69, 0.6))
-    s.noise_mul(crt, 0.06, 2.0, 42)
-    s.bevel(crt, 0.025, 0.3)
-    for y in (0.2, 0.25, 0.3):           # vents on the top
-        s.put(s.mask(lines([(0.36, y), (0.64, y)], 0.012)), (0.45, 0.43, 0.38))
-    bezel = s.mask(rrect(0.16, 0.46, 0.84, 0.52, 0.01))
-    s.put(bezel, (0.55, 0.53, 0.46))
-    screen = s.mask(rrect(0.22, 0.49, 0.78, 0.52, 0.005))
-    s.put(screen, (0.25, 1.0, 0.45) if on else (0.08, 0.1, 0.09))
-    # Keyboard and mouse
-    kb = box(s, 0.2, 0.62, 0.8, 0.82, (0.74, 0.71, 0.62), 0.02, 0.25)
-    for r in range(4):
-        for c in range(12):
-            x = 0.235 + c * 0.045
-            y = 0.645 + r * 0.042
-            k = s.mask(rrect(x, y, x + 0.035, y + 0.032, 0.005))
-            s.put(k, (0.82, 0.8, 0.72))
-            s.bevel(k, 0.004, 0.15)
-    mouse = s.mask(ell(0.88, 0.75, 0.04, 0.06))
-    s.put(mouse, (0.74, 0.71, 0.62))
-    s.bevel(mouse, 0.01, 0.3)
-    s.put(s.mask(lines([(0.88, 0.69), (0.86, 0.5), (0.8, 0.45)], 0.008)), (0.2, 0.2, 0.2))
+        s.glow(scr, (0.2, 1.0, 0.4), 0.12, 0.9)
+        glow = blur(s.mask(ell(0.5, 0.62, 0.36, 0.18)), T * 0.08)
+        s.emit += np.array([0.03, 0.16, 0.06])[None, None, :] * (glow / glow.max() * top)[..., None]
+    s.part(rrect(0.44, 0.53, 0.5, 0.55, 0.003), (0.2, 0.9, 0.3) if on else (0.15, 0.2, 0.15), 1.12, round=0.0)
+    keyboard(s, 0.2, 0.62, 0.8, 0.83, 0.75)
+    s.part(ell(0.89, 0.74, 0.04, 0.06), mat_plastic(s, (0.74, 0.71, 0.62), 45), 0.8, round=0.04, dome=True,
+           spec=0.3)
+    s.part(lines([(0.89, 0.68), (0.88, 0.55), (0.82, 0.47)], 0.008), (0.15, 0.15, 0.15), 0.76, round=0.004)
     s.save("computer_on" if on else "computer")
 
 
 def cabinet():
     s = Sprite(1, 1)
-    m = box(s, 0.14, 0.08, 0.86, 0.9, (0.45, 0.47, 0.46), 0.02, 0.3, tex=0.08, seed=51, bw=0.03)
-    s.shade(s.mask(rrect(0.14, 0.84, 0.86, 0.9, 0.01)), (0.65, 0.65, 0.65))
-    for x in (0.38, 0.62):
-        s.put(s.mask(rrect(x - 0.05, 0.855, x + 0.05, 0.875, 0.005)), (0.78, 0.78, 0.75))
-    s.put(s.mask(lines([(0.18, 0.3), (0.82, 0.3)], 0.006)), (0.35, 0.36, 0.36))
-    paper(s, 0.5, 0.5, 0.3, 0.36, 0.2, 5, colour=(0.85, 0.75, 0.5))
+    body = mat_metal(s, (0.44, 0.47, 0.46), 51, brushed=False, chips=0.4) * grime(s, 52, 0.12)[..., None]
+    s.part(rrect(0.13, 0.07, 0.87, 0.91, 0.02), body, 1.35, round=0.02, spec=0.3, gloss=25)
+    s.part(lines([(0.16, 0.3), (0.84, 0.3)], 0.006), (0.3, 0.32, 0.32), 1.348, round=0.0)
+    # Front edge: drawer fronts with handles and label holders
+    s.part(rrect(0.13, 0.86, 0.87, 0.93, 0.01), body * 0.8, 1.3, round=0.01, spec=0.3)
+    for x in (0.3, 0.7):
+        s.part(rrect(x - 0.06, 0.885, x + 0.06, 0.905, 0.006), mat_metal(s, (0.78, 0.78, 0.76), 53), 1.36,
+               round=0.008, spec=0.8, gloss=60)
+    paper(s, 0.5, 0.52, 0.3, 0.36, 0.2, 5, 1.35, colour=(0.85, 0.75, 0.5))
+    paper(s, 0.46, 0.5, 0.28, 0.34, -0.1, 6, 1.356)
     s.save("cabinet")
 
 
 def bed():
     s = Sprite(1, 2)
-    box(s, 0.1, 0.06, 0.9, 1.94, (0.34, 0.36, 0.37), 0.03, 0.35, bw=0.03)          # frame
-    mat = box(s, 0.15, 0.11, 0.85, 1.89, (0.62, 0.62, 0.58), 0.05, 0.2, tex=0.08, seed=61)
-    pil = box(s, 0.22, 0.17, 0.78, 0.45, (0.86, 0.86, 0.82), 0.1, 0.3, tex=0.1, seed=62, bw=0.04)
-    blanket = s.mask(poly([(0.12, 0.62), (0.88, 0.58), (0.9, 1.92), (0.1, 1.92)]))
-    s.put(blanket, (0.6, 0.36, 0.18))     # faded orange
-    s.noise_mul(blanket, 0.25, 1.6, 63, ax=1.0, ay=6.0)  # folds
-    s.bevel(blanket, 0.03, 0.25)
-    s.put(s.mask(lines([(0.12, 0.66), (0.88, 0.62)], 0.05)), (0.75, 0.72, 0.66))   # sheet turned over
+    frame = mat_metal(s, (0.32, 0.34, 0.35), 61, brushed=False, chips=0.5)
+    s.part(rrect(0.08, 0.04, 0.92, 1.96, 0.03), frame, 0.42, round=0.02, spec=0.4)
+    s.part(rrect(0.08, 0.04, 0.92, 0.1, 0.02), frame, 0.75, round=0.02, spec=0.4)        # headboard bar
+    mat = s.part(rrect(0.13, 0.1, 0.87, 1.9, 0.06), mat_fabric(s, (0.62, 0.62, 0.57), 62, 0.01), 0.55,
+                 round=0.06, dome=True)
+    pil = s.part(rrect(0.2, 0.15, 0.8, 0.46, 0.12), mat_fabric(s, (0.86, 0.86, 0.82), 63, 0.008), 0.68,
+                 round=0.12, dome=True)
+    s.bump(pil, 0.02, _n(s, 3.0, 64))
+    # Blanket with folds, turned-down sheet
+    bl = s.part(poly([(0.11, 0.6), (0.89, 0.56), (0.91, 1.92), (0.09, 1.92)]),
+                mat_fabric(s, (0.58, 0.32, 0.16), 65, 0.014), 0.62, round=0.04)
+    folds = _n(s, 3.0, 66, 1.0, 4.0)
+    s.bump(bl, 0.05, folds)
+    s.part(lines([(0.11, 0.64), (0.89, 0.6)], 0.06), mat_fabric(s, (0.82, 0.8, 0.74), 67), 0.64, round=0.02,
+           dome=True)
     s.save("bed")
 
 
 def locker():
     s = Sprite(1, 1)
-    for x0 in (0.06, 0.51):
-        box(s, x0, 0.1, x0 + 0.43, 0.9, (0.3, 0.36, 0.42), 0.015, 0.3, tex=0.08, seed=71 + int(x0 * 10), bw=0.03)
-        for y in (0.78, 0.81, 0.84):
-            s.put(s.mask(lines([(x0 + 0.1, y), (x0 + 0.33, y)], 0.01)), (0.15, 0.18, 0.21))
-        s.put(s.mask(rrect(x0 + 0.17, 0.86, x0 + 0.26, 0.88, 0.005)), (0.7, 0.7, 0.68))
+    for i, x0 in enumerate((0.05, 0.51)):
+        body = mat_metal(s, (0.3, 0.37, 0.43), 71 + i, brushed=False, chips=0.5) * grime(s, 73 + i, 0.15)[..., None]
+        s.part(rrect(x0, 0.08, x0 + 0.44, 0.92, 0.015), body, 1.8, round=0.02, spec=0.35, gloss=25)
+        s.part(rrect(x0, 0.84, x0 + 0.44, 0.93, 0.01), body * 0.85, 1.75, round=0.01, spec=0.3)
+        for y in (0.86, 0.88, 0.9):
+            s.part(lines([(x0 + 0.08, y), (x0 + 0.24, y)], 0.008), (0.1, 0.12, 0.14), 1.74, round=0.0)
+        s.part(rrect(x0 + 0.3, 0.865, x0 + 0.37, 0.905, 0.006), mat_metal(s, (0.75, 0.75, 0.73), 75), 1.79,
+               round=0.006, spec=0.8, gloss=60)
     s.save("locker")
 
 
 def server(on):
     s = Sprite(1, 1)
-    box(s, 0.12, 0.05, 0.88, 0.94, (0.09, 0.09, 0.1), 0.015, 0.3, tex=0.1, seed=81, bw=0.03)
-    for r in range(9):
-        for c in range(7):
-            s.put(s.mask(ell(0.25 + c * 0.083, 0.15 + r * 0.07, 0.022)), (0.03, 0.03, 0.03))
-    s.put(s.mask(rrect(0.12, 0.82, 0.88, 0.94, 0.01)), (0.14, 0.14, 0.15))
-    rng = np.random.default_rng(82)
-    for i in range(10):
-        x = 0.18 + i * 0.065
-        col = (0.08, 0.1, 0.08)
+    body = mat_metal(s, (0.1, 0.1, 0.11), 81, brushed=True)
+    s.part(rrect(0.1, 0.04, 0.9, 0.95, 0.015), body, 2.0, round=0.015, spec=0.35, gloss=30)
+    # Perforated top panel
+    holes = np.zeros((s.H, s.W), np.float32)
+    for r in range(10):
+        for c in range(8):
+            holes = np.maximum(holes, s.mask(ell(0.21 + c * 0.083, 0.13 + r * 0.068, 0.02)))
+    s.part(holes, (0.02, 0.02, 0.02), 1.96, round=0.0)
+    if on:
+        s.glow(holes, (0.0, 0.06, 0.12), 0.0, 1.0)
+    # Front bezel with status LEDs
+    s.part(rrect(0.1, 0.82, 0.9, 0.95, 0.01), mat_metal(s, (0.15, 0.15, 0.16), 82), 1.97, round=0.01, spec=0.4)
+    rng = np.random.default_rng(83)
+    for i in range(11):
+        x = 0.16 + i * 0.062
+        col = np.array([0.08, 0.1, 0.08])
+        if on and rng.random() > 0.2:
+            col = np.array([(0.2, 1.0, 0.35), (1.0, 0.65, 0.1), (0.2, 1.0, 0.35), (0.3, 0.6, 1.0)][rng.integers(4)])
+        led = s.part(ell(x, 0.885, 0.016), col * (0.4 if on else 1.0), 1.99, round=0.01, dome=True, spec=0.8)
         if on:
-            col = [(0.2, 1.0, 0.3), (1.0, 0.7, 0.1), (0.2, 1.0, 0.3)][rng.integers(3)] if rng.random() > 0.25 \
-                else (0.1, 0.15, 0.1)
-        led = s.mask(ell(x, 0.885, 0.017))
-        s.put(led, col)
-        if on:
-            halo = np.asarray(Image.fromarray((led * 255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(10)),
-                              np.float32) / 255.0
-            s.add(halo * s.a, np.array(col) * 0.6)
+            s.glow(led, col, 0.03, 1.0)
     s.save("server_on" if on else "server")
 
 
 def plant():
     s = Sprite(1, 1)
-    pot = s.mask(ell(0.5, 0.5, 0.26))
-    s.put(pot, (0.55, 0.3, 0.2))
-    s.bevel(pot, 0.03, 0.3)
-    s.put(s.mask(ell(0.5, 0.5, 0.21)), (0.2, 0.14, 0.09))
-    rng = np.random.default_rng(91)
-    for i in range(16):
+    pot = mat_plastic(s, (0.55, 0.3, 0.19), 91) * grime(s, 92, 0.15)[..., None]
+    s.part(ell(0.5, 0.5, 0.27), pot, 0.45, round=0.03, spec=0.2)
+    s.part(ell(0.5, 0.5, 0.22), pot * 0.8, 0.43, round=0.0)
+    soil = s.part(ell(0.5, 0.5, 0.21), (0.17, 0.12, 0.08), 0.38, round=0.0)
+    s.mul(soil, 0.8 + 0.4 * _n(s, 0.8, 93))
+    rng = np.random.default_rng(94)
+    leaves = []
+    for i in range(22):
         a = rng.uniform(0, 2 * np.pi)
-        ln = rng.uniform(0.22, 0.42)
-        cx, cy = 0.5 + np.cos(a) * ln * 0.55, 0.5 + np.sin(a) * ln * 0.55
+        ln = rng.uniform(0.2, 0.44)
+        leaves.append((ln, a, rng.uniform(0.75, 1.2), rng.uniform(0.5, 1.0)))
+    for ln, a, g, hh in sorted(leaves, key=lambda t: t[3]):
         c, sn = np.cos(a), np.sin(a)
-        pts = [(0.5 + c * 0.03, 0.5 + sn * 0.03), (cx - sn * 0.06, cy + c * 0.06),
-               (0.5 + c * ln, 0.5 + sn * ln), (cx + sn * 0.06, cy - c * 0.06)]
-        leaf = s.mask(poly(pts))
-        g = rng.uniform(0.75, 1.15)
-        s.put(leaf, (0.16 * g, 0.4 * g, 0.14 * g))
-        s.bevel(leaf, 0.01, 0.3)
-        s.put(s.mask(lines([(0.5, 0.5), (0.5 + c * ln * 0.9, 0.5 + sn * ln * 0.9)], 0.006)), (0.3, 0.5, 0.2), 0.6)
+        mid = 0.5 + ln * 0.55
+        wdt = ln * 0.16
+        pts = [(0.5 + c * 0.03, 0.5 + sn * 0.03), (0.5 + c * ln * 0.55 - sn * wdt, 0.5 + sn * ln * 0.55 + c * wdt),
+               (0.5 + c * ln, 0.5 + sn * ln), (0.5 + c * ln * 0.55 + sn * wdt, 0.5 + sn * ln * 0.55 - c * wdt)]
+        m = s.part(poly(pts), (0.15 * g, 0.38 * g, 0.13 * g), 0.5 + hh * 0.4, round=0.03, dome=True, spec=0.35,
+                   gloss=25)
+        s.part(lines([(0.5, 0.5), (0.5 + c * ln * 0.92, 0.5 + sn * ln * 0.92)], 0.007),
+               (0.3 * g, 0.5 * g, 0.22 * g), 0.52 + hh * 0.4, round=0.0, set_alpha=False)
     s.save("plant")
 
 
 def vending(on):
     s = Sprite(1, 1)
-    box(s, 0.08, 0.06, 0.92, 0.88, (0.42, 0.08, 0.07), 0.02, 0.3, tex=0.08, seed=101, bw=0.03)
-    s.put(s.mask(rrect(0.14, 0.12, 0.86, 0.24, 0.01)), (0.12, 0.12, 0.13))
-    for y in (0.4, 0.5, 0.6):
-        s.put(s.mask(lines([(0.2, y), (0.8, y)], 0.01)), (0.28, 0.05, 0.05))
-    front = s.mask(rrect(0.08, 0.84, 0.92, 0.94, 0.01))
-    s.put(front, (0.85, 0.9, 0.95) if on else (0.18, 0.2, 0.22))
+    body = mat_metal(s, (0.45, 0.08, 0.07), 101, brushed=False, chips=0.3) * grime(s, 102, 0.12)[..., None]
+    s.part(rrect(0.07, 0.05, 0.93, 0.86, 0.02), body, 1.85, round=0.02, spec=0.4, gloss=30)
+    s.part(rrect(0.13, 0.1, 0.87, 0.22, 0.01), (0.1, 0.1, 0.11), 1.86, round=0.008)
+    for y in (0.38, 0.48, 0.58, 0.68):
+        s.part(lines([(0.18, y), (0.82, y)], 0.012), (0.3, 0.05, 0.05), 1.84, round=0.0)
+    # Front glass panel along the bottom edge, lit when on
+    front = s.part(rrect(0.07, 0.84, 0.93, 0.95, 0.01), (0.7, 0.8, 0.9) if on else (0.15, 0.17, 0.19), 1.6,
+                   round=0.01, spec=0.9, gloss=80)
     if on:
-        glow = np.asarray(Image.fromarray((front * 255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(26)),
-                          np.float32) / 255.0
-        g = glow * (1 - s.a) * 0.9
-        s.rgb = s.rgb * (1 - g[..., None]) + np.array([0.6, 0.8, 1.0])[None, None, :] * g[..., None]
-        s.a = np.maximum(s.a, g * 0.6)
+        s.glow(front, (0.55, 0.75, 1.0), 0.06, 0.8)
+        g = blur(front, T * 0.07)
+        g = g / g.max() * (1 - s.a)
+        s.rgb = s.rgb * (1 - g[..., None] * 0.6) + np.array([0.6, 0.8, 1.0])[None, None, :] * (g * 0.6)[..., None]
+        s.a = np.maximum(s.a, g * 0.5)
     s.save("vending_on" if on else "vending")
 
 
 def lab_bench():
     s = Sprite(2, 1)
-    m = box(s, 0.04, 0.08, 1.96, 0.92, (0.1, 0.1, 0.11), 0.02, 0.25, tex=0.12, seed=111, bw=0.03)
-    # Sink
-    sink = box(s, 1.45, 0.25, 1.85, 0.75, (0.62, 0.63, 0.64), 0.04, 0.3)
-    s.put(s.mask(rrect(1.5, 0.3, 1.8, 0.7, 0.03)), (0.42, 0.43, 0.44))
-    s.put(s.mask(ell(1.65, 0.55, 0.025)), (0.15, 0.15, 0.15))
-    s.put(s.mask(lines([(1.65, 0.18), (1.65, 0.38)], 0.025)), (0.75, 0.76, 0.78))
+    epoxy = mat_plastic(s, (0.08, 0.08, 0.09), 111)
+    top = s.part(rrect(0.03, 0.06, 1.97, 0.94, 0.02), epoxy, 0.9, round=0.02, spec=0.5, gloss=50)
+    s.mul(top, grime(s, 112, 0.1))
+    # Steel sink with a tap
+    st = mat_metal(s, (0.66, 0.67, 0.69), 113)
+    s.part(rrect(1.44, 0.24, 1.86, 0.76, 0.04), st, 0.91, round=0.015, spec=0.7, gloss=60)
+    s.part(rrect(1.5, 0.3, 1.8, 0.7, 0.035), st * 0.85, 0.7, round=0.04, spec=0.7, gloss=60)
+    s.part(ell(1.65, 0.56, 0.025), (0.1, 0.1, 0.1), 0.69, round=0.0)
+    s.part(lines([(1.65, 0.14), (1.65, 0.38)], 0.025), st, 1.2, round=0.012, spec=0.9, gloss=80)
     # Microscope
-    box(s, 0.2, 0.25, 0.5, 0.65, (0.88, 0.88, 0.86), 0.05, 0.3)
-    s.put(s.mask(ell(0.35, 0.38, 0.07)), (0.2, 0.2, 0.22))
-    s.put(s.mask(ell(0.35, 0.38, 0.035)), (0.05, 0.05, 0.06))
-    s.put(s.mask(lines([(0.35, 0.45), (0.35, 0.62)], 0.05)), (0.7, 0.7, 0.7))
-    # Glassware with coloured liquids, a test tube rack
-    for cx, cy, r, col in [(0.75, 0.35, 0.08, (0.3, 0.6, 0.9)), (0.95, 0.6, 0.06, (0.4, 0.85, 0.4)),
-                           (1.12, 0.32, 0.07, (0.9, 0.55, 0.2))]:
-        g = s.mask(ell(cx, cy, r))
-        s.put(g, (0.8, 0.85, 0.88), 0.55)
-        s.put(s.mask(ell(cx, cy, r * 0.7)), col, 0.75)
-        s.put(s.mask(ell(cx - r * 0.35, cy - r * 0.35, r * 0.22)), (1, 1, 1), 0.7)
-    box(s, 0.65, 0.72, 1.25, 0.84, (0.85, 0.85, 0.84), 0.01, 0.2)
+    wh = mat_plastic(s, (0.88, 0.88, 0.86), 114)
+    s.part(rrect(0.18, 0.24, 0.52, 0.68, 0.06), wh, 1.0, round=0.04, spec=0.4)
+    s.part(lines([(0.35, 0.62), (0.35, 0.36)], 0.07), (0.75, 0.75, 0.75), 1.3, round=0.03, spec=0.5)
+    s.part(ell(0.35, 0.36, 0.06), (0.15, 0.15, 0.17), 1.45, round=0.03, dome=True, spec=0.6)
+    s.part(ell(0.35, 0.36, 0.028), (0.03, 0.03, 0.05), 1.46, round=0.0, spec=1.0, gloss=100)
+    # Glassware: beakers with coloured liquid and glints
+    for cx, cy, r, col in [(0.74, 0.34, 0.08, (0.25, 0.55, 0.9)), (0.95, 0.62, 0.06, (0.35, 0.85, 0.4)),
+                           (1.12, 0.3, 0.07, (0.95, 0.55, 0.15))]:
+        s.part(ell(cx, cy, r), (0.75, 0.82, 0.86), 1.05, round=0.01, spec=0.9, gloss=90, alpha=0.7)
+        s.part(ell(cx, cy, r * 0.78), col, 1.0, round=0.0, spec=0.8, gloss=80, alpha=0.85)
+        s.part(ell(cx - r * 0.4, cy - r * 0.4, r * 0.18), (1, 1, 1), 1.06, round=0.0, alpha=0.8)
+    # Test tube rack
+    s.part(rrect(0.63, 0.72, 1.27, 0.86, 0.01), wh, 1.02, round=0.01, spec=0.3)
     for i in range(7):
-        s.put(s.mask(ell(0.71 + i * 0.08, 0.78, 0.025)), [(0.8, 0.2, 0.2), (0.2, 0.5, 0.9), (0.3, 0.8, 0.3)][i % 3])
-    paper(s, 1.3, 0.5, 0.2, 0.28, -0.2, 6)
+        col = [(0.85, 0.2, 0.2), (0.2, 0.5, 0.9), (0.3, 0.8, 0.3)][i % 3]
+        s.part(ell(0.69 + i * 0.087, 0.79, 0.026), col, 1.1, round=0.02, dome=True, spec=0.8, gloss=70)
+    paper(s, 1.3, 0.52, 0.2, 0.28, -0.2, 7, 0.9)
     s.save("lab_bench")
 
 
 def crate():
     s = Sprite(1, 1)
-    m = s.mask(rrect(0.1, 0.1, 0.9, 0.9, 0.01))
-    wood(s, m, (0.56, 0.44, 0.28), 121)
+    wood = mat_wood(s, (0.66, 0.53, 0.35), (0.45, 0.33, 0.2), 121)
+    s.part(rrect(0.09, 0.09, 0.91, 0.91, 0.01), wood, 0.7, round=0.01)
     for i in range(1, 5):
-        s.put(s.mask(lines([(0.1, 0.1 + i * 0.16), (0.9, 0.1 + i * 0.16)], 0.008)), (0.3, 0.22, 0.12))
-    for a, b in [((0.1, 0.1), (0.9, 0.9)), ((0.9, 0.1), (0.1, 0.9))]:
-        brace = s.mask(lines([a, b], 0.08))
-        s.put(brace, (0.62, 0.5, 0.33))
-        s.bevel(brace, 0.01, 0.2)
-    frame = s.mask(rrect(0.1, 0.1, 0.9, 0.9, 0.01)) - s.mask(rrect(0.18, 0.18, 0.82, 0.82, 0.01))
-    s.put(frame, (0.6, 0.48, 0.31))
-    s.bevel(m, 0.025, 0.3)
-    for x, y in [(0.14, 0.14), (0.86, 0.14), (0.14, 0.86), (0.86, 0.86)]:
-        s.put(s.mask(ell(x, y, 0.012)), (0.2, 0.2, 0.2))
+        s.part(lines([(0.09, 0.09 + i * 0.164), (0.91, 0.09 + i * 0.164)], 0.008), (0.22, 0.15, 0.08), 0.69,
+               round=0.0)
+    s.part(s.mask(rrect(0.09, 0.09, 0.91, 0.91, 0.01)) - s.mask(rrect(0.18, 0.18, 0.82, 0.82, 0.01)),
+           mat_wood(s, (0.7, 0.57, 0.38), (0.5, 0.37, 0.22), 122, False), 0.74, round=0.015)
+    for a, b in [((0.14, 0.14), (0.86, 0.86)), ((0.86, 0.14), (0.14, 0.86))]:
+        s.part(lines([a, b], 0.075), mat_wood(s, (0.7, 0.57, 0.38), (0.5, 0.37, 0.22), 123), 0.76, round=0.015)
+    # Stencilled lot number and nails
+    s.part(rrect(0.6, 0.22, 0.78, 0.3, 0.0), (0.12, 0.1, 0.08), 0.701, round=0.0, alpha=0.5, set_alpha=False)
+    for x, y in [(0.13, 0.13), (0.87, 0.13), (0.13, 0.87), (0.87, 0.87), (0.5, 0.5)]:
+        s.part(ell(x, y, 0.012), (0.25, 0.25, 0.25), 0.77, round=0.01, dome=True, spec=0.6)
     s.save("crate")
 
 
 def sofa():
     s = Sprite(2, 1)
-    leather = (0.33, 0.2, 0.13)
-    box(s, 0.05, 0.08, 1.95, 0.92, leather, 0.08, 0.3, tex=0.15, seed=131, bw=0.04)
-    box(s, 0.08, 0.1, 1.92, 0.36, (0.28, 0.17, 0.11), 0.08, 0.35, tex=0.15, seed=132, bw=0.04)   # back
-    for x0 in (0.05, 1.75):
-        box(s, x0, 0.12, x0 + 0.2, 0.9, (0.28, 0.17, 0.11), 0.07, 0.35, bw=0.04)                 # arms
-    for x0 in (0.27, 1.0):
-        c = box(s, x0, 0.36, x0 + 0.73, 0.88, (0.36, 0.22, 0.14), 0.06, 0.3, tex=0.12, seed=133 + int(x0 * 10),
-                bw=0.035)
-        s.shade(s.mask(ell(x0 + 0.36, 0.62, 0.2, 0.14)), (1.15, 1.15, 1.15), 0.6)
+    lc, crease = mat_leather(s, (0.36, 0.2, 0.12), 131)
+    dark = lc * 0.82
+    s.part(rrect(0.04, 0.07, 1.96, 0.93, 0.08), dark, 0.4, round=0.05)
+    back = s.part(rrect(0.07, 0.08, 1.93, 0.36, 0.08), dark, 0.88, round=0.08, dome=True, spec=0.35, gloss=25)
+    for x0 in (0.04, 1.76):
+        arm = s.part(rrect(x0, 0.11, x0 + 0.2, 0.91, 0.08), dark, 0.68, round=0.07, dome=True, spec=0.35, gloss=25)
+    for x0 in (0.26, 1.0):
+        c = s.part(rrect(x0, 0.35, x0 + 0.74, 0.89, 0.07), lc, 0.5, round=0.09, dome=True, spec=0.35, gloss=25)
+    whole = s.a > 0.5
+    s.bump(whole.astype(np.float32), -0.015, crease)
     s.save("sofa")
 
 
 def toilet():
     s = Sprite(1, 1)
-    box(s, 0.25, 0.08, 0.75, 0.32, (0.72, 0.74, 0.76), 0.04, 0.3, bw=0.03)       # tank
-    bowl = s.mask(ell(0.5, 0.6, 0.22, 0.28))
-    s.put(bowl, (0.74, 0.76, 0.78))
-    s.bevel(bowl, 0.03, 0.35)
-    s.put(s.mask(ell(0.5, 0.63, 0.14, 0.19)), (0.45, 0.5, 0.52))
-    s.put(s.mask(ell(0.5, 0.66, 0.09, 0.12)), (0.35, 0.45, 0.5))
-    s.put(s.mask(ell(0.5, 0.2, 0.03)), (0.85, 0.85, 0.85))
+    st = mat_metal(s, (0.72, 0.74, 0.76), 141)
+    s.part(rrect(0.24, 0.06, 0.76, 0.32, 0.04), st, 0.78, round=0.03, spec=0.8, gloss=60)
+    s.part(ell(0.5, 0.19, 0.035), (0.85, 0.85, 0.86), 0.8, round=0.02, dome=True, spec=0.9, gloss=80)
+    s.part(ell(0.5, 0.6, 0.22, 0.28), st, 0.42, round=0.06, spec=0.8, gloss=60)
+    s.part(ell(0.5, 0.63, 0.15, 0.2), st * 0.85, 0.32, round=0.06, spec=0.8, gloss=60)
+    s.part(ell(0.5, 0.66, 0.1, 0.13), (0.4, 0.52, 0.58), 0.22, round=0.0, spec=1.0, gloss=120)
     s.save("toilet")
 
 
 def shelf():
     s = Sprite(2, 1)
-    frame = s.mask(rrect(0.05, 0.18, 1.95, 0.82, 0.01))
-    s.put(frame, (0.38, 0.4, 0.42))
-    s.bevel(frame, 0.02, 0.25)
-    rng = np.random.default_rng(141)
-    x = 0.1
-    while x < 1.85:
-        w = rng.uniform(0.25, 0.45)
-        w = min(w, 1.9 - x)
-        h0 = rng.uniform(0.22, 0.3)
-        col = rng.choice([0, 1, 2])
-        c = [(0.62, 0.48, 0.3), (0.55, 0.42, 0.26), (0.72, 0.72, 0.68)][col]
-        bx = box(s, x, h0, x + w - 0.03, 0.78 - rng.uniform(0, 0.08), c, 0.01, 0.3, tex=0.1, seed=int(x * 100))
-        s.put(s.mask(lines([(x, (h0 + 0.75) / 2), (x + w - 0.03, (h0 + 0.75) / 2)], 0.02)), (0.78, 0.72, 0.55), 0.6)
+    frame = mat_metal(s, (0.36, 0.38, 0.4), 151, brushed=False, chips=0.3)
+    s.part(rrect(0.04, 0.16, 1.96, 0.84, 0.01), frame * 0.7, 1.75, round=0.005, spec=0.3)
+    rng = np.random.default_rng(152)
+    x = 0.08
+    while x < 1.86:
+        w = min(rng.uniform(0.24, 0.46), 1.92 - x)
+        y0 = rng.uniform(0.2, 0.28)
+        y1 = 0.8 - rng.uniform(0, 0.08)
+        kind = rng.integers(3)
+        hh = 1.8 + rng.uniform(0.05, 0.35)
+        if kind < 2:     # cardboard box with tape
+            c = [(0.62, 0.48, 0.3), (0.55, 0.42, 0.26)][kind]
+            cb = mat_plastic(s, c, 153 + int(x * 100)) * grime(s, 160 + int(x * 10), 0.15)[..., None]
+            s.part(rrect(x, y0, x + w - 0.03, y1, 0.01), cb, hh, round=0.015)
+            s.part(rrect(x, (y0 + y1) / 2 - 0.02, x + w - 0.03, (y0 + y1) / 2 + 0.02, 0.0),
+                   (0.75, 0.68, 0.5), hh + 0.004, round=0.0, spec=0.5, gloss=40)
+        else:            # grey archive box with a label
+            s.part(rrect(x, y0, x + w - 0.03, y1, 0.01), mat_plastic(s, (0.7, 0.7, 0.67), 170), hh, round=0.015)
+            s.part(rrect(x + 0.05, y0 + 0.06, x + w - 0.08, y0 + 0.16, 0.0), (0.92, 0.91, 0.86), hh + 0.004,
+                   round=0.0)
         x += w
-    for xx in (0.05, 1.0, 1.95):
-        s.put(s.mask(rrect(xx - 0.03, 0.15, xx + 0.03, 0.85, 0.005)), (0.3, 0.32, 0.34))
+    for xx in (0.04, 1.0, 1.96):
+        s.part(rrect(xx - 0.03, 0.14, xx + 0.03, 0.86, 0.005), frame, 2.25, round=0.01, spec=0.5)
     s.save("shelf")
 
 
 def med_bed():
     s = Sprite(1, 2)
-    box(s, 0.12, 0.1, 0.88, 1.9, (0.82, 0.83, 0.84), 0.04, 0.3, bw=0.03)
-    for x in (0.1, 0.86):
-        s.put(s.mask(rrect(x, 0.7, x + 0.04, 1.4, 0.01)), (0.55, 0.57, 0.6))     # side rails
-    box(s, 0.18, 0.15, 0.82, 1.85, (0.58, 0.72, 0.66), 0.05, 0.2, tex=0.08, seed=151)
-    box(s, 0.24, 0.2, 0.76, 0.46, (0.93, 0.94, 0.94), 0.1, 0.3, tex=0.06, seed=152, bw=0.04)
-    sheet = s.mask(poly([(0.16, 0.62), (0.84, 0.6), (0.86, 1.86), (0.14, 1.86)]))
-    s.put(sheet, (0.5, 0.66, 0.6))
-    s.noise_mul(sheet, 0.2, 1.6, 153, ay=6.0)
-    s.bevel(sheet, 0.03, 0.2)
-    # IV stand in the corner: pole base and a bag
-    s.put(s.mask(ell(0.86, 0.12, 0.08)), (0.4, 0.42, 0.44), 0.8)
-    bag = s.mask(rrect(0.8, 0.05, 0.93, 0.22, 0.03))
-    s.put(bag, (0.85, 0.9, 0.95), 0.8)
-    s.bevel(bag, 0.01, 0.3)
+    wh = mat_plastic(s, (0.84, 0.85, 0.86), 161)
+    s.part(rrect(0.1, 0.08, 0.9, 1.92, 0.04), wh, 0.6, round=0.03, spec=0.4)
+    for x in (0.08, 0.86):
+        s.part(rrect(x, 0.7, x + 0.06, 1.45, 0.02), mat_metal(s, (0.62, 0.64, 0.67), 162), 0.85, round=0.02,
+               spec=0.8, gloss=60)
+    s.part(rrect(0.16, 0.13, 0.84, 1.87, 0.05), mat_fabric(s, (0.62, 0.74, 0.7), 163, 0.01), 0.68, round=0.05,
+           dome=True)
+    pil = s.part(rrect(0.22, 0.18, 0.78, 0.46, 0.1), mat_fabric(s, (0.94, 0.95, 0.95), 164, 0.008), 0.8,
+                 round=0.1, dome=True)
+    sh = s.part(poly([(0.15, 0.62), (0.85, 0.59), (0.87, 1.88), (0.13, 1.88)]),
+                mat_fabric(s, (0.52, 0.68, 0.62), 165, 0.012), 0.74, round=0.04)
+    s.bump(sh, 0.04, _n(s, 3.0, 166, 1.0, 4.0))
+    # IV stand: pole, hanging bag with fluid
+    s.part(ell(0.88, 0.1, 0.035), mat_metal(s, (0.7, 0.72, 0.74), 167), 1.9, round=0.02, dome=True, spec=0.9)
+    s.part(rrect(0.8, 0.03, 0.96, 0.24, 0.035), (0.85, 0.92, 0.96), 1.8, round=0.04, dome=True, spec=0.9,
+           gloss=70, alpha=0.85)
     s.save("med_bed")
 
 
 def console(on):
     s = Sprite(2, 1)
-    m = box(s, 0.04, 0.12, 1.96, 0.94, (0.16, 0.17, 0.18), 0.02, 0.25, tex=0.08, seed=161, bw=0.03)
+    body = mat_metal(s, (0.16, 0.17, 0.18), 171, brushed=False)
+    top = s.part(rrect(0.03, 0.1, 1.97, 0.95, 0.02), body, 0.8, round=0.02, spec=0.3)
     for i, cx in enumerate((0.45, 1.0, 1.55)):
-        mon = s.mask(poly([(cx - 0.22, 0.14), (cx + 0.22, 0.14), (cx + 0.25, 0.42), (cx - 0.25, 0.42)]))
-        s.put(mon, (0.1, 0.1, 0.11))
-        s.bevel(mon, 0.02, 0.3)
-        scr = s.mask(rrect(cx - 0.23, 0.39, cx + 0.23, 0.43, 0.005))
-        s.put(scr, (0.55, 0.75, 0.9) if on else (0.06, 0.07, 0.08))
+        s.part(poly([(cx - 0.22, 0.12), (cx + 0.22, 0.12), (cx + 0.26, 0.43), (cx - 0.26, 0.43)]),
+               mat_metal(s, (0.09, 0.09, 0.1), 172 + i, False), 1.25, round=0.04, spec=0.3)
+        scr = s.part(rrect(cx - 0.24, 0.4, cx + 0.24, 0.45, 0.005),
+                     (0.3, 0.42, 0.5) if on else (0.05, 0.06, 0.07), 1.2, round=0.0, spec=0.9, gloss=90)
         if on:
-            glow = np.asarray(Image.fromarray((s.mask(ell(cx, 0.55, 0.25, 0.14)) * 255).astype(np.uint8))
-                              .filter(ImageFilter.GaussianBlur(30)), np.float32) / 255.0
-            s.add(glow * m, (0.06, 0.1, 0.14))
-    # Button panel, keyboard, phone, mic
-    box(s, 0.15, 0.6, 0.75, 0.86, (0.25, 0.26, 0.27), 0.01, 0.25)
-    rng = np.random.default_rng(162)
+            s.glow(scr, (0.45, 0.65, 0.85), 0.1, 0.8)
+            g = blur(s.mask(ell(cx, 0.56, 0.24, 0.12)), T * 0.07)
+            s.emit += np.array([0.04, 0.07, 0.1])[None, None, :] * (g / g.max() * top)[..., None]
+    # Button panel
+    s.part(rrect(0.13, 0.58, 0.77, 0.88, 0.01), mat_metal(s, (0.24, 0.25, 0.26), 175), 0.82, round=0.01, spec=0.3)
+    rng = np.random.default_rng(176)
     for r in range(3):
         for c in range(8):
-            col = [(0.7, 0.15, 0.1), (0.2, 0.6, 0.25), (0.8, 0.7, 0.2), (0.6, 0.6, 0.6)][rng.integers(4)]
-            if not on:
-                col = tuple(v * 0.5 for v in col)
-            b = s.mask(rrect(0.19 + c * 0.068, 0.63 + r * 0.075, 0.24 + c * 0.068, 0.68 + r * 0.075, 0.005))
-            s.put(b, col)
-    kb = box(s, 0.85, 0.62, 1.4, 0.84, (0.22, 0.22, 0.23), 0.01, 0.25)
-    for r in range(4):
-        for c in range(11):
-            k = s.mask(rrect(0.875 + c * 0.047, 0.64 + r * 0.048, 0.91 + c * 0.047, 0.675 + r * 0.048, 0.004))
-            s.put(k, (0.32, 0.32, 0.33))
-    box(s, 1.55, 0.62, 1.85, 0.84, (0.12, 0.12, 0.12), 0.03, 0.3)          # phone
-    s.put(s.mask(rrect(1.58, 0.64, 1.82, 0.69, 0.02)), (0.2, 0.2, 0.2))
+            col = np.array([(0.75, 0.15, 0.1), (0.2, 0.65, 0.25), (0.85, 0.7, 0.15), (0.65, 0.65, 0.65)][rng.integers(4)])
+            b = s.part(rrect(0.17 + c * 0.072, 0.61 + r * 0.085, 0.225 + c * 0.072, 0.665 + r * 0.085, 0.008),
+                       col * (1.0 if on else 0.45), 0.86, round=0.012, dome=True, spec=0.6, gloss=50)
+            if on and rng.random() > 0.6:
+                s.glow(b, col * 0.6, 0.0, 1.0)
+    keyboard(s, 0.86, 0.6, 1.42, 0.86, 0.8, body=(0.2, 0.2, 0.21), key=(0.3, 0.3, 0.31), cols=11)
+    # Phone handset and a microphone
+    s.part(rrect(1.54, 0.6, 1.86, 0.86, 0.04), mat_plastic(s, (0.12, 0.12, 0.12), 177), 0.88, round=0.03,
+           spec=0.4)
+    s.part(rrect(1.56, 0.62, 1.84, 0.68, 0.03), mat_plastic(s, (0.15, 0.15, 0.15), 178), 0.96, round=0.03,
+           dome=True, spec=0.5)
+    s.part(lines([(1.9, 0.5), (1.82, 0.2)], 0.012), (0.2, 0.2, 0.2), 1.0, round=0.006, spec=0.5)
+    s.part(ell(1.81, 0.18, 0.03), (0.1, 0.1, 0.1), 1.1, round=0.02, dome=True, spec=0.5)
     s.save("console_on" if on else "console")
 
 
 def cooler():
     s = Sprite(1, 1)
-    box(s, 0.22, 0.18, 0.78, 0.82, (0.86, 0.86, 0.84), 0.05, 0.3, bw=0.03)
-    bottle = s.mask(ell(0.5, 0.48, 0.22))
-    s.put(bottle, (0.45, 0.65, 0.85), 0.85)
-    s.bevel(bottle, 0.03, 0.35)
-    s.put(s.mask(ell(0.5, 0.48, 0.07)), (0.35, 0.55, 0.78))
-    s.put(s.mask(ell(0.43, 0.41, 0.05)), (1, 1, 1), 0.6)
-    s.put(s.mask(rrect(0.4, 0.78, 0.6, 0.84, 0.01)), (0.25, 0.4, 0.75))
+    s.part(rrect(0.2, 0.16, 0.8, 0.84, 0.05), mat_plastic(s, (0.88, 0.88, 0.86), 181), 1.0, round=0.04, spec=0.4)
+    s.part(ell(0.5, 0.47, 0.23), (0.45, 0.66, 0.85), 1.5, round=0.18, dome=True, spec=0.9, gloss=60, alpha=0.9)
+    s.part(ell(0.5, 0.47, 0.08), (0.35, 0.55, 0.78), 1.52, round=0.04, dome=True, spec=0.9, gloss=60)
+    s.part(rrect(0.36, 0.76, 0.44, 0.83, 0.01), (0.2, 0.35, 0.75), 1.02, round=0.01, spec=0.6)
+    s.part(rrect(0.56, 0.76, 0.64, 0.83, 0.01), (0.75, 0.2, 0.15), 1.02, round=0.01, spec=0.6)
     s.save("cooler")
 
 
 def barrel():
     s = Sprite(1, 1)
-    drum = s.mask(ell(0.5, 0.5, 0.38))
-    s.put(drum, (0.78, 0.62, 0.1))
-    s.noise_mul(drum, 0.15, 2.0, 191)
-    s.bevel(drum, 0.04, 0.35)
-    for r in (0.3, 0.2):
-        ring = s.mask(ell(0.5, 0.5, r)) - s.mask(ell(0.5, 0.5, r - 0.015))
-        s.put(ring, (0.5, 0.38, 0.05))
-    # Black hazard band segments around the rim
-    band = s.mask(ell(0.5, 0.5, 0.37)) - s.mask(ell(0.5, 0.5, 0.32))
     yy, xx = np.mgrid[0:s.H, 0:s.W].astype(np.float32)
+    paint = mat_metal(s, (0.78, 0.6, 0.1), 191, brushed=False, chips=0.6)
+    rust = smoothstep(0.62, 0.85, _n(s, 2.0, 192))
+    paint = paint * (1 - 0.6 * rust[..., None]) + np.array([0.35, 0.16, 0.06])[None, None, :] * (0.6 * rust)[..., None]
+    s.part(ell(0.5, 0.5, 0.39), paint, 0.92, round=0.05, spec=0.4, gloss=30)
     ang = np.arctan2(yy - s.H / 2, xx - s.W / 2)
-    stripes = (np.sin(ang * 12) > 0).astype(np.float32)
-    s.put(band * stripes, (0.08, 0.08, 0.08))
-    s.put(s.mask(ell(0.62, 0.4, 0.045)), (0.3, 0.3, 0.3))
-    rust = smoothstep(0.65, 0.85, noise(s.H, s.W, 2.0, 192))
-    s.shade(drum * rust, (0.6, 0.4, 0.25), 0.8)
+    band = s.mask(ring(0.5, 0.5, 0.3, 0.38)) * (np.sin(ang * 12) > 0)
+    s.part(band, (0.07, 0.07, 0.07), 0.95, round=0.0, spec=0.3)
+    for r0, r1, h in [(0.27, 0.3, 0.97), (0.17, 0.19, 0.94)]:
+        s.part(ring(0.5, 0.5, r0, r1), paint * 0.85, h, round=0.01, spec=0.4)
+    s.part(ell(0.63, 0.38, 0.045), mat_metal(s, (0.35, 0.35, 0.36), 193), 0.98, round=0.02, dome=True, spec=0.7)
+    s.part(ell(0.38, 0.62, 0.03), (0.2, 0.2, 0.2), 0.95, round=0.015, dome=True, spec=0.5)
     s.save("barrel")
 
 
+def ceiling_lamp(on):
+    """Fluorescent fitting seen from below the ceiling: steel housing, louvre grid, two tubes."""
+    s = Sprite(1, 1)
+    housing = mat_metal(s, (0.28, 0.29, 0.3), 201)
+    s.part(rrect(0.14, 0.3, 0.86, 0.7, 0.02), housing, 0.3, round=0.02, spec=0.5, gloss=40)
+    s.part(rrect(0.17, 0.33, 0.83, 0.67, 0.015), (0.85, 0.86, 0.86) if on else (0.4, 0.41, 0.41), 0.25,
+           round=0.01, spec=0.5)
+    tube_light(s, 0.19, 0.37, 0.81, 0.44, 0.29, on)
+    tube_light(s, 0.19, 0.56, 0.81, 0.63, 0.29, on)
+    for i in range(1, 8):
+        x = 0.17 + i * 0.66 / 8
+        s.part(lines([(x, 0.33), (x, 0.67)], 0.008), mat_metal(s, (0.7, 0.71, 0.72), 202), 0.33, round=0.004,
+               spec=0.8, gloss=60)
+    s.part(lines([(0.17, 0.5), (0.83, 0.5)], 0.01), mat_metal(s, (0.7, 0.71, 0.72), 203), 0.33, round=0.005,
+           spec=0.8, gloss=60)
+    s.save("lamp_on" if on else "lamp_off")
+
+
 if __name__ == "__main__":
-    desk()
-    chair()
-    table()
-    computer(False)
-    computer(True)
-    cabinet()
-    bed()
-    locker()
-    server(False)
-    server(True)
-    plant()
-    vending(False)
-    vending(True)
-    lab_bench()
-    crate()
-    sofa()
-    toilet()
-    shelf()
-    med_bed()
-    console(False)
-    console(True)
-    cooler()
-    barrel()
+    for fn in [desk, chair, table, cabinet, bed, locker, plant, lab_bench, crate, sofa, toilet, shelf, med_bed,
+               cooler, barrel]:
+        fn()
+        _cache.clear()
+    for fn in [computer, server, vending, console, ceiling_lamp]:
+        fn(False)
+        fn(True)
+        _cache.clear()

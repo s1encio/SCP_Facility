@@ -170,7 +170,7 @@ tools/build_world_map.py  regenerates data/world_map.json
 tools/gen_textures.py     regenerates the material textures in assets/textures/ (numpy + Pillow)
 tools/gen_terrain.py      regenerates the grass, sand, snow, soil, rock and foliage textures
 tools/gen_icons.py        regenerates the HUD pictograms in assets/icons/
-tools/gen_furniture.py    regenerates the furniture sprites in assets/furniture/
+tools/gen_furniture.py    regenerates the furniture and ceiling lamp sprites (height-lit: shadows, AO, highlights)
 scripts/defs.gd           all static data: tiles, costs, colors, room rules
 scripts/facility.gd       one level's grid data, room detection and validation, save format
 scripts/power_grid.gd     electricity networks, overloads and lamp lighting

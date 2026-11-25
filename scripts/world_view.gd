@@ -143,12 +143,16 @@ func _ready() -> void:
 		_freight_tex = _texture_or_custom("lift_freight.png")
 		_generator_tex = _texture_or_custom("generator.png")
 		_smoke_tex = _mipmapped("res://assets/textures/smoke.png")
+		_lamp_on_tex = _mipmapped("res://assets/furniture/lamp_on.png")
+		_lamp_off_tex = _mipmapped("res://assets/furniture/lamp_off.png")
 		if ResourceLoader.exists(LOGO_PATH):
 			_logo_tex = _mipmapped(LOGO_PATH)
 	refresh()
 
 
 static var _furn_cache := {}
+var _lamp_on_tex: Texture2D
+var _lamp_off_tex: Texture2D
 
 
 ## Sprite for a furniture item (the lit variant for powered electronics).
@@ -532,12 +536,14 @@ func _draw_lamp(ci: CanvasItem, c: Vector2i, on: bool) -> void:
 	if on:
 		for k in 4:
 			ci.draw_circle(center, t * (0.55 - k * 0.1), Color(1.0, 0.92, 0.7, 0.05 + k * 0.03))
-	var housing := Rect2(center - Vector2(t * 0.32, t * 0.11), Vector2(t * 0.64, t * 0.22))
-	ci.draw_rect(Rect2(housing.position + Vector2(1.5, 2), housing.size), Color(0, 0, 0, 0.35))
-	ci.draw_rect(housing, Color(0.2, 0.21, 0.22))
-	var tube := housing.grow(-2.0)
-	ci.draw_rect(tube, Color(1.0, 0.96, 0.85) if on else Color(0.32, 0.33, 0.33))
-	ci.draw_rect(housing, Color(0.05, 0.05, 0.05), false, 1.0)
+	var tex := _lamp_on_tex if on else _lamp_off_tex
+	var r := Rect2(center - Vector2(t, t) / 2.0, Vector2(t, t))
+	if tex:
+		ci.draw_texture_rect(tex, Rect2(r.position + Vector2(t * 0.04, t * 0.06), r.size), false, Color(0, 0, 0, 0.35))
+		ci.draw_texture_rect(tex, r, false)
+	else:
+		ci.draw_rect(Rect2(center - Vector2(t * 0.32, t * 0.11), Vector2(t * 0.64, t * 0.22)),
+			Color(1.0, 0.96, 0.85) if on else Color(0.32, 0.33, 0.33))
 
 
 ## 0 = no cable, 1 = running, 2 = running but its network is overloaded
