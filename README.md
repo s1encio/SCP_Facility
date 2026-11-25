@@ -64,6 +64,7 @@ You lay floors, raise walls, install doors and zone rooms, then keep the site ru
 | `9` | Furniture tool (pick an item from the picture buttons) |
 | `R` | Rotate furniture a quarter turn |
 | `G` | Toggle grid |
+| `F3` | Show/hide the debug panel (when Debug mode is on in Settings) |
 | `F5` | Save (in game) |
 
 ## Current features (v0.2)
@@ -104,6 +105,20 @@ Obstacles block building until you clear them with **Erase → Clear** ($40 per 
   - **Personnel Lift** (2×2, $2,500): staff travel. Underground rooms need a powered one
   - **Freight Lift** (3×3, $6,000): anomalies and materials. Underground containment cells need a powered one
 - Switch levels with `PgUp`/`PgDn` or the level buttons in the toolbar
+
+**Personnel** (first version, spawned from the debug panel for now)
+- **D-Class**: stay in their D-Class cell (pacing, lying on the cot, using the toilet). They can't open any door
+- **Researchers**: work at lab benches, computers and desks in labs and offices, and take breaks at vending machines and water coolers. Open standard, keycard and containment doors
+- **Janitors**: wander the facility mopping floors (the wet patches dry after a while). Open standard and keycard doors
+- **Security Guards**: patrol between doors and man control consoles in security posts. Open every door
+- Everyone finds their own way around walls and furniture. Doors only open when powered, and slide open as people walk through
+- Hover over someone (Inspect tool) for their personnel file: name, role, current activity and door access
+
+**Debug mode** (Settings > Debug): shows a debug panel in game (`F3` hides it) to set or add funds and spawn personnel. Pick a role and click the map; shift-click places several, right-click stops.
+
+![Personnel at work](docs/personnel.png)
+
+![Personnel file and debug panel](docs/personnel_zoom.png)
 
 **Electricity**
 - **Generators** (2×2, $4,000) produce 40 power for the cable network they touch
@@ -171,6 +186,7 @@ tools/build_world_map.py  regenerates data/world_map.json
 tools/gen_textures.py     regenerates the material textures in assets/textures/ (numpy + Pillow)
 tools/gen_terrain.py      regenerates the grass, sand, snow, soil, rock and foliage textures
 tools/gen_icons.py        regenerates the HUD pictograms in assets/icons/
+tools/gen_people.py       regenerates the personnel sprites in assets/people/
 tools/gen_furniture.py    regenerates the furniture and ceiling lamp sprites (height-lit: shadows, AO, highlights)
 scripts/defs.gd           all static data: tiles, costs, colors, room rules
 scripts/facility.gd       one level's grid data, room detection and validation, save format

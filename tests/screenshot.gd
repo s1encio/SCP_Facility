@@ -145,6 +145,30 @@ func _initialize() -> void:
 	game.camera.zoom = Vector2(2.6, 2.6)
 	await _shot("game_furniture.png")
 
+	# Personnel, spawned with the debug panel's helper; let them walk for a few seconds
+	root.get_node("Settings").debug_mode = true
+	game._apply_settings()
+	for sp in [[Defs.Role.RESEARCHER, Vector2i(2, 3)], [Defs.Role.RESEARCHER, Vector2i(4, 3)],
+			[Defs.Role.RESEARCHER, Vector2i(10, 3)], [Defs.Role.GUARD, Vector2i(-4, 3)],
+			[Defs.Role.GUARD, Vector2i(14, 3)], [Defs.Role.JANITOR, Vector2i(6, 3)],
+			[Defs.Role.JANITOR, Vector2i(-7, 3)]]:
+		game.staff.spawn(sp[0], 0, c + sp[1])
+	game.camera.position = Vector2(c + Vector2i(5, 0)) * Defs.TILE
+	game.camera.zoom = Vector2(1.7, 1.7)
+	await create_timer(9.0).timeout
+	game.staff.hovered = game.staff.people[0]
+	game._update_info()
+	await _shot("game_personnel.png")
+	game.camera.zoom = Vector2(3.2, 3.2)
+	game.camera.position = game.staff.people[0].pos * Defs.TILE
+	await _shot("game_personnel_zoom.png")
+	game.staff.hovered = null
+	game.set_debug_spawn(Defs.Role.GUARD)
+	game.camera.position = Vector2(c + Vector2i(5, 0)) * Defs.TILE
+	game.camera.zoom = Vector2(1.7, 1.7)
+	await _shot("game_debug_panel.png")
+	game.set_debug_spawn(-1)
+
 	# Underground: same lifts, rooms dug out of bedrock, powered through the lift shafts
 	game.set_level(1)
 	_b(game, T.FLOOR, Defs.Floor.HAZARD, c + Vector2i(-10, 5), c + Vector2i(20, 7))
@@ -186,6 +210,10 @@ func _initialize() -> void:
 	game.select_tool(T.INSPECT)
 	game.camera.position = Vector2(c + Vector2i(3, 1)) * Defs.TILE
 	game.camera.zoom = Vector2(0.85, 0.85)
+	for sp in [[Defs.Role.DCLASS, Vector2i(1, 1)], [Defs.Role.DCLASS, Vector2i(2, 2)],
+			[Defs.Role.GUARD, Vector2i(2, 6)], [Defs.Role.JANITOR, Vector2i(10, 6)]]:
+		game.staff.spawn(sp[0], 1, c + sp[1])
+	await create_timer(4.0).timeout
 	await _shot("game_underground.png")
 	game.camera.position = Vector2(c + Vector2i(5, 2)) * Defs.TILE
 	game.camera.zoom = Vector2(2.2, 2.2)

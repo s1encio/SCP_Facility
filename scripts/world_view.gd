@@ -68,6 +68,8 @@ var power_visible := false:
 		power_visible = v
 		set_process(true)
 var _power_view := 0.0
+## How far each door is open (cell index -> 0..1), set by the Staff simulation.
+var door_open := {}
 
 ## Generator fan and exhaust positions inside generator.png (see tools/gen_textures.py).
 const GEN_TEX_SIZE := 256.0
@@ -246,6 +248,10 @@ func _process(delta: float) -> void:
 
 
 ## Re-uploads the facility data to the GPU and redraws doors/labels.
+func redraw_decor() -> void:
+	_decor.queue_redraw()
+
+
 func refresh() -> void:
 	if facility == null or _material == null:
 		return
@@ -338,9 +344,19 @@ func _draw_decor(ci: CanvasItem) -> void:
 			if k % gw != 0:
 				continue
 			var span := mini(gw, run.size() - k)
-			_draw_gate(ci, c, span)
+			var gopen := 0.0
+			for k2 in span:
+				gopen = maxf(gopen, float(door_open.get(facility.idx(run[k + k2]), 0.0)))
+			if gopen > 0.25:
+				# Gate raised: just the dark opening and its frame
+				for k2 in span:
+					var gr := Rect2(Vector2(run[k + k2]) * t, Vector2(t, t))
+					ci.draw_rect(gr, Color(0.04, 0.04, 0.045))
+					ci.draw_rect(gr, Color(0.5, 0.1, 0.09), false, 2.0)
+			else:
+				_draw_gate(ci, c, span)
 		else:
-			_draw_door(ci, Rect2(Vector2(c) * t, Vector2(t, t)), door, c)
+			_draw_door(ci, Rect2(Vector2(c) * t, Vector2(t, t)), door, c, float(door_open.get(i, 0.0)))
 	for i in facility.objects.size():
 		match int(facility.objects[i]):
 			Defs.Obj.LAMP:
@@ -365,10 +381,10 @@ const FRAME_METAL := Color(0.14, 0.145, 0.15)
 const TRIM_RED := Color(0.5, 0.1, 0.09)
 
 
-func _draw_door(ci: CanvasItem, r: Rect2, door: int, c: Vector2i) -> void:
+func _draw_door(ci: CanvasItem, r: Rect2, door: int, c: Vector2i, open: float = 0.0) -> void:
 	var horizontal := facility.door_is_horizontal(c)
 	if horizontal and _door_fronts.has(door):
-		_draw_door_front(ci, r, door, c)
+		_draw_door_front(ci, r, door, c, open)
 		return
 	# Top-down view (doors in vertical walls): we see the top edge of the door.
 	# Local space: the wall runs along local X (length), the passage along local Y.
@@ -400,13 +416,16 @@ func _draw_door(ci: CanvasItem, r: Rect2, door: int, c: Vector2i) -> void:
 
 	var lx := -hl + jamb
 	var lw := length - jamb * 2.0
+	var slide := clampf(open, 0.0, 1.0) * 0.9
 	if door == Defs.Door.STANDARD or door == Defs.Door.KEYCARD:
-		_draw_leaf(ci, Rect2(lx, -thick / 2.0, lw, thick), GUNMETAL)
+		# Slides into the wall on one side
+		_draw_leaf(ci, Rect2(lx, -thick / 2.0, lw * (1.0 - slide), thick), GUNMETAL)
 	else:
 		var half_w := lw / 2.0
 		var tone := GUNMETAL if door == Defs.Door.SECURITY else Color(0.12, 0.12, 0.125)
 		for side in [-1.0, 1.0]:
-			var hlf := Rect2(lx if side < 0 else lx + half_w, -thick / 2.0, half_w, thick)
+			var hw := half_w * (1.0 - slide)
+			var hlf := Rect2(lx if side < 0 else lx + lw - hw, -thick / 2.0, hw, thick)
 			_draw_leaf(ci, hlf, tone)
 			if heavy:
 				var inner_x := hlf.end.x - 3.0 if side < 0 else hlf.position.x + 3.0
@@ -425,14 +444,27 @@ func _draw_door(ci: CanvasItem, r: Rect2, door: int, c: Vector2i) -> void:
 
 
 ## Door in a horizontal wall: seen from the front, filling the wall-face band of the tile.
-func _draw_door_front(ci: CanvasItem, r: Rect2, door: int, c: Vector2i) -> void:
+func _draw_door_front(ci: CanvasItem, r: Rect2, door: int, c: Vector2i, open: float = 0.0) -> void:
 	var t := r.size.x
 	# The door fills the whole wall height (top of the wall down to the floor).
 	var face_top := r.position.y + t * (1.0 - WALL_FACE_H)   # wall-face line, used for the control box
 	var face := r
 	ci.draw_rect(Rect2(face.position + Vector2(3, 3), face.size), Color(0, 0, 0, 0.2))
-	ci.draw_texture_rect(_door_fronts[door], face, false)
-	if door == Defs.Door.STANDARD or door == Defs.Door.KEYCARD:
+	var tex: Texture2D = _door_fronts[door]
+	if open > 0.0:
+		# Sliding open to the left: a dark passage appears, the leaf disappears into the wall
+		var slide := clampf(open, 0.0, 1.0) * 0.92
+		var inset := face.grow_individual(-t * 0.06, -t * 0.04, -t * 0.06, 0.0)
+		ci.draw_rect(inset, Color(0.035, 0.035, 0.04))
+		ci.draw_rect(Rect2(inset.position.x, inset.end.y - t * 0.18, inset.size.x, t * 0.18), Color(0.09, 0.09, 0.1))
+		var vis := face.size.x * (1.0 - slide)
+		var src := Rect2(float(tex.get_width()) * slide, 0, float(tex.get_width()) * (1.0 - slide), tex.get_height())
+		ci.draw_texture_rect_region(tex, Rect2(face.position, Vector2(vis, face.size.y)), src)
+		ci.draw_rect(Rect2(face.position.x, face.position.y, t * 0.06, face.size.y), Color(0.12, 0.12, 0.13))
+		ci.draw_rect(Rect2(face.end.x - t * 0.06, face.position.y, t * 0.06, face.size.y), Color(0.12, 0.12, 0.13))
+	else:
+		ci.draw_texture_rect(tex, face, false)
+	if open <= 0.0 and (door == Defs.Door.STANDARD or door == Defs.Door.KEYCARD):
 		var em := face.size.y * 0.46
 		_draw_emblem(ci, Vector2(face.get_center().x, face.position.y + face.size.y * 0.4), em)
 		_draw_small_text(ci, MOTTO, Vector2(face.get_center().x, face.position.y + face.size.y * 0.74),

@@ -28,6 +28,8 @@ func _ready() -> void:
 	_toggle(grid, "Edge scrolling", "edge_scroll")
 	_section(grid, "Game")
 	_toggle(grid, "Show grid", "show_grid")
+	_section(grid, "Debug")
+	_toggle(grid, "Debug mode (money, spawn staff)", "debug_mode")
 
 	var spacer := Control.new()
 	spacer.custom_minimum_size.y = 4

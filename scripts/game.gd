@@ -51,6 +51,11 @@ var overlay: Overlay
 var camera: FacilityCamera
 var hud: Hud
 var pause_menu: PauseMenu
+var staff: Staff
+var debug_panel: DebugPanel
+## Role being placed with the debug panel (-1 = none).
+var debug_spawn_role := -1
+var _pending_people: Array = []
 
 
 func _ready() -> void:
@@ -59,6 +64,12 @@ func _ready() -> void:
 	view = WorldView.new()
 	view.facility = facility
 	add_child(view)
+
+	staff = Staff.new()
+	staff.game = self
+	add_child(staff)
+	staff.load_list(_pending_people)
+	_pending_people = []
 
 	overlay = Overlay.new()
 	overlay.draw_callback = _draw_overlay
@@ -74,6 +85,25 @@ func _ready() -> void:
 	hud.tool_selected.connect(select_tool)
 	hud.subtype_selected.connect(select_subtype)
 	hud.action_requested.connect(_on_action)
+
+	debug_panel = DebugPanel.new()
+	hud.add_child(debug_panel)
+	debug_panel.set_money.connect(func(v: int) -> void:
+		money = v
+		hud.set_money(money)
+		hud.flash("Funds set to %s" % UiStyle.format_money(money), Color(0.95, 0.4, 0.3)))
+	debug_panel.add_money.connect(func(v: int) -> void:
+		money += v
+		hud.set_money(money))
+	debug_panel.spawn_requested.connect(func(r: int) -> void:
+		set_debug_spawn(-1 if debug_spawn_role == r else r))
+	debug_panel.clear_requested.connect(func() -> void:
+		staff.reset()
+		hud.flash("All personnel removed", Color(0.95, 0.4, 0.3)))
+	staff.changed.connect(func() -> void:
+		debug_panel.update_counts(staff)
+		_dirty = true)
+	debug_panel.update_counts(staff)
 
 	pause_menu = PauseMenu.new()
 	pause_menu.is_dirty = func() -> bool: return _dirty
@@ -101,6 +131,7 @@ func _init_from_game_state() -> String:
 			_set_levels(loaded)
 			money = int(data.get("money", Defs.START_MONEY))
 			site_name = String(data.get("site_name", "Site"))
+			_pending_people = data.get("personnel", [])
 			return "%s loaded. Welcome back, Site Director." % site_name
 	var opts := gs.pending_new
 	gs.pending_new = {}
@@ -150,6 +181,8 @@ func set_level(i: int) -> void:
 	level = i
 	facility = levels[i]
 	view.facility = facility
+	view.door_open = {}
+	staff.hovered = null
 	view.refresh()
 	hud.set_level(level, levels.size())
 	hud.set_site(site_name, "%s  //  %s" % [facility.location()["name"], Defs.LEVEL_NAMES[level]])
@@ -161,6 +194,10 @@ func set_level(i: int) -> void:
 
 func _apply_settings() -> void:
 	view.show_grid = Settings.show_grid
+	if debug_panel:
+		debug_panel.visible = Settings.debug_mode
+		if not Settings.debug_mode:
+			set_debug_spawn(-1)
 	camera.speed_multiplier = Settings.pan_speed
 	camera.edge_scroll = Settings.edge_scroll
 
@@ -169,6 +206,8 @@ func _apply_settings() -> void:
 
 func select_tool(t: int) -> void:
 	_cancel_drag()
+	if t != Tool.INSPECT and debug_spawn_role >= 0:
+		set_debug_spawn(-1)
 	tool = t
 	subtype = _subtype_memory[t]
 	hud.highlight_tool(t)
@@ -697,6 +736,21 @@ func _blocked_reason(c: Vector2i) -> String:
 	return "Doors must be placed in a wall, between two wall segments."
 
 
+## Debug: start/stop placing personnel of a role by clicking the map.
+func set_debug_spawn(role: int) -> void:
+	debug_spawn_role = role
+	if debug_panel:
+		debug_panel.set_spawn_role(role)
+	if role >= 0:
+		select_tool(Tool.INSPECT)
+		debug_spawn_role = role
+		debug_panel.set_spawn_role(role)
+		hud.flash("Click to place a %s (shift-click for more, right-click to stop)" % Defs.ROLES[role]["name"],
+			Color(0.95, 0.5, 0.4))
+	else:
+		hud.set_cursor_text("", Vector2.ZERO)
+
+
 func rotate_furniture() -> void:
 	furn_rot = (furn_rot + 1) % 4
 	if tool == Tool.FURNITURE:
@@ -705,6 +759,8 @@ func rotate_furniture() -> void:
 
 
 func _after_change() -> void:
+	if staff:
+		staff.invalidate()
 	PowerGrid.compute(levels)
 	for f in levels:
 		f.recompute_rooms()
@@ -728,11 +784,34 @@ func _process(_delta: float) -> void:
 		_hover = cell
 		_hover_valid = valid
 		_update_plan()
+	# Personnel under the mouse (inspect)
+	var who: Person = staff.person_at(mp, level) if not over_ui and tool == Tool.INSPECT else null
+	if who != staff.hovered:
+		staff.hovered = who
+		_update_info()
+	elif who != null and Engine.get_process_frames() % 10 == 0:
+		_update_info()   # activity changes while you watch
+	if debug_spawn_role >= 0:
+		hud.set_cursor_text("Place %s" % Defs.ROLES[debug_spawn_role]["name"] if _hover_valid else "",
+			get_viewport().get_mouse_position(), Color(0.95, 0.5, 0.4))
 
 
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventMouseButton:
 		var mb := event as InputEventMouseButton
+		if debug_spawn_role >= 0 and mb.pressed:
+			get_viewport().set_input_as_handled()
+			if mb.button_index == MOUSE_BUTTON_LEFT and _hover_valid:
+				var p := staff.spawn(debug_spawn_role, level, _hover)
+				if p == null:
+					hud.flash("Can't place %s there" % Defs.ROLES[debug_spawn_role]["name"], UiStyle.DANGER)
+				else:
+					hud.flash("%s (%s) arrived" % [p.name, Defs.ROLES[p.role]["name"]], Color(0.95, 0.5, 0.4))
+				if not mb.shift_pressed:
+					set_debug_spawn(-1)
+			elif mb.button_index == MOUSE_BUTTON_RIGHT:
+				set_debug_spawn(-1)
+			return
 		if mb.button_index == MOUSE_BUTTON_LEFT:
 			if mb.pressed and _hover_valid and tool != Tool.INSPECT:
 				_dragging = true
@@ -765,7 +844,9 @@ func _unhandled_input(event: InputEvent) -> void:
 			_cycle_subtype(1)
 		elif k.keycode == KEY_ESCAPE:
 			get_viewport().set_input_as_handled()
-			if _dragging:
+			if debug_spawn_role >= 0:
+				set_debug_spawn(-1)
+			elif _dragging:
 				_cancel_drag()
 			elif tool != Tool.INSPECT:
 				select_tool(Tool.INSPECT)
@@ -778,6 +859,8 @@ func _unhandled_input(event: InputEvent) -> void:
 			Settings.set_value("show_grid", not Settings.show_grid)
 		elif k.keycode == KEY_F5:
 			save_game()
+		elif k.keycode == KEY_F3 and Settings.debug_mode:
+			debug_panel.visible = not debug_panel.visible
 
 
 func _clamped_hover() -> Vector2i:
@@ -960,8 +1043,23 @@ func _update_info() -> void:
 	lines.append(_kv("ROOMS", str(facility.rooms.size())))
 	lines.append(_kv("CONTAINMENT READY", str(valid_cells), "#d9a620" if valid_cells > 0 else "#7d7e79"))
 	lines.append(_kv("ROOMS WITH ISSUES", str(problems), "#d64541" if problems > 0 else "#7d7e79"))
+	if staff and staff.count() > 0:
+		lines.append(_kv("PERSONNEL", str(staff.count())))
 
-	if _hover_valid:
+	var who: Person = staff.hovered if staff else null
+	if who != null:
+		var rd: Dictionary = Defs.ROLES[who.role]
+		lines.append("")
+		lines.append("[color=#7d7e79]// PERSONNEL FILE[/color]")
+		lines.append("[b]%s[/b]" % who.name.to_upper())
+		lines.append(_kv("ROLE", String(rd["name"]).to_upper(), "#%s" % Color(rd["color"]).lightened(0.2).to_html(false)))
+		lines.append(_kv("ACTIVITY", who.activity.to_upper(), "#d9a620"))
+		var doors: Array = rd["doors"]
+		var names: PackedStringArray = []
+		for d: int in doors:
+			names.append(String(Defs.DOORS[d]["name"]).replace(" Door", "").replace("Heavy ", ""))
+		lines.append(_kv("ACCESS", ", ".join(names).to_upper() if not names.is_empty() else "NONE", "#dcd9c9"))
+	elif _hover_valid:
 		var c := facility.get_cell(_hover)
 		lines.append("")
 		lines.append("[color=#7d7e79]// TILE %03d-%03d[/color]" % [_hover.x, _hover.y])
@@ -1037,6 +1135,7 @@ func save_game() -> void:
 		"money": money,
 		"saved_at": Time.get_unix_time_from_system(),
 		"levels": levels.map(func(f: Facility) -> Dictionary: return f.to_dict()),
+		"personnel": staff.to_list(),
 	}
 	var err := GameState.write_save(GameState.slot_path(site_name), data)
 	if err != OK:
@@ -1051,6 +1150,8 @@ func set_facility(f: Facility, cash: int) -> void:
 	_cancel_drag()
 	_set_levels([f, Facility.make_underground(f)])
 	money = cash
+	if staff:
+		staff.reset()
 	_undo.clear()
 	_dirty = false
 	_on_facility_replaced()

@@ -257,3 +257,28 @@ static func furn_rot(v: int) -> int:
 static func furn_size(id: int, rot: int) -> Vector2i:
 	var s: Vector2i = FURNITURE[id]["size"] if FURNITURE.has(id) else Vector2i.ONE
 	return Vector2i(s.y, s.x) if rot % 2 == 1 else s
+
+
+# ---------------------------------------------------------------- personnel
+enum Role { DCLASS, RESEARCHER, JANITOR, GUARD }
+
+## doors: door types this role can open (powered doors only; unpowered doors stay shut).
+## sprite: assets/people/<sprite>_<variant>.png
+const ROLES := {
+	Role.DCLASS: {"name": "D-Class", "sprite": "dclass", "speed": 1.5, "color": Color(0.9, 0.5, 0.15),
+		"doors": [], "desc": "Expendable test subjects. Stay in their cell and cannot open any door."},
+	Role.RESEARCHER: {"name": "Researcher", "sprite": "researcher", "speed": 1.7, "color": Color(0.9, 0.9, 0.88),
+		"doors": [Door.STANDARD, Door.KEYCARD, Door.CONTAINMENT],
+		"desc": "Works at lab benches and computers in labs and offices. Takes coffee breaks."},
+	Role.JANITOR: {"name": "Janitor", "sprite": "janitor", "speed": 1.4, "color": Color(0.35, 0.5, 0.65),
+		"doors": [Door.STANDARD, Door.KEYCARD],
+		"desc": "Wanders the facility mopping floors."},
+	Role.GUARD: {"name": "Security Guard", "sprite": "guard", "speed": 2.0, "color": Color(0.3, 0.32, 0.34),
+		"doors": [Door.STANDARD, Door.KEYCARD, Door.SECURITY, Door.CONTAINMENT],
+		"desc": "Patrols corridors and doors, mans security consoles. Opens every door."},
+}
+const ROLE_ORDER := [Role.DCLASS, Role.RESEARCHER, Role.JANITOR, Role.GUARD]
+const PERSON_VARIANTS := 3
+
+## Furniture people can walk over (seats, beds); everything else blocks.
+const WALKABLE_FURNITURE := [Furn.CHAIR, Furn.BED, Furn.MED_BED, Furn.TOILET, Furn.SOFA]

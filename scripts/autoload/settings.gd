@@ -14,6 +14,8 @@ var show_grid := true
 var screen_effects := true
 var ambient_sound := true
 var ui_sounds := true
+## Shows the in-game debug panel (money, spawning personnel).
+var debug_mode := false
 
 
 func _ready() -> void:
@@ -34,6 +36,7 @@ func load_settings() -> void:
 	screen_effects = cfg.get_value("display", "screen_effects", screen_effects)
 	ambient_sound = cfg.get_value("audio", "ambient_sound", ambient_sound)
 	ui_sounds = cfg.get_value("audio", "ui_sounds", ui_sounds)
+	debug_mode = cfg.get_value("game", "debug_mode", debug_mode)
 
 
 func save_settings() -> void:
@@ -47,6 +50,7 @@ func save_settings() -> void:
 	cfg.set_value("display", "screen_effects", screen_effects)
 	cfg.set_value("audio", "ambient_sound", ambient_sound)
 	cfg.set_value("audio", "ui_sounds", ui_sounds)
+	cfg.set_value("game", "debug_mode", debug_mode)
 	cfg.save(PATH)
 
 

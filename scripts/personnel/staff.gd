@@ -1,0 +1,539 @@
+class_name Staff
+extends Node2D
+## Runs and draws all personnel.
+##
+## Each person picks a goal that fits their role (a lab bench, a cot, a patrol
+## point...), walks there along an A* path and does the activity for a while.
+## Paths go around walls, blocking furniture and terrain, and through doors the
+## role is allowed to open, but only powered ones. Doors slide open as people
+## walk through them.
+
+signal changed
+
+const DOOR_OPEN_SPEED := 3.5
+const DOOR_CLOSE_SPEED := 2.0
+const WET_SPOT_LIFE := 30.0
+
+var game: Node                        ## the Game node: levels, level, view
+var people: Array[Person] = []
+var next_id := 1
+var hovered: Person = null
+
+var _rng := RandomNumberGenerator.new()
+var _grids := {}                      ## "level:role" -> AStarGrid2D
+var _door_open := {}                  ## level -> {cell index: 0..1}
+var _door_want := {}                  ## level -> {cell index: true}, rebuilt every frame
+var _wet := []                        ## [{level, pos, age}]
+var _tex := {}
+var _goal := {}                       ## person id -> {"activity", "duration", "look"}
+
+
+func _ready() -> void:
+	_rng.randomize()
+
+
+# ---------------------------------------------------------------- map queries
+
+func _levels() -> Array:
+	return game.levels
+
+
+## Map changed (build, erase, power): rebuild paths lazily.
+func invalidate() -> void:
+	_grids.clear()
+
+
+func reset() -> void:
+	people.clear()
+	_grids.clear()
+	_door_open.clear()
+	_wet.clear()
+	_goal.clear()
+	hovered = null
+	next_id = 1
+	changed.emit()
+
+
+func walkable(f: Facility, c: Vector2i, role: int) -> bool:
+	if not f.in_bounds(c) or f.is_blocked(c):
+		return false
+	var i := f.idx(c)
+	if f.walls[i] != 0:
+		return false
+	var obj := int(f.objects[i])
+	if obj == Defs.Obj.GENERATOR or obj == Defs.Obj.GEN_PART:
+		return false
+	if f.furniture[i] != 0:
+		var a := f.furniture_anchor(c)
+		if a.x >= 0 and not Defs.WALKABLE_FURNITURE.has(Defs.furn_id(int(f.furniture[f.idx(a)]))):
+			return false
+	var d := int(f.doors[i])
+	if d != 0:
+		var allowed: Array = Defs.ROLES[role]["doors"]
+		return allowed.has(d) and f.power_state[i] == 1
+	return true
+
+
+func _grid(level: int, role: int) -> AStarGrid2D:
+	var key := "%d:%d" % [level, role]
+	if _grids.has(key):
+		return _grids[key]
+	var f: Facility = _levels()[level]
+	var g := AStarGrid2D.new()
+	g.region = Rect2i(0, 0, f.width, f.height)
+	g.cell_size = Vector2.ONE
+	g.diagonal_mode = AStarGrid2D.DIAGONAL_MODE_ONLY_IF_NO_OBSTACLES
+	g.default_compute_heuristic = AStarGrid2D.HEURISTIC_OCTILE
+	g.default_estimate_heuristic = AStarGrid2D.HEURISTIC_OCTILE
+	g.update()
+	for y in f.height:
+		for x in f.width:
+			var c := Vector2i(x, y)
+			if not walkable(f, c, role):
+				g.set_point_solid(c, true)
+	_grids[key] = g
+	return g
+
+
+func find_path(p: Person, to: Vector2i) -> Array[Vector2i]:
+	var out: Array[Vector2i] = []
+	var f: Facility = _levels()[p.level]
+	if not f.in_bounds(to):
+		return out
+	var g := _grid(p.level, p.role)
+	var from := p.cell()
+	if not g.is_in_boundsv(from) or g.is_point_solid(to):
+		return out
+	var was_solid := g.is_point_solid(from)
+	g.set_point_solid(from, false)
+	var ids := g.get_id_path(from, to)
+	g.set_point_solid(from, was_solid)
+	for c in ids:
+		out.append(c)
+	if not out.is_empty() and out[0] == from:
+		out.remove_at(0)
+	return out
+
+
+## Nearest cell the role can stand on, searching outward from c.
+func nearest_walkable(f: Facility, c: Vector2i, role: int, max_r: int = 6) -> Vector2i:
+	if walkable(f, c, role):
+		return c
+	for r in range(1, max_r + 1):
+		for dy in range(-r, r + 1):
+			for dx in range(-r, r + 1):
+				if maxi(absi(dx), absi(dy)) != r:
+					continue
+				var q := c + Vector2i(dx, dy)
+				if walkable(f, q, role) and f.doors[f.idx(q)] == 0:
+					return q
+	return Vector2i(-1, -1)
+
+
+# ---------------------------------------------------------------- spawning
+
+func spawn(role: int, level: int, at: Vector2i) -> Person:
+	var f: Facility = _levels()[level]
+	var c := nearest_walkable(f, at, role, 3)
+	if c.x < 0 or f.doors[f.idx(c)] != 0:
+		return null
+	var p := Person.make(next_id, role, level, c, _rng)
+	next_id += 1
+	people.append(p)
+	changed.emit()
+	return p
+
+
+func remove(p: Person) -> void:
+	people.erase(p)
+	_goal.erase(p.id)
+	if hovered == p:
+		hovered = null
+	changed.emit()
+
+
+func count(role: int = -1) -> int:
+	if role < 0:
+		return people.size()
+	var n := 0
+	for p in people:
+		if p.role == role:
+			n += 1
+	return n
+
+
+func person_at(world: Vector2, level: int) -> Person:
+	var tp := world / float(Defs.TILE)
+	var best: Person = null
+	var best_d := 0.45
+	for p in people:
+		if p.level != level:
+			continue
+		var d := p.pos.distance_to(tp)
+		if d < best_d:
+			best_d = d
+			best = p
+	return best
+
+
+func to_list() -> Array:
+	var out := []
+	for p in people:
+		out.append(p.to_dict())
+	return out
+
+
+func load_list(list: Array) -> void:
+	reset()
+	for d: Dictionary in list:
+		var p := Person.from_dict(d)
+		if p.level < 0 or p.level >= _levels().size():
+			continue
+		people.append(p)
+		next_id = maxi(next_id, p.id + 1)
+	changed.emit()
+
+
+# ---------------------------------------------------------------- behaviour
+
+## Picks what to do next and sets a path to it.
+func _plan(p: Person) -> void:
+	var goal := {}
+	match p.role:
+		Defs.Role.DCLASS:
+			goal = _goal_dclass(p)
+		Defs.Role.RESEARCHER:
+			goal = _goal_furniture(p, {
+				Defs.Furn.LAB_BENCH: "Running experiments", Defs.Furn.COMPUTER: "Analysing data",
+				Defs.Furn.DESK: "Writing reports", Defs.Furn.SERVER: "Checking the database"},
+				[Defs.Zone.LAB, Defs.Zone.OFFICE], 0.25)
+		Defs.Role.JANITOR:
+			goal = _goal_janitor(p)
+		Defs.Role.GUARD:
+			if _rng.randf() < 0.4:
+				goal = _goal_furniture(p, {Defs.Furn.CONSOLE: "Watching the cameras"}, [Defs.Zone.SECURITY], 0.0)
+			if goal.is_empty():
+				goal = _goal_patrol(p)
+	if goal.is_empty():
+		goal = _goal_wander(p)
+	if goal.is_empty():
+		p.activity = "Idle"
+		p.wait = _rng.randf_range(1.0, 3.0)
+		return
+	p.path = goal["path"]
+	_goal[p.id] = goal
+	p.activity = String(goal.get("walk", "Walking"))
+	if p.path.is_empty():
+		_arrive(p)
+
+
+func _arrive(p: Person) -> void:
+	var goal: Dictionary = _goal.get(p.id, {})
+	p.activity = String(goal.get("activity", "Idle"))
+	p.wait = float(goal.get("duration", 2.0))
+	if goal.has("look"):
+		var look := Vector2(goal["look"]) + Vector2(0.5, 0.5) - p.pos
+		if look.length() > 0.01:
+			p.facing = look.normalized()
+	if p.role == Defs.Role.JANITOR and p.activity.begins_with("Mopping"):
+		_wet.append({"level": p.level, "pos": p.pos, "age": 0.0, "r": _rng.randf_range(0.45, 0.7)})
+	_goal.erase(p.id)
+
+
+func _try_target(p: Person, cell: Vector2i, goal: Dictionary) -> Dictionary:
+	var path := find_path(p, cell)
+	if path.is_empty() and cell != p.cell():
+		return {}
+	goal["path"] = path
+	return goal
+
+
+func _goal_dclass(p: Person) -> Dictionary:
+	var f: Facility = _levels()[p.level]
+	var room := f.room_for_cell(p.cell())
+	if room.is_empty() or int(room["zone"]) != Defs.Zone.DCLASS:
+		var w := _goal_wander(p, 3)
+		if not w.is_empty():
+			w["activity"] = "Waiting to be assigned a cell"
+		return w
+	var cells: Array = room["cells"]
+	var r := _rng.randf()
+	if r < 0.35:
+		for c: Vector2i in cells:
+			var fa := f.furniture_anchor(c)
+			if fa.x >= 0 and Defs.furn_id(int(f.furniture[f.idx(fa)])) == Defs.Furn.BED and _rng.randf() < 0.5:
+				return _try_target(p, c, {"activity": "Lying on the cot", "duration": _rng.randf_range(10, 25)})
+	elif r < 0.45:
+		for c: Vector2i in cells:
+			var fa := f.furniture_anchor(c)
+			if fa.x >= 0 and Defs.furn_id(int(f.furniture[f.idx(fa)])) == Defs.Furn.TOILET:
+				return _try_target(p, c, {"activity": "Using the toilet", "duration": _rng.randf_range(4, 8)})
+	var c: Vector2i = cells[_rng.randi() % cells.size()]
+	return _try_target(p, c, {"activity": "Pacing the cell", "duration": _rng.randf_range(2, 6)})
+
+
+## Goes to a free tile next to one of the given furniture types (in the given room types).
+## coffee: chance of a break at a vending machine or water cooler instead.
+func _goal_furniture(p: Person, kinds: Dictionary, zones: Array, coffee: float) -> Dictionary:
+	var f: Facility = _levels()[p.level]
+	var use := kinds
+	var any_room := false
+	if coffee > 0.0 and _rng.randf() < coffee:
+		use = {Defs.Furn.VENDING: "Getting a snack", Defs.Furn.COOLER: "Getting a drink of water"}
+		any_room = true
+	var spots := []
+	for i in f.furniture.size():
+		var fv := int(f.furniture[i])
+		if fv == 0 or fv == Defs.FURN_PART:
+			continue
+		var fid := Defs.furn_id(fv)
+		if not use.has(fid):
+			continue
+		var a := Vector2i(i % f.width, i / f.width)
+		if not any_room:
+			var room := f.room_for_cell(a)
+			if room.is_empty() or not zones.has(int(room["zone"])):
+				continue
+		for t in f.furniture_tiles(a):
+			for d: Vector2i in [Vector2i.DOWN, Vector2i.UP, Vector2i.LEFT, Vector2i.RIGHT]:
+				var q: Vector2i = t + d
+				if walkable(f, q, p.role) and f.doors[f.idx(q)] == 0:
+					spots.append([q, t, use[fid]])
+	if spots.is_empty():
+		return {}
+	for _i in 5:
+		var s: Array = spots[_rng.randi() % spots.size()]
+		var g := _try_target(p, s[0], {"activity": s[2], "duration": _rng.randf_range(8, 20), "look": s[1]})
+		if not g.is_empty():
+			return g
+	return {}
+
+
+func _goal_janitor(p: Person) -> Dictionary:
+	var f: Facility = _levels()[p.level]
+	for _i in 12:
+		var c := p.cell() + Vector2i(_rng.randi_range(-12, 12), _rng.randi_range(-12, 12))
+		if f.in_bounds(c) and f.floors[f.idx(c)] != 0 and walkable(f, c, p.role) and f.doors[f.idx(c)] == 0:
+			var g := _try_target(p, c, {"activity": "Mopping the floor", "duration": _rng.randf_range(4, 8)})
+			if not g.is_empty():
+				return g
+	return {}
+
+
+func _goal_patrol(p: Person) -> Dictionary:
+	var f: Facility = _levels()[p.level]
+	var spots: Array[Vector2i] = []
+	for i in f.doors.size():
+		if f.doors[i] == 0:
+			continue
+		var c := Vector2i(i % f.width, i / f.width)
+		for d: Vector2i in [Vector2i.DOWN, Vector2i.UP, Vector2i.LEFT, Vector2i.RIGHT]:
+			var q := c + d
+			if walkable(f, q, p.role) and f.doors[f.idx(q)] == 0:
+				spots.append(q)
+	if spots.is_empty():
+		var w := _goal_wander(p, 10)
+		if not w.is_empty():
+			w["activity"] = "Patrolling"
+		return w
+	for _i in 6:
+		var s: Vector2i = spots[_rng.randi() % spots.size()]
+		if s.distance_to(p.cell()) < 2.0:
+			continue
+		var g := _try_target(p, s, {"activity": "Standing watch", "duration": _rng.randf_range(2, 6),
+			"walk": "Patrolling"})
+		if not g.is_empty():
+			return g
+	return {}
+
+
+func _goal_wander(p: Person, radius: int = 6) -> Dictionary:
+	var f: Facility = _levels()[p.level]
+	for _i in 8:
+		var c := p.cell() + Vector2i(_rng.randi_range(-radius, radius), _rng.randi_range(-radius, radius))
+		if walkable(f, c, p.role) and f.doors[f.idx(c)] == 0:
+			var g := _try_target(p, c, {"activity": "Idling", "duration": _rng.randf_range(1.5, 4.0),
+				"walk": "Wandering"})
+			if not g.is_empty():
+				return g
+	return {}
+
+
+# ---------------------------------------------------------------- simulation
+
+func _process(delta: float) -> void:
+	if game == null:
+		return
+	_door_want.clear()
+	for p in people:
+		_update_person(p, delta)
+	_update_doors(delta)
+	for wspot: Dictionary in _wet:
+		wspot["age"] = float(wspot["age"]) + delta
+	_wet = _wet.filter(func(wspot: Dictionary) -> bool: return float(wspot["age"]) < WET_SPOT_LIFE)
+	queue_redraw()
+
+
+func _update_person(p: Person, delta: float) -> void:
+	var f: Facility = _levels()[p.level]
+	# Something got built on top of them: step aside
+	if not walkable(f, p.cell(), p.role) and f.doors[f.idx(p.cell())] == 0:
+		var q := nearest_walkable(f, p.cell(), p.role, 8)
+		if q.x >= 0:
+			p.pos = Vector2(q) + Vector2(0.5, 0.5)
+		p.path.clear()
+	if p.path.is_empty():
+		p.moving = false
+		p.wait -= delta
+		if p.wait <= 0.0:
+			_plan(p)
+		return
+	var next: Vector2i = p.path[0]
+	if not walkable(f, next, p.role):
+		# Door lost power, wall went up...: stop and think again
+		p.path.clear()
+		p.moving = false
+		p.wait = 0.5
+		p.activity = "Path blocked"
+		return
+	var ni := f.idx(next)
+	if f.doors[ni] != 0:
+		_want_door(p.level, ni)
+		if _door_amount(p.level, ni) < 0.75:
+			p.moving = false
+			_turn(p, (Vector2(next) + Vector2(0.5, 0.5) - p.pos), delta)
+			return
+	var ci := f.idx(p.cell())
+	if f.doors[ci] != 0:
+		_want_door(p.level, ci)
+	var target := Vector2(next) + Vector2(0.5, 0.5)
+	var to := target - p.pos
+	var dist := to.length()
+	var speed: float = Defs.ROLES[p.role]["speed"]
+	var step := speed * delta
+	p.moving = true
+	p.walk_phase += delta * speed * 7.0
+	_turn(p, to, delta)
+	if dist <= step:
+		p.pos = target
+		p.path.remove_at(0)
+		if p.path.is_empty():
+			_arrive(p)
+	else:
+		p.pos += to / dist * step
+
+
+func _turn(p: Person, dir: Vector2, delta: float) -> void:
+	if dir.length() < 0.001:
+		return
+	var want := dir.normalized()
+	var a := p.facing.angle()
+	var b := want.angle()
+	p.facing = Vector2.from_angle(lerp_angle(a, b, clampf(delta * 10.0, 0.0, 1.0)))
+
+
+func _want_door(level: int, i: int) -> void:
+	if not _door_want.has(level):
+		_door_want[level] = {}
+	_door_want[level][i] = true
+
+
+func _door_amount(level: int, i: int) -> float:
+	return float(_door_open.get(level, {}).get(i, 0.0))
+
+
+func _update_doors(delta: float) -> void:
+	var view_changed := false
+	for level in _door_want:
+		if not _door_open.has(level):
+			_door_open[level] = {}
+	for level in _door_open:
+		var st: Dictionary = _door_open[level]
+		var want: Dictionary = _door_want.get(level, {})
+		for i in want:
+			if not st.has(i):
+				st[i] = 0.0
+		for i in st.keys():
+			var v: float = st[i]
+			var nv := minf(1.0, v + delta * DOOR_OPEN_SPEED) if want.has(i) else maxf(0.0, v - delta * DOOR_CLOSE_SPEED)
+			if nv != v:
+				if level == game.level:
+					view_changed = true
+			if nv <= 0.0:
+				st.erase(i)
+			else:
+				st[i] = nv
+	if view_changed or game.view.door_open.size() != _door_open.get(game.level, {}).size():
+		game.view.door_open = _door_open.get(game.level, {}).duplicate()
+		game.view.redraw_decor()
+
+
+# ---------------------------------------------------------------- drawing
+
+func _sprite(p: Person) -> Texture2D:
+	var key := "%s_%d" % [Defs.ROLES[p.role]["sprite"], p.variant]
+	if not _tex.has(key):
+		var path := "res://assets/people/%s.png" % key
+		_tex[key] = WorldView._mipmapped(path) if ResourceLoader.exists(path) else null
+	return _tex[key]
+
+
+func _draw() -> void:
+	if game == null:
+		return
+	var t := float(Defs.TILE)
+	var lvl: int = game.level
+	var f: Facility = _levels()[lvl]
+	# Wet floor where the janitor mopped
+	for wspot: Dictionary in _wet:
+		if int(wspot["level"]) != lvl:
+			continue
+		var a := 1.0 - float(wspot["age"]) / WET_SPOT_LIFE
+		var c := Vector2(wspot["pos"]) * t
+		var r := float(wspot["r"]) * t
+		draw_set_transform(c, 0.3, Vector2(1.0, 0.7))
+		draw_circle(Vector2.ZERO, r, Color(0.55, 0.65, 0.75, 0.16 * a))
+		draw_circle(Vector2(-r * 0.25, -r * 0.2), r * 0.35, Color(0.9, 0.95, 1.0, 0.12 * a))
+		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+	var here: Array[Person] = []
+	for p in people:
+		if p.level == lvl:
+			here.append(p)
+	here.sort_custom(func(a: Person, b: Person) -> bool: return a.pos.y < b.pos.y)
+	for p in here:
+		var c := p.pos * t
+		var ang := p.facing.angle() - PI / 2.0
+		var tint: Color = game.view._furniture_tint(f.idx(p.cell())) if f.in_bounds(p.cell()) else Color.WHITE
+		# Soft shadow
+		draw_set_transform(c + Vector2(t * 0.05, t * 0.07), ang, Vector2.ONE)
+		draw_circle(Vector2.ZERO, t * 0.24, Color(0, 0, 0, 0.18))
+		draw_circle(Vector2.ZERO, t * 0.17, Color(0, 0, 0, 0.15))
+		# Feet stepping under the body
+		draw_set_transform(c, ang, Vector2.ONE)
+		var stride := sin(p.walk_phase) * t * 0.11 if p.moving else 0.0
+		var shoe := Color(0.08, 0.07, 0.06).lerp(Color.BLACK, 0.2) * Color(tint.r, tint.g, tint.b)
+		for sx in [-1.0, 1.0]:
+			var fp := Vector2(sx * t * 0.085, t * 0.02 + stride * sx)
+			draw_set_transform(c + fp.rotated(ang), ang, Vector2(0.75, 1.15))
+			draw_circle(Vector2.ZERO, t * 0.06, shoe)
+		# Body: sways slightly while walking
+		var sway := sin(p.walk_phase) * 0.06 if p.moving else 0.0
+		draw_set_transform(c, ang + sway, Vector2.ONE)
+		var tex := _sprite(p)
+		if tex:
+			var sz := t * 1.15
+			draw_texture_rect(tex, Rect2(Vector2(-sz, -sz) / 2.0, Vector2(sz, sz)), false, tint)
+		else:
+			draw_circle(Vector2.ZERO, t * 0.25, Defs.ROLES[p.role]["color"])
+		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+		if p == hovered:
+			var rc: Color = Defs.ROLES[p.role]["color"]
+			draw_arc(c, t * 0.38, 0, TAU, 32, Color(rc.r, rc.g, rc.b, 0.9), 2.0)
+			draw_arc(c, t * 0.38, 0, TAU, 32, Color(0, 0, 0, 0.5), 4.5)
+			draw_arc(c, t * 0.38, 0, TAU, 32, Color(rc.r, rc.g, rc.b, 0.9), 2.0)
+			# Where they are heading
+			if not p.path.is_empty():
+				var pts := PackedVector2Array([c])
+				for q in p.path:
+					pts.append((Vector2(q) + Vector2(0.5, 0.5)) * t)
+				draw_polyline(pts, Color(rc.r, rc.g, rc.b, 0.45), 2.0)
