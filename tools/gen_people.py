@@ -694,6 +694,44 @@ def _text(f, txt, cx, cy, h, colour):
     f._paint(np.asarray(img, np.float32) / 255.0, colour)
 
 
+def p90(f, x0, y0, length, angle=0.0, flip=False):
+    """P90-style bullpup PDW in profile: rounded one-piece body, top-mounted
+    translucent magazine with the rounds showing, thumbhole stock, front grip
+    loop, reflex sight and a short muzzle. (x0, y0) is the rear end of the gun."""
+    c, s_ = np.cos(angle), np.sin(angle)
+
+    def T(pts):
+        out = []
+        for x, y in pts:
+            if flip:
+                x = 1.0 - x
+            out.append((x0 + (x * c - y * s_) * length, y0 + (x * s_ + y * c) * length))
+        return out
+    body_c, edge = (24, 24, 27), (6, 6, 8)
+    # Shadow on the vest, then the body
+    body = [(0.0, 0.08), (0.06, 0.02), (0.3, 0.0), (0.82, 0.0), (0.93, 0.05), (1.0, 0.12), (1.0, 0.2),
+            (0.9, 0.24), (0.74, 0.24), (0.7, 0.4), (0.6, 0.42), (0.56, 0.24), (0.4, 0.24), (0.36, 0.42),
+            (0.12, 0.42), (0.02, 0.3)]
+    panel(f, poly(T(body)), body_c, edge=edge, tex="hard", shadow=0.5)
+    # Thumbhole and trigger-guard holes show the vest through (dark)
+    f.ink(poly(T([(0.14, 0.27), (0.3, 0.27), (0.28, 0.36), (0.16, 0.36)])), (40, 40, 44))
+    f.ink(poly(T([(0.6, 0.27), (0.68, 0.27), (0.66, 0.36), (0.61, 0.36)])), (40, 40, 44))
+    # Translucent magazine along the top with the rounds visible
+    panel(f, poly(T([(0.24, -0.08), (0.86, -0.08), (0.88, 0.01), (0.24, 0.01)])), (70, 72, 70), edge=edge,
+          tex="hard", shadow=0.3)
+    for k in range(9):
+        x = 0.28 + k * 0.064
+        f.ink(poly(T([(x, -0.055), (x + 0.035, -0.055), (x + 0.035, -0.01), (x, -0.01)])), (150, 120, 60))
+    f.ink(line(T([(0.26, -0.07), (0.84, -0.07)]), 0.004), (130, 134, 130))
+    # Sight on the front of the magazine
+    panel(f, poly(T([(0.72, -0.17), (0.86, -0.17), (0.86, -0.08), (0.72, -0.08)])), body_c, edge=edge, tex="hard")
+    f.ink(poly(T([(0.75, -0.145), (0.83, -0.145), (0.83, -0.105), (0.75, -0.105)])), (60, 110, 90))
+    # Muzzle
+    panel(f, poly(T([(1.0, 0.13), (1.1, 0.13), (1.1, 0.19), (1.0, 0.19)])), body_c, edge=edge, tex="hard")
+    # Edge highlight along the top of the body
+    f.ink(line(T([(0.06, 0.035), (0.3, 0.02)]), 0.005), (70, 72, 78))
+
+
 def guard(f, v, view, skin, rng):
     # After the classic containment-site guard: white/light grey fatigues, big dark
     # grey-green shoulder pads, black webbed vest with a hanging groin flap, dark
@@ -739,22 +777,11 @@ def guard(f, v, view, skin, rng):
                            (0.5 + sx * 0.09, BODY_TOP + 0.05)]), pad, edge=(30, 34, 32), tex="hard", shadow=0.45)
     else:
         panel(f, ell(0.5, BODY_TOP + 0.07, 0.1, 0.07), pad, edge=(30, 34, 32), tex="hard", shadow=0.45)
-    # Compact gun held in front: body, grip, magazine, short barrel
-    gun = (18, 18, 20)
+    # P90 held in front, muzzle up and to the right
     if view == "s":
-        panel(f, poly([(0.33, BODY_TOP + 0.21), (0.66, BODY_TOP + 0.27), (0.65, BODY_TOP + 0.32),
-                       (0.33, BODY_TOP + 0.27)]), gun, edge=(6, 6, 8), tex="hard", shadow=0.5)
-        panel(f, rrect(0.42, BODY_TOP + 0.26, 0.47, BODY_TOP + 0.33, 0.01), gun, edge=(6, 6, 8), tex="hard")
-        panel(f, rrect(0.53, BODY_TOP + 0.28, 0.58, BODY_TOP + 0.36, 0.01), (28, 28, 31), edge=(6, 6, 8), tex="hard")
-        f.ink(line([(0.65, BODY_TOP + 0.29), (0.72, BODY_TOP + 0.305)], 0.014), gun)
-        f.ink(line([(0.36, BODY_TOP + 0.225), (0.62, BODY_TOP + 0.275)], 0.005), (66, 68, 74))
+        p90(f, 0.3, BODY_TOP + 0.27, 0.42, angle=-0.25)
     elif view == "e":
-        panel(f, rrect(0.42, BODY_TOP + 0.2, 0.78, BODY_TOP + 0.27, 0.015), gun, edge=(6, 6, 8), tex="hard",
-              shadow=0.5)
-        panel(f, rrect(0.52, BODY_TOP + 0.26, 0.57, BODY_TOP + 0.34, 0.01), gun, edge=(6, 6, 8), tex="hard")
-        panel(f, rrect(0.62, BODY_TOP + 0.26, 0.67, BODY_TOP + 0.35, 0.01), (28, 28, 31), edge=(6, 6, 8), tex="hard")
-        f.ink(line([(0.78, BODY_TOP + 0.235), (0.87, BODY_TOP + 0.235)], 0.014), gun)
-        f.ink(line([(0.45, BODY_TOP + 0.21), (0.75, BODY_TOP + 0.21)], 0.005), (66, 68, 74))
+        p90(f, 0.4, BODY_TOP + 0.2, 0.44, angle=0.0)
     # Head: black balaclava, black helmet, wide yellow-green visor
     f.part(ell(HX, HY, HR), (24, 24, 27), tex="cloth")
     shell = f.mask(ell(HX, HY - 0.015, HR + 0.03, HR + 0.025)) * (yy < HY - 0.03)
