@@ -732,6 +732,58 @@ def p90(f, x0, y0, length, angle=0.0, flip=False):
     f.ink(line(T([(0.06, 0.035), (0.3, 0.02)]), 0.005), (70, 72, 78))
 
 
+def mp5(f, x0, y0, length, angle=0.0):
+    """MP5 in profile, traced from a reference side view: fixed stock, receiver
+    with rear sight drum, slim handguard, hooded ring front sight, short muzzle,
+    trigger housing with guard, angled pistol grip and the long curved magazine.
+    (x0, y0) is the butt of the stock; coordinates are fractions of the length."""
+    c, s_ = np.cos(angle), np.sin(angle)
+
+    def T(pts):
+        return [(x0 + (x * c - y * s_) * length, y0 + (x * s_ + y * c) * length) for x, y in pts]
+    blk, edge, hi = (26, 26, 29), (6, 6, 8), (78, 80, 86)
+    # Magazine (behind the receiver): curved, narrowing slightly
+    mag = [(0.622, 0.12), (0.656, 0.12), (0.676, 0.2), (0.71, 0.29), (0.74, 0.335), (0.7, 0.352),
+           (0.668, 0.305), (0.638, 0.21)]
+    panel(f, poly(T(mag)), blk, edge=edge, tex="hard", shadow=0.45)
+    f.ink(line(T([(0.636, 0.13), (0.656, 0.21), (0.69, 0.3)]), 0.004), hi)
+    # Pistol grip and trigger guard
+    panel(f, poly(T([(0.455, 0.13), (0.505, 0.13), (0.47, 0.285), (0.43, 0.29), (0.37, 0.262), (0.41, 0.2)])), blk,
+          edge=edge, tex="hard", shadow=0.45)
+    f.ink(line(T([(0.505, 0.14), (0.52, 0.2), (0.565, 0.205), (0.58, 0.14)]), 0.012), (34, 34, 38))
+    # Stock
+    panel(f, poly(T([(0.0, 0.055), (0.28, 0.046), (0.34, 0.0), (0.41, 0.0), (0.41, 0.118), (0.34, 0.118),
+                     (0.13, 0.19), (0.03, 0.218), (0.005, 0.205)])), blk, edge=edge, tex="hard", shadow=0.45)
+    f.ink(line(T([(0.0, 0.06), (0.0, 0.2)]), 0.01), (14, 14, 16))                           # butt plate
+    for x in (0.09, 0.15):
+        f.ink(ell(*T([(x, 0.115)])[0], 0.006), (120, 120, 124))                            # stock pins
+    # Lower receiver / trigger housing and mag well
+    panel(f, poly(T([(0.395, 0.08), (0.64, 0.08), (0.66, 0.13), (0.395, 0.138)])), (34, 34, 38), edge=edge,
+          tex="hard")
+    panel(f, poly(T([(0.62, 0.09), (0.67, 0.09), (0.668, 0.135), (0.622, 0.135)])), blk, edge=edge, tex="hard")
+    # Upper receiver and handguard
+    panel(f, poly(T([(0.4, 0.0), (0.68, 0.0), (0.68, 0.082), (0.4, 0.082)])), blk, edge=edge, tex="hard",
+          shadow=0.45)
+    f.ink(line(T([(0.41, 0.05), (0.62, 0.05)]), 0.008), (12, 12, 14))                      # cocking slot
+    panel(f, poly(T([(0.675, 0.025), (0.905, 0.025), (0.925, 0.045), (0.925, 0.085), (0.905, 0.102),
+                     (0.675, 0.102)])), (30, 30, 34), edge=edge, tex="hard", shadow=0.45)
+    # Cocking tube above the handguard, front sight ring, muzzle
+    f.ink(line(T([(0.68, 0.012), (0.93, 0.012)]), 0.014), blk)
+    f.ink(line(T([(0.94, -0.03), (0.94, 0.06)]), 0.012), blk)
+    f.ink(lambda d: d.ellipse([T([(0.925, -0.04)])[0][0] * S - 0.012 * length * S,
+                               T([(0.925, -0.04)])[0][1] * S - 0.012 * length * S,
+                               T([(0.955, -0.01)])[0][0] * S + 0.004 * length * S,
+                               T([(0.955, -0.01)])[0][1] * S + 0.004 * length * S], outline=255,
+                              width=max(2, int(0.012 * length * S))), blk)
+    panel(f, poly(T([(0.925, 0.036), (1.0, 0.036), (1.0, 0.058), (0.925, 0.058)])), (70, 72, 76), edge=edge,
+          tex="hard")
+    # Rear sight drum
+    panel(f, poly(T([(0.42, -0.035), (0.455, -0.035), (0.455, 0.0), (0.42, 0.0)])), blk, edge=edge, tex="hard")
+    # Highlights along the top
+    f.ink(line(T([(0.41, 0.006), (0.67, 0.006)]), 0.004), hi)
+    f.ink(line(T([(0.02, 0.06), (0.27, 0.052)]), 0.004), hi)
+
+
 def guard(f, v, view, skin, rng):
     # After the classic containment-site guard: white/light grey fatigues, big dark
     # grey-green shoulder pads, black webbed vest with a hanging groin flap, dark
@@ -777,11 +829,11 @@ def guard(f, v, view, skin, rng):
                            (0.5 + sx * 0.09, BODY_TOP + 0.05)]), pad, edge=(30, 34, 32), tex="hard", shadow=0.45)
     else:
         panel(f, ell(0.5, BODY_TOP + 0.07, 0.1, 0.07), pad, edge=(30, 34, 32), tex="hard", shadow=0.45)
-    # P90 held in front, muzzle up and to the right
+    # MP5 held across the body, muzzle up and to the right
     if view == "s":
-        p90(f, 0.3, BODY_TOP + 0.27, 0.42, angle=-0.25)
+        mp5(f, 0.24, BODY_TOP + 0.3, 0.56, angle=-0.28)
     elif view == "e":
-        p90(f, 0.4, BODY_TOP + 0.2, 0.44, angle=0.0)
+        mp5(f, 0.34, BODY_TOP + 0.19, 0.6, angle=0.0)
     # Head: black balaclava, black helmet, wide yellow-green visor
     f.part(ell(HX, HY, HR), (24, 24, 27), tex="cloth")
     shell = f.mask(ell(HX, HY - 0.015, HR + 0.03, HR + 0.025)) * (yy < HY - 0.03)
