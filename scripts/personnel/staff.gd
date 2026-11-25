@@ -165,11 +165,13 @@ func count(role: int = -1) -> int:
 func person_at(world: Vector2, level: int) -> Person:
 	var tp := world / float(Defs.TILE)
 	var best: Person = null
-	var best_d := 0.45
+	var best_d := 0.5
 	for p in people:
 		if p.level != level:
 			continue
-		var d := p.pos.distance_to(tp)
+		# The figure stands on the tile and rises above it: test against the body
+		var body := p.pos + Vector2(0, -0.2)
+		var d := Vector2(body.x - tp.x, (body.y - tp.y) * 0.75).length()
 		if d < best_d:
 			best_d = d
 			best = p
@@ -470,8 +472,32 @@ func _update_doors(delta: float) -> void:
 
 # ---------------------------------------------------------------- drawing
 
-func _sprite(p: Person) -> Texture2D:
-	var key := "%s_%d" % [Defs.ROLES[p.role]["sprite"], p.variant]
+## Facing as one of the sprite directions: "s", "n", "e" (west = "e" mirrored).
+## Janitor's mop: handle leaning from the hand, mop head swishing on the floor.
+func _draw_mop(p: Person, ground: Vector2, view: String, flip: bool, tint: Color) -> void:
+	var t := float(Defs.TILE)
+	var swish := sin(Time.get_ticks_msec() / 180.0 + float(p.id)) * t * 0.12
+	var side := -1.0 if flip else 1.0
+	var head := ground + Vector2(side * t * 0.32 + swish, t * 0.05)
+	var hand := ground + Vector2(side * t * (0.2 if view == "e" else 0.27), -t * 0.1)
+	if view == "n":
+		head.y -= t * 0.15
+	draw_line(hand + Vector2(0, -t * 0.25), head, Color(0.1, 0.08, 0.06) * tint, 4.0)
+	draw_line(hand + Vector2(0, -t * 0.25), head, Color(0.7, 0.55, 0.35) * tint, 2.0)
+	draw_set_transform(head, 0.0, Vector2(1.0, 0.5))
+	draw_circle(Vector2.ZERO, t * 0.11, Color(0.1, 0.08, 0.06) * tint)
+	draw_circle(Vector2.ZERO, t * 0.09, Color(0.85, 0.82, 0.72) * tint)
+	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
+
+static func view_of(facing: Vector2) -> String:
+	if absf(facing.x) > absf(facing.y) * 1.1:
+		return "e"
+	return "s" if facing.y >= 0.0 else "n"
+
+
+func _sprite(p: Person, view: String) -> Texture2D:
+	var key := "%s_%d_%s" % [Defs.ROLES[p.role]["sprite"], p.variant, view]
 	if not _tex.has(key):
 		var path := "res://assets/people/%s.png" % key
 		_tex[key] = WorldView._mipmapped(path) if ResourceLoader.exists(path) else null
@@ -502,35 +528,36 @@ func _draw() -> void:
 	here.sort_custom(func(a: Person, b: Person) -> bool: return a.pos.y < b.pos.y)
 	for p in here:
 		var c := p.pos * t
-		var ang := p.facing.angle() - PI / 2.0
+		# Standing point a little below the tile centre; the figure rises above it
+		var ground := c + Vector2(0, t * 0.2)
 		var tint: Color = game.view._furniture_tint(f.idx(p.cell())) if f.in_bounds(p.cell()) else Color.WHITE
-		# Soft shadow
-		draw_set_transform(c + Vector2(t * 0.05, t * 0.07), ang, Vector2.ONE)
-		draw_circle(Vector2.ZERO, t * 0.24, Color(0, 0, 0, 0.18))
-		draw_circle(Vector2.ZERO, t * 0.17, Color(0, 0, 0, 0.15))
-		# Feet stepping under the body
-		draw_set_transform(c, ang, Vector2.ONE)
-		var stride := sin(p.walk_phase) * t * 0.11 if p.moving else 0.0
-		var shoe := Color(0.08, 0.07, 0.06).lerp(Color.BLACK, 0.2) * Color(tint.r, tint.g, tint.b)
-		for sx in [-1.0, 1.0]:
-			var fp := Vector2(sx * t * 0.085, t * 0.02 + stride * sx)
-			draw_set_transform(c + fp.rotated(ang), ang, Vector2(0.75, 1.15))
-			draw_circle(Vector2.ZERO, t * 0.06, shoe)
-		# Body: sways slightly while walking
-		var sway := sin(p.walk_phase) * 0.06 if p.moving else 0.0
-		draw_set_transform(c, ang + sway, Vector2.ONE)
-		var tex := _sprite(p)
+		draw_set_transform(ground, 0.0, Vector2(1.0, 0.42))
+		draw_circle(Vector2.ZERO, t * 0.3, Color(0, 0, 0, 0.22))
+		draw_circle(Vector2.ZERO, t * 0.2, Color(0, 0, 0, 0.12))
+		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+		var view := view_of(p.facing)
+		var flip := view == "e" and p.facing.x < 0.0
+		# Walk: a bouncy bob and a slight waddle, like the colony sims
+		var bob := absf(sin(p.walk_phase)) * t * 0.06 if p.moving else 0.0
+		var tilt := sin(p.walk_phase) * 0.05 if p.moving else 0.0
+		var sz := t * 1.05
+		var mopping := p.role == Defs.Role.JANITOR and not p.moving and p.activity.begins_with("Mopping")
+		if mopping:
+			_draw_mop(p, ground, view, flip, tint)
+		draw_set_transform(ground - Vector2(0, bob), tilt, Vector2(-1.0 if flip else 1.0, 1.0))
+		var tex := _sprite(p, view)
 		if tex:
-			var sz := t * 1.15
-			draw_texture_rect(tex, Rect2(Vector2(-sz, -sz) / 2.0, Vector2(sz, sz)), false, tint)
+			draw_texture_rect(tex, Rect2(-sz / 2.0, -sz * 0.93, sz, sz), false, tint)
 		else:
-			draw_circle(Vector2.ZERO, t * 0.25, Defs.ROLES[p.role]["color"])
+			draw_circle(Vector2(0, -t * 0.4), t * 0.25, Defs.ROLES[p.role]["color"])
 		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 		if p == hovered:
 			var rc: Color = Defs.ROLES[p.role]["color"]
-			draw_arc(c, t * 0.38, 0, TAU, 32, Color(rc.r, rc.g, rc.b, 0.9), 2.0)
-			draw_arc(c, t * 0.38, 0, TAU, 32, Color(0, 0, 0, 0.5), 4.5)
-			draw_arc(c, t * 0.38, 0, TAU, 32, Color(rc.r, rc.g, rc.b, 0.9), 2.0)
+			var g2 := c + Vector2(0, t * 0.2)
+			draw_set_transform(g2, 0.0, Vector2(1.0, 0.45))
+			draw_arc(Vector2.ZERO, t * 0.42, 0, TAU, 40, Color(0, 0, 0, 0.55), 5.0)
+			draw_arc(Vector2.ZERO, t * 0.42, 0, TAU, 40, rc.lightened(0.2), 2.5)
+			draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 			# Where they are heading
 			if not p.path.is_empty():
 				var pts := PackedVector2Array([c])

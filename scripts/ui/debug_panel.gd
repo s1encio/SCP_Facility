@@ -64,7 +64,7 @@ func _ready() -> void:
 		b.focus_mode = Control.FOCUS_NONE
 		b.text = String(d["name"]).to_upper().replace("SECURITY ", "")
 		b.tooltip_text = "%s\n%s\nClick the map to place. Shift-click places several. Right-click stops." % [d["name"], d["desc"]]
-		b.icon = WorldView._mipmapped("res://assets/people/%s_0.png" % d["sprite"])
+		b.icon = WorldView._mipmapped("res://assets/people/%s_0_s.png" % d["sprite"])
 		b.expand_icon = true
 		b.custom_minimum_size = Vector2(118, 40)
 		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
