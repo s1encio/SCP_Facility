@@ -12,12 +12,12 @@ extends RefCounted
 
 const LIST: Array[Dictionary] = [
 	{
-		"id": "alps", "ground_style": "grass", "style": "rock", "name": "Swiss Alps", "region": "Switzerland",
+		"id": "alps", "ground_style": "grass", "style": "rock", "rock_snow": 0.6, "name": "Swiss Alps", "region": "Switzerland",
 		"lat": 46.5, "lon": 8.2,
 		"desc": "A site carved into the mountains. Discreet, well funded, but the rock has to be blasted away before you can build.",
 		"difficulty": "Normal", "money": 32000, "size": Vector2i(90, 64),
 		"shape": "noise", "rock": 0.22, "water": 0.03,
-		"ground": Color(0.24, 0.29, 0.24), "obstacle": "Granite", "obstacle_color": Color(0.42, 0.42, 0.45),
+		"ground": Color(0.25, 0.3, 0.19), "obstacle": "Granite", "obstacle_color": Color(0.42, 0.42, 0.45),
 		"water_color": Color(0.17, 0.36, 0.5),
 	},
 	{
@@ -35,7 +35,7 @@ const LIST: Array[Dictionary] = [
 		"desc": "Rolling moorland with cold lochs. Lots of fog and few visitors.",
 		"difficulty": "Normal", "money": 26000, "size": Vector2i(100, 70),
 		"shape": "noise", "rock": 0.08, "water": 0.12,
-		"ground": Color(0.22, 0.28, 0.18), "obstacle": "Boulders", "obstacle_color": Color(0.38, 0.38, 0.35),
+		"ground": Color(0.25, 0.27, 0.16), "obstacle": "Boulders", "obstacle_color": Color(0.38, 0.38, 0.35),
 		"water_color": Color(0.12, 0.22, 0.3),
 	},
 	{

@@ -21,6 +21,9 @@ const MATERIALS := {
 	"tex_steel": "res://assets/textures/floor_steel.png",
 	"tex_grating": "res://assets/textures/floor_grating.png",
 	"tex_carpet": "res://assets/textures/floor_carpet.png",
+	"tex_soil": "res://assets/textures/ground_soil.png",
+	"tex_rock": "res://assets/textures/terrain_rock.png",
+	"tex_foliage": "res://assets/textures/terrain_foliage.png",
 }
 static var _door_tex: Texture2D
 static var _door_fronts := {}
@@ -210,6 +213,7 @@ func refresh() -> void:
 		_material.set_shader_parameter("obstacle_color", UNDERGROUND_ROCK)
 		_material.set_shader_parameter("water_color", loc["water_color"])
 		_material.set_shader_parameter("ground_style", 3)
+		_material.set_shader_parameter("rock_snow", 0.0)
 		_material.set_shader_parameter("obstacle_style", 0)
 		_material.set_shader_parameter("outdoor", false)
 		_material.set_shader_parameter("ambient", 1.0)
@@ -219,7 +223,10 @@ func refresh() -> void:
 		_material.set_shader_parameter("ground_color", loc["ground"])
 		_material.set_shader_parameter("obstacle_color", loc["obstacle_color"])
 		_material.set_shader_parameter("water_color", loc["water_color"])
-		_material.set_shader_parameter("ground_style", GROUND_STYLES.get(loc.get("ground_style", "grass"), 0))
+		var gs: String = loc.get("ground_style", "grass")
+		_material.set_shader_parameter("ground_style", GROUND_STYLES.get(gs, 0))
+		_material.set_shader_parameter("tex_ground", _mipmapped("res://assets/textures/ground_%s.png" % gs))
+		_material.set_shader_parameter("rock_snow", float(loc.get("rock_snow", 0.0)))
 		_material.set_shader_parameter("obstacle_style", OBSTACLE_STYLES.get(loc.get("style", "rock"), 0))
 		_material.set_shader_parameter("outdoor", true)
 		_material.set_shader_parameter("ambient", 1.0)

@@ -13,6 +13,8 @@ You lay floors, raise walls, install doors and zone rooms, then keep the site ru
 
 ![Close-up of rooms](docs/closeup.png)
 
+![Amazon Basin](docs/terrain_amazon.png) ![Pacific Atoll](docs/terrain_atoll.png) ![Siberian Tundra](docs/terrain_siberia.png)
+
 ![Power map mode: cables, generators and powered devices](docs/power_view.png)
 
 ![Sublevel 1, lit by lamps and powered through the lift shafts](docs/underground.png)
@@ -151,6 +153,7 @@ scripts/locations.gd      site locations and their terrain parameters
 data/world_map.json       Natural Earth 1:110m land outlines (public domain)
 tools/build_world_map.py  regenerates data/world_map.json
 tools/gen_textures.py     regenerates the material textures in assets/textures/ (numpy + Pillow)
+tools/gen_terrain.py      regenerates the grass, sand, snow, soil, rock and foliage textures
 tools/gen_icons.py        regenerates the HUD pictograms in assets/icons/
 scripts/defs.gd           all static data: tiles, costs, colors, room rules
 scripts/facility.gd       one level's grid data, room detection and validation, save format
