@@ -680,70 +680,100 @@ def janitor(f, v, view, skin, rng):
     eyes(f, view)
 
 
+def _text(f, txt, cx, cy, h, colour):
+    """Small block letters (patch lettering)."""
+    from PIL import ImageFont
+    try:
+        font = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", int(h * S))
+    except OSError:
+        font = ImageFont.load_default()
+    img = Image.new("L", (S, S), 0)
+    d = ImageDraw.Draw(img)
+    w = d.textlength(txt, font=font)
+    d.text((cx * S - w / 2, cy * S - h * S * 0.62), txt, fill=255, font=font)
+    f._paint(np.asarray(img, np.float32) / 255.0, colour)
+
+
 def guard(f, v, view, skin, rng):
-    # Tactical: grey fatigues with thigh pockets and knee pads, black plate carrier with
-    # webbing straps and shoulder armour, belt with pouches, boots, rifle across the chest,
-    # black helmet with a green visor over a balaclava
-    grey = (118, 120, 122)
-    black = (40, 42, 46)
-    split = BODY_TOP + 0.4
+    # Clean tactical look: grey fatigues, black plate carrier, white SECURITY patch,
+    # webbing belt, knee pads, boots, carbine, glossy helmet with a green visor
+    grey = (128, 131, 134)
+    vest_c = (34, 36, 40)
+    strap = (24, 25, 28)
+    split = BODY_TOP + 0.33
+    yy, xx = _rows()
     bm = body_mask(f, view)
     f.part(bm, grey, tex="cloth")
-    yy, xx = _rows()
     trouser_legs(f, view, split, grey)
+    # Knee pads and boots
     if view != "n":
-        kx = [0.38, 0.62] if view == "s" else [0.56]
-        for x in kx:
-            panel(f, rrect(x - 0.06, split + 0.18, x + 0.06, split + 0.25, 0.025), (58, 60, 64), tex="hard")
-            pocket(f, x - (0.01 if view == "s" else 0), split + 0.06, 0.09, 0.08, darker(grey, 0.92))
-    shoes(f, view, (20, 20, 22))
-    f.part(bm * (yy > BODY_BOT - 0.05), (24, 24, 26), outline=False, tex="hard")              # boot tops
-    # Plate carrier
-    vest_w = 0.165 if view != "e" else 0.15
-    vest = bm * (yy < split - 0.01) * (yy > BODY_TOP + 0.02) * (np.abs(xx - 0.5) < vest_w + (yy - BODY_TOP) * 0.1)
-    panel(f, vest, black, edge=(14, 14, 16), shadow=0.4)
-    for k in range(3):                                                                       # webbing straps
-        y = BODY_TOP + 0.17 + k * 0.06
-        f.ink(vest * (np.abs(yy - y) < 0.009), (26, 27, 30))
-        f.ink(vest * (np.abs(yy - (y - 0.01)) < 0.003), (62, 64, 68))
+        for x in ([0.39, 0.61] if view == "s" else [0.57]):
+            panel(f, rrect(x - 0.065, split + 0.12, x + 0.065, split + 0.19, 0.03), (40, 42, 46), tex="hard")
+        for x in ([0.38, 0.62] if view == "s" else [0.56]):
+            pocket(f, x, split + 0.035, 0.08, 0.065, darker(grey, 0.9))
+    f.part(bm * (yy > BODY_BOT - 0.055), (22, 22, 24), outline=False, tex="hard")
+    f.ink(bm * (np.abs(yy - (BODY_BOT - 0.055)) < 0.004), (60, 60, 64))
+    # Plate carrier: one clean block over the chest with rounded corners
+    vw = 0.2 if view != "e" else 0.16
+    vx = 0.5 if view != "e" else 0.51
+    vest = f.mask(rrect(vx - vw, BODY_TOP + 0.03, vx + vw, split - 0.005, 0.04)) * bm
+    panel(f, vest, vest_c, edge=(12, 12, 14), shadow=0.45)
     if view != "e":
+        # Shoulder straps over the fatigues
         for sx in (-1, 1):
-            panel(f, ell(0.5 + sx * 0.175, BODY_TOP + 0.09, 0.075, 0.055), (32, 33, 36), tex="hard", shadow=0.4)
-    else:
-        panel(f, ell(0.52, BODY_TOP + 0.09, 0.07, 0.055), (32, 33, 36), tex="hard", shadow=0.4)
+            panel(f, rrect(0.5 + sx * 0.14 - 0.035, BODY_TOP - 0.005, 0.5 + sx * 0.14 + 0.035, BODY_TOP + 0.07, 0.01),
+                  strap, tex="cloth", shadow=0.3)
     if view == "s":
-        panel(f, rrect(0.36, BODY_TOP + 0.06, 0.46, BODY_TOP + 0.1, 0.006), (210, 210, 200), tex="hard")  # ID patch
+        # SECURITY patch and three magazine pouches
+        panel(f, rrect(0.37, BODY_TOP + 0.08, 0.63, BODY_TOP + 0.13, 0.008), (228, 228, 222), tex="hard",
+              shadow=0.2)
+        _text(f, "SECURITY", 0.5, BODY_TOP + 0.106, 0.034, (20, 20, 22))
+        for x in (0.41, 0.5, 0.59):
+            panel(f, rrect(x - 0.04, BODY_TOP + 0.22, x + 0.04, split - 0.025, 0.01), (46, 48, 53), shadow=0.35)
+            f.ink(rrect(x - 0.04, BODY_TOP + 0.22, x + 0.04, BODY_TOP + 0.245, 0.008), (58, 60, 66))
     elif view == "n":
-        panel(f, rrect(0.36, BODY_TOP + 0.08, 0.64, BODY_TOP + 0.13, 0.008), (210, 210, 200), tex="hard")
-    # Belt with pouches
-    belt(f, view, split, (22, 22, 24), (90, 92, 96))
-    if view != "e":
-        for x in (0.32, 0.68):
-            panel(f, rrect(x - 0.04, split - 0.005, x + 0.04, split + 0.06, 0.01), (34, 36, 38))
-    # Rifle: stock, body, magazine, barrel
-    gun = (24, 24, 27)
+        panel(f, rrect(0.33, BODY_TOP + 0.1, 0.67, BODY_TOP + 0.18, 0.01), (228, 228, 222), tex="hard", shadow=0.2)
+        _text(f, "SECURITY", 0.5, BODY_TOP + 0.14, 0.05, (20, 20, 22))
+        seam(f, [(0.36, BODY_TOP + 0.24), (0.64, BODY_TOP + 0.24)], (58, 60, 66))
+    else:
+        panel(f, rrect(0.53, BODY_TOP + 0.22, 0.63, split - 0.025, 0.01), (46, 48, 53), shadow=0.35)
+    # Webbing belt with a buckle
+    belt(f, view, split + 0.012, (26, 27, 30), (120, 122, 128))
+    # Carbine across the chest: stock, receiver, magazine, barrel
+    gun, gun_hi = (20, 20, 23), (72, 74, 80)
     if view == "s":
-        body_pts = [(0.27, BODY_TOP + 0.31), (0.3, BODY_TOP + 0.26), (0.72, BODY_TOP + 0.16), (0.75, BODY_TOP + 0.21)]
-        panel(f, poly(body_pts), gun, edge=(10, 10, 12), tex="hard", shadow=0.45)
-        panel(f, poly([(0.47, BODY_TOP + 0.235), (0.53, BODY_TOP + 0.22), (0.55, BODY_TOP + 0.3),
-                       (0.5, BODY_TOP + 0.31)]), (34, 34, 38), tex="hard")                       # magazine
-        f.ink(line([(0.74, BODY_TOP + 0.18), (0.82, BODY_TOP + 0.16)], 0.014), gun)             # barrel
-        f.ink(line([(0.36, BODY_TOP + 0.255), (0.62, BODY_TOP + 0.195)], 0.006), (70, 72, 78))   # rail glint
+        panel(f, poly([(0.25, BODY_TOP + 0.33), (0.29, BODY_TOP + 0.27), (0.36, BODY_TOP + 0.25),
+                       (0.36, BODY_TOP + 0.3)]), gun, edge=(8, 8, 10), tex="hard", shadow=0.45)            # stock
+        panel(f, poly([(0.35, BODY_TOP + 0.255), (0.7, BODY_TOP + 0.17), (0.71, BODY_TOP + 0.215),
+                       (0.36, BODY_TOP + 0.3)]), gun, edge=(8, 8, 10), tex="hard", shadow=0.45)            # receiver
+        panel(f, poly([(0.5, BODY_TOP + 0.24), (0.55, BODY_TOP + 0.228), (0.57, BODY_TOP + 0.3),
+                       (0.53, BODY_TOP + 0.31)]), (30, 30, 34), edge=(8, 8, 10), tex="hard")               # magazine
+        f.ink(line([(0.7, BODY_TOP + 0.19), (0.79, BODY_TOP + 0.168)], 0.016), gun)                       # barrel
+        f.ink(line([(0.38, BODY_TOP + 0.262), (0.68, BODY_TOP + 0.188)], 0.005), gun_hi)
     elif view == "e":
-        panel(f, rrect(0.4, BODY_TOP + 0.16, 0.82, BODY_TOP + 0.235, 0.014), gun, edge=(10, 10, 12), tex="hard",
+        panel(f, rrect(0.36, BODY_TOP + 0.18, 0.5, BODY_TOP + 0.25, 0.012), gun, edge=(8, 8, 10), tex="hard")
+        panel(f, rrect(0.48, BODY_TOP + 0.17, 0.8, BODY_TOP + 0.235, 0.012), gun, edge=(8, 8, 10), tex="hard",
               shadow=0.45)
-        panel(f, rrect(0.57, BODY_TOP + 0.225, 0.62, BODY_TOP + 0.32, 0.01), (34, 34, 38), tex="hard")
-        f.ink(line([(0.82, BODY_TOP + 0.19), (0.92, BODY_TOP + 0.19)], 0.014), gun)
-        f.ink(line([(0.44, BODY_TOP + 0.17), (0.78, BODY_TOP + 0.17)], 0.006), (70, 72, 78))
-    # Head: balaclava, helmet, visor
-    f.part(ell(HX, HY, HR), (22, 22, 25), tex="cloth")
-    hm = f.mask(ell(HX, HY, HR + 0.03))
-    f.part(hm * (yy < HY - 0.02), (36, 38, 42), tex="hard")
-    f.ink(f.mask(ell(HX, HY, HR + 0.03)) * (np.abs(yy - (HY - 0.02)) < 0.008), (10, 10, 12))
+        panel(f, poly([(0.6, BODY_TOP + 0.23), (0.65, BODY_TOP + 0.23), (0.66, BODY_TOP + 0.32),
+                       (0.61, BODY_TOP + 0.32)]), (30, 30, 34), edge=(8, 8, 10), tex="hard")
+        f.ink(line([(0.8, BODY_TOP + 0.2), (0.92, BODY_TOP + 0.2)], 0.016), gun)
+        f.ink(line([(0.5, BODY_TOP + 0.18), (0.78, BODY_TOP + 0.18)], 0.005), gun_hi)
+    # Head: balaclava under a rounded glossy helmet, green visor
+    f.part(ell(HX, HY, HR), (26, 26, 29), tex="cloth")
+    shell = f.mask(ell(HX, HY - 0.01, HR + 0.035, HR + 0.03)) * (yy < HY - 0.01)
+    f.part(shell, (44, 47, 52), tex="hard")
+    f.ink(f.mask(ell(HX, HY - 0.01, HR + 0.035, HR + 0.03)) * (np.abs(yy - (HY - 0.01)) < 0.007), (12, 12, 14))
     if view == "s":
-        f.part(rrect(HX - 0.13, HY - 0.015, HX + 0.13, HY + 0.06, 0.025), (92, 104, 58), tex="hard")
+        panel(f, rrect(HX - 0.135, HY - 0.005, HX + 0.135, HY + 0.07, 0.03), (104, 128, 60), edge=(20, 24, 14),
+              tex="hard", shadow=0.3)
+        f.glaze(_soft(f, line([(HX - 0.1, HY + 0.015), (HX - 0.02, HY + 0.01)], 0.012), 0.004), (210, 230, 160), 0.6)
     elif view == "e":
-        f.part(rrect(HX + 0.02, HY - 0.015, HX + HR + 0.035, HY + 0.06, 0.025), (92, 104, 58), tex="hard")
+        panel(f, rrect(HX + 0.03, HY - 0.005, HX + HR + 0.04, HY + 0.07, 0.03), (104, 128, 60), edge=(20, 24, 14),
+              tex="hard", shadow=0.3)
+        f.glaze(_soft(f, line([(HX + 0.06, HY + 0.015), (HX + 0.15, HY + 0.012)], 0.012), 0.004), (210, 230, 160),
+                0.6)
+    else:
+        f.ink(rrect(HX - 0.06, HY - 0.08, HX + 0.06, HY - 0.06, 0.006), (70, 72, 78))   # helmet strap mount
 
 
 ROLES = {"dclass": dclass, "researcher": researcher, "janitor": janitor, "guard": guard}
