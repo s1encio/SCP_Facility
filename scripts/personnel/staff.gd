@@ -302,7 +302,8 @@ func _goal_furniture(p: Person, kinds: Dictionary, zones: Array, coffee: float) 
 				if walkable(f, q, p.role) and f.doors[f.idx(q)] == 0:
 					spots.append([q, t, use[fid]])
 	if spots.is_empty():
-		return {}
+		# No snack machine or cooler around: get back to work instead
+		return _goal_furniture(p, kinds, zones, 0.0) if any_room else {}
 	for _i in 5:
 		var s: Array = spots[_rng.randi() % spots.size()]
 		var g := _try_target(p, s[0], {"activity": s[2], "duration": _rng.randf_range(8, 20), "look": s[1]})
