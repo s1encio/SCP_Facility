@@ -7,6 +7,7 @@ extends RefCounted
 ##            "river"  - a winding river crosses the map
 ## obstacle:  name/colour of the blocking terrain (rock, jungle, ice ridges...)
 ## style:     how obstacles are drawn: "rock", "trees" or "ice"
+## trees:     kind of tree for "trees": "broadleaf", "conifer" or "palm"
 ## ground_style: "grass", "sand" or "snow"
 ## rock/water: fraction of the map covered (roughly)
 
@@ -48,7 +49,16 @@ const LIST: Array[Dictionary] = [
 		"water_color": Color(0.35, 0.5, 0.62),
 	},
 	{
-		"id": "amazon", "ground_style": "grass", "style": "trees", "name": "Amazon Basin", "region": "Brazil",
+		"id": "yukon", "ground_style": "grass", "style": "trees", "trees": "conifer", "name": "Yukon Boreal Forest",
+		"region": "Canada", "lat": 63.0, "lon": -136.0,
+		"desc": "Endless spruce forest and cold lakes. Plenty of land, but every tree has to be cleared first.",
+		"difficulty": "Normal", "money": 25000, "size": Vector2i(100, 70),
+		"shape": "noise", "rock": 0.3, "water": 0.07,
+		"ground": Color(0.24, 0.26, 0.17), "obstacle": "Spruce Forest", "obstacle_color": Color(0.12, 0.25, 0.16),
+		"water_color": Color(0.12, 0.25, 0.32),
+	},
+	{
+		"id": "amazon", "ground_style": "grass", "style": "trees", "trees": "broadleaf", "name": "Amazon Basin", "region": "Brazil",
 		"lat": -3.5, "lon": -62.0,
 		"desc": "Dense jungle split by a river. Clearing land is expensive, and the forest hides more than you think.",
 		"difficulty": "Hard", "money": 22000, "size": Vector2i(100, 70),
@@ -57,7 +67,7 @@ const LIST: Array[Dictionary] = [
 		"water_color": Color(0.36, 0.32, 0.2),
 	},
 	{
-		"id": "atoll", "ground_style": "sand", "style": "trees", "name": "Pacific Atoll", "region": "South Pacific",
+		"id": "atoll", "ground_style": "sand", "style": "trees", "trees": "palm", "name": "Pacific Atoll", "region": "South Pacific",
 		"lat": -9.0, "lon": -140.0,
 		"desc": "A remote island surrounded by open ocean. Space is tight, but any breach has nowhere to go.",
 		"difficulty": "Normal", "money": 30000, "size": Vector2i(84, 64),

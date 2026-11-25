@@ -169,7 +169,7 @@ func _initialize() -> void:
 	menu2.queue_free()
 
 	# Overviews of other locations
-	for id in ["amazon", "atoll", "siberia"]:
+	for id in ["amazon", "atoll", "siberia", "yukon"]:
 		gs.pending_new = {"location": id, "name": "Site-%s" % id, "seed": 77}
 		var g: Node2D = load("res://scenes/game.tscn").instantiate()
 		root.add_child(g)
@@ -177,6 +177,21 @@ func _initialize() -> void:
 		g.camera.position = Vector2(g.facility.width, g.facility.height) * Defs.TILE / 2.0
 		g.camera.zoom = Vector2(0.42, 0.42)
 		await _shot("game_%s.png" % id)
+		# Close-up on the obstacle (trees) nearest the middle of the map
+		var mid := Vector2i(g.facility.width / 2, g.facility.height / 2)
+		var best := mid
+		var best_d := 1e9
+		for yy in g.facility.height:
+			for xx in g.facility.width:
+				var cc := Vector2i(xx, yy)
+				if g.facility.get_cell(cc)["terrain"] == Defs.Terrain.OBSTACLE:
+					var dd := Vector2(cc - mid).length()
+					if dd < best_d:
+						best_d = dd
+						best = cc
+		g.camera.position = Vector2(best) * Defs.TILE
+		g.camera.zoom = Vector2(2.6, 2.6)
+		await _shot("game_%s_close.png" % id)
 		g.queue_free()
 	quit()
 

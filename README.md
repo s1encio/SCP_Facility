@@ -13,7 +13,9 @@ You lay floors, raise walls, install doors and zone rooms, then keep the site ru
 
 ![Close-up of rooms](docs/closeup.png)
 
-![Amazon Basin](docs/terrain_amazon.png) ![Pacific Atoll](docs/terrain_atoll.png) ![Siberian Tundra](docs/terrain_siberia.png)
+![Amazon Basin](docs/terrain_amazon.png) ![Pacific Atoll](docs/terrain_atoll.png) ![Siberian Tundra](docs/terrain_siberia.png) ![Yukon Boreal Forest](docs/terrain_yukon.png)
+
+![Jungle canopy](docs/trees_jungle.png) ![Spruce forest](docs/trees_conifer.png) ![Palm grove](docs/trees_palm.png)
 
 ![Power map mode: cables, generators and powered devices](docs/power_view.png)
 
@@ -82,6 +84,7 @@ You lay floors, raise walls, install doors and zone rooms, then keep the site ru
 | Swiss Alps | Normal | $32,000 | Lots of granite to blast, small lakes |
 | Scottish Highlands | Normal | $26,000 | Boulders and lochs |
 | Pacific Atoll | Normal | $30,000 | Small island surrounded by ocean |
+| Yukon Boreal Forest | Normal | $25,000 | Spruce forest and cold lakes |
 | Siberian Tundra | Hard | $18,000 | Huge map, ice ridges, frozen lakes |
 | Amazon Basin | Hard | $22,000 | Dense jungle and a river |
 | Antarctic Ice Shelf | Extreme | $15,000 | Pressure ridges, very low funding |

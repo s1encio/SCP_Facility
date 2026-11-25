@@ -33,7 +33,8 @@ uniform sampler2D tex_ground : repeat_enable, filter_linear_mipmap;   // grass, 
 uniform sampler2D tex_soil : repeat_enable, filter_linear_mipmap;
 uniform sampler2D tex_rock : repeat_enable, filter_linear_mipmap;
 uniform sampler2D tex_foliage : repeat_enable, filter_linear_mipmap;
-uniform float rock_snow = 0.0;    // snow lying on rock tops (alpine sites)
+uniform float rock_snow = 0.0;
+uniform int tree_kind = 0;        // 0 broadleaf, 1 conifer, 2 palm    // snow lying on rock tops (alpine sites)
 
 uniform vec3 wall_caps[12];        // wall-top colour per wall type
 const float WALL_TYPES = 9.0;     // rows in tex_wall_faces
@@ -267,11 +268,124 @@ vec4 rock(vec2 p) {
 	return vec4(c, smoothstep(0.0, 0.12, h));
 }
 
-// Tree canopies: up to two trees per obstacle tile, irregular leafy crowns.
-vec4 trees(vec2 p, bool coverage_only) {
+// ------------------------------------------------------------------ trees
+// Three kinds, chosen per location: 0 broadleaf (clumped, lobed crown),
+// 1 conifer (star of branches, cone-shaped), 2 palm (radial fronds).
+// tree_at returns the canopy height at p (-1 = no tree) and its shaded colour.
+
+
+// One broadleaf crown: a few overlapping leafy clumps around a centre.
+float broadleaf(vec2 p, vec2 center, float R, float seed, bool want_col, inout vec3 col) {
+	float best = -1.0;
+	for (int j = 0; j < 7; j++) {
+		float fj = float(j);
+		float ang = seed * TAU + fj * 2.4;
+		vec2 off = j == 0 ? vec2(0.0) : vec2(cos(ang), sin(ang)) * R * (0.3 + 0.25 * hash(vec2(seed, fj)));
+		float sr = R * (j == 0 ? 0.55 : 0.34 + 0.12 * hash(vec2(fj, seed)));
+		vec2 d = (p - center - off) / sr;
+		float dd = dot(d, d);
+		vec2 dir = d / max(sqrt(dd), 0.001);
+		float rim = 0.22 * noise(dir * 3.0 + vec2(seed * 31.0, fj * 7.0)) + 0.22 * noise(p * 11.0 + seed * 13.0);
+		if (dd < 1.0 - rim) {
+			float hh = sqrt(max(1.0 - dd, 0.0)) * sr * 0.7 + R * (j == 0 ? 0.75 : 0.55);
+			if (hh > best) {
+				best = hh;
+				if (want_col) {
+					vec3 n = normalize(vec3(d * 0.7, sqrt(max(1.0 - dd, 0.0)) + 0.45));
+					float l = clamp(dot(n, normalize(SUN_DIR)), 0.0, 1.0);
+					vec3 leaf = detail(tex_foliage, p * 2.2 + vec2(seed * 9.0));
+					float leaf_l = dot(leaf, vec3(0.333));
+					// Leaves catch the light unevenly: deep gaps, bright sunlit tufts
+					float lit = (0.3 + 0.95 * l) * (0.55 + 0.6 * leaf_l);
+					col = leaf * lit;
+					col *= mix(0.72, 1.0, smoothstep(1.0, 0.5, dd + rim));   // clump edges fall into shade
+				}
+			}
+		}
+	}
+	return best;
+}
+
+float conifer(vec2 p, vec2 center, float R, float seed, bool want_col, inout vec3 col) {
+	vec2 v = p - center;
+	float dist = length(v) / R;
+	if (dist >= 1.0) {
+		return -1.0;
+	}
+	float a = atan(v.y, v.x);
+	float nb = floor(8.0 + 5.0 * hash(vec2(seed, 2.0)));
+	// Branch tips: a star outline, ragged with noise, with an inner tier of shorter branches
+	float star = 0.5 + 0.5 * cos(nb * a + seed * 20.0);
+	float star2 = 0.5 + 0.5 * cos(nb * a + seed * 20.0 + 3.14159);
+	float edge = 0.55 + 0.45 * pow(star, 1.6);
+	edge = max(edge, 0.6 * (0.6 + 0.4 * pow(star2, 1.6)));
+	edge -= 0.12 * noise(vec2(a * 3.0, seed * 17.0) + p * 4.0);
+	if (dist > edge) {
+		return -1.0;
+	}
+	float h = (1.0 - dist) * R * 1.7 + 0.2;
+	if (want_col) {
+		vec2 out_dir = v / max(length(v), 0.001);
+		vec3 n = normalize(vec3(out_dir * 0.85, 0.55));
+		float l = clamp(dot(n, normalize(SUN_DIR)), 0.0, 1.0);
+		// Each branch is a ridge: lit along its spine, dark in the gaps between branches
+		float ridge = max(pow(star, 0.7), 0.7 * pow(star2, 0.7));
+		float needles = dot(detail(tex_foliage, p * 3.5 + vec2(seed * 7.0)), vec3(0.333));
+		vec3 base = vec3(0.82, 0.95, 0.9) * detail(tex_foliage, p * 2.0 + vec2(seed * 5.0));
+		col = base * (0.25 + 0.95 * l) * (0.55 + 0.5 * ridge) * (0.7 + 0.45 * needles);
+		col *= mix(0.65, 1.1, smoothstep(0.9, 0.0, dist));   // darker towards the tips
+	}
+	return h;
+}
+
+float palm(vec2 p, vec2 center, float R, float seed, bool want_col, inout vec3 col) {
+	vec2 v = p - center;
+	float len_v = length(v);
+	float dist = len_v / R;
+	if (dist >= 1.0) {
+		return -1.0;
+	}
+	if (dist < 0.13) {   // crown: trunk top and coconuts
+		if (want_col) {
+			float nut = smoothstep(0.5, 0.7, noise(p * 30.0 + seed));
+			col = mix(vec3(0.24, 0.17, 0.08), vec3(0.4, 0.32, 0.12), nut) * (0.7 + 0.5 * clamp(-v.x - v.y + 0.1, 0.0, 1.0) * 3.0);
+		}
+		return R * 1.25;
+	}
+	float nf = floor(7.0 + 3.0 * hash(vec2(seed, 5.0)));
+	float a = atan(v.y, v.x) + dist * 0.5 * (hash(vec2(seed, 9.0)) - 0.5);   // fronds curve a little
+	float sector = TAU / nf;
+	float fa = (fract(a / sector + seed) - 0.5) * sector;     // angle from the frond's spine
+	float side = fa * len_v;                                  // sideways distance in tiles
+	float width = R * 0.2 * sin(3.14159 * clamp(dist * 1.1, 0.0, 1.0));
+	if (abs(side) > width) {
+		return -1.0;
+	}
+	// Leaflets: slanted strips along the frond with gaps between them
+	float along = len_v * 26.0 / max(R, 0.3);
+	float leaflet = fract(along - abs(side) / max(width, 0.01) * 1.6);
+	if (leaflet > 0.62 && abs(side) > width * 0.18) {
+		return -1.0;
+	}
+	float h = R * (1.2 - dist * 0.9);
+	if (want_col) {
+		vec2 out_dir = v / max(len_v, 0.001);
+		vec3 n = normalize(vec3(out_dir * (0.3 + dist * 0.9) + vec2(-out_dir.y, out_dir.x) * sign(fa) * 0.4, 0.8));
+		float l = clamp(dot(n, normalize(SUN_DIR)), 0.0, 1.0);
+		float spine = 1.0 - smoothstep(0.0, width * 0.18, abs(side));
+		vec3 base = mix(vec3(1.0), vec3(1.5, 1.35, 0.6), spine * 0.6);
+		base *= mix(vec3(1.0), vec3(1.4, 1.2, 0.55), smoothstep(0.75, 1.0, dist) * hash(vec2(seed, floor(a / sector + seed))));  // dry frond tips
+		col = base * (0.35 + 0.9 * l) * (0.75 + 0.5 * leaflet);
+	}
+	return h;
+}
+
+// Canopy at p from the trees of the surrounding tiles. Returns height (-1 = none).
+float tree_at(vec2 p, bool want_col, out vec3 col) {
+	col = vec3(0.0);
 	ivec2 c0 = ivec2(floor(p));
 	float best = -1.0;
-	vec3 col = vec3(0.0);
+	int per_tile = tree_kind == 2 ? 1 : 2;
 	for (int y = -1; y <= 1; y++) {
 		for (int x = -1; x <= 1; x++) {
 			ivec2 c = c0 + ivec2(x, y);
@@ -280,33 +394,50 @@ vec4 trees(vec2 p, bool coverage_only) {
 			}
 			vec2 fc = vec2(c);
 			for (int k = 0; k < 2; k++) {
+				if (k >= per_tile) {
+					break;
+				}
 				float fk = float(k);
 				vec2 h = vec2(hash(fc + fk * 7.3), hash(fc * 1.7 + fk * 3.1));
-				vec2 center = fc + 0.2 + h * 0.6;
-				float r = 0.5 + 0.28 * hash(fc + fk * 1.9 + 0.5);
-				vec2 d = (p - center) / r;
-				float dd = dot(d, d);
-				// Lobed outline: noise around the rim, sampled by direction (no seam)
-				vec2 dir = d / max(sqrt(dd), 0.001);
-				float lobes = 0.22 * noise(dir * 1.6 + fc * 2.3 + fk * 5.0) + 0.08 * noise(p * 7.0 + fc);
-				if (dd < 1.0 - lobes) {
-					float height = sqrt(max(1.0 - dd, 0.0)) * r + h.x * 0.35;
-					if (height > best) {
-						best = height;
-						if (!coverage_only) {
-							vec3 n = normalize(vec3(d.x, d.y, sqrt(max(1.0 - dd, 0.0)) + 0.25));
-							float l = clamp(dot(n, normalize(SUN_DIR)), 0.0, 1.0);
-							vec3 leaf = detail(tex_foliage, p * 1.6 + fc * 0.37);
-							vec3 base = obstacle_color * (0.8 + 0.4 * hash(fc + fk + 0.3)) * leaf;
-							col = base * (0.35 + 0.9 * l);
-							col *= mix(0.65, 1.0, smoothstep(1.0, 0.7, dd + lobes));   // shaded rim
-						}
+				float seed = hash(fc * 0.37 + fk * 1.3 + 0.7);
+				vec2 center = fc + 0.15 + h * 0.7;
+				float size = hash(fc + fk * 1.9 + 0.5);
+				vec3 tc = vec3(0.0);
+				float th;
+				if (tree_kind == 1) {
+					th = conifer(p, center, 0.5 + 0.35 * size, seed, want_col, tc);
+				} else if (tree_kind == 2) {
+					th = palm(p, center, 0.75 + 0.35 * size, seed, want_col, tc);
+				} else {
+					// The odd emergent giant towers over the rest
+					float R = 0.6 + 0.3 * size + step(0.93, seed) * 0.5;
+					th = broadleaf(p, center, R, seed, want_col, tc);
+				}
+				if (th > best) {
+					best = th;
+					if (want_col) {
+						// Per-tree colour: some trees yellower, some darker or bluer
+						vec3 tint = mix(vec3(1.0), vec3(1.25, 1.12, 0.7), hash(vec2(seed, 3.0)) * 0.6);
+						tint *= 0.8 + 0.35 * hash(vec2(seed, 4.0));
+						col = obstacle_color * tc * tint;
+						float tl = dot(col, vec3(0.299, 0.587, 0.114));
+						col = mix(vec3(tl), col, 0.78);   // foliage is less saturated than it looks
 					}
 				}
 			}
 		}
 	}
-	return vec4(col, best > -1.0 ? 1.0 : 0.0);
+	return best;
+}
+
+// Shadow cast by the canopy onto whatever is below, softened by three samples.
+float tree_shadow(vec2 p) {
+	vec3 dummy;
+	float s = 0.0;
+	s += tree_at(p - SHADOW_DIR * 0.35, false, dummy) > -1.0 ? 1.0 : 0.0;
+	s += tree_at(p - SHADOW_DIR * 0.55, false, dummy) > -1.0 ? 1.0 : 0.0;
+	s += tree_at(p - SHADOW_DIR * 0.75 + vec2(0.04, -0.03), false, dummy) > -1.0 ? 1.0 : 0.0;
+	return s / 3.0;
 }
 
 // ------------------------------------------------------------------ buildings
@@ -460,9 +591,17 @@ void fragment() {
 				col = water(p, wm, col);
 			} else {
 				if (obstacle_style == 1) {
-					col *= 1.0 - 0.4 * trees(p - SHADOW_DIR * 0.32, true).a;
-					vec4 t = trees(p, false);
-					col = mix(col, t.rgb, t.a);
+					vec3 tcol;
+					float th = tree_at(p, true, tcol);
+					if (th > -1.0) {
+						// Self-shadowing: a taller crown up-sun darkens this one
+						vec3 dummy;
+						float up = tree_at(p - SHADOW_DIR * 0.22, false, dummy);
+						tcol *= up > th + 0.12 ? 0.6 : 1.0;
+						col = tcol;
+					} else {
+						col *= 1.0 - 0.5 * tree_shadow(p);
+					}
 				} else {
 					col *= 1.0 - 0.45 * smoothstep(0.02, 0.3, rock_h(p - SHADOW_DIR * 0.42));
 					vec4 r = rock(p);

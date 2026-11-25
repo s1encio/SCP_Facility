@@ -11,6 +11,7 @@ extends Node2D
 const SHADER := preload("res://shaders/facility.gdshader")
 const GROUND_STYLES := {"grass": 0, "sand": 1, "snow": 2}
 const OBSTACLE_STYLES := {"rock": 0, "trees": 1, "ice": 2}
+const TREE_KINDS := {"broadleaf": 0, "conifer": 1, "palm": 2}
 const UNDERGROUND_FLOOR := Color(0.25, 0.235, 0.22)
 const UNDERGROUND_ROCK := Color(0.3, 0.285, 0.27)
 const MATERIALS := {
@@ -227,6 +228,7 @@ func refresh() -> void:
 		_material.set_shader_parameter("ground_style", GROUND_STYLES.get(gs, 0))
 		_material.set_shader_parameter("tex_ground", _mipmapped("res://assets/textures/ground_%s.png" % gs))
 		_material.set_shader_parameter("rock_snow", float(loc.get("rock_snow", 0.0)))
+		_material.set_shader_parameter("tree_kind", TREE_KINDS.get(loc.get("trees", "broadleaf"), 0))
 		_material.set_shader_parameter("obstacle_style", OBSTACLE_STYLES.get(loc.get("style", "rock"), 0))
 		_material.set_shader_parameter("outdoor", true)
 		_material.set_shader_parameter("ambient", 1.0)
