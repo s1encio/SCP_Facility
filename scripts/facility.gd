@@ -242,6 +242,12 @@ func gate_cells_at(c: Vector2i, width: int = 3) -> Array[Vector2i]:
 
 
 ## True if the door at c sits in a horizontal wall line (walls left and right).
+## A wall shows its painted front face when the tile below it is open (not wall or door).
+func has_wall_face(c: Vector2i) -> bool:
+	var below := c + Vector2i.DOWN
+	return in_bounds(c) and walls[idx(c)] != 0 and in_bounds(below) and not is_solid(below)
+
+
 func door_is_horizontal(c: Vector2i) -> bool:
 	return is_solid(c + Vector2i.LEFT) and is_solid(c + Vector2i.RIGHT)
 

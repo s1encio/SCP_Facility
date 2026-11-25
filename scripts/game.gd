@@ -272,6 +272,9 @@ func _subtype_options(t: int) -> Array:
 					"tooltip": "Drag to lay cable (L-shaped path). Runs under floors and walls, and between levels through lift shafts."},
 				{"id": Defs.PowerTool.LAMP, "label": "Lamp  $%d" % Defs.LAMP_COST, "color": Color(1.0, 0.92, 0.7),
 					"tooltip": "Ceiling light. Place on a built floor and connect a cable. Uses %d power." % Defs.LAMP_POWER},
+				{"id": Defs.PowerTool.WALL_LAMP, "label": "Wall Light  $%d" % Defs.WALL_LAMP_COST,
+					"color": Color(1.0, 0.75, 0.45),
+					"tooltip": "Caged light mounted on a wall face (a wall with open floor below it). Lights the floor in front. Uses %d power." % Defs.LAMP_POWER},
 				{"id": Defs.PowerTool.GENERATOR, "label": "Generator 2x2  $%d" % Defs.GENERATOR_COST,
 					"color": Color(0.8, 0.3, 0.2),
 					"tooltip": "Produces %d power for the cable network it touches." % Defs.GENERATOR_OUTPUT},
@@ -327,7 +330,7 @@ func _cells_for(a: Vector2i, b: Vector2i) -> Array[Vector2i]:
 				cells.append(b + Vector2i(dx, dy))
 		return cells
 	if tool == Tool.POWER:
-		if subtype == Defs.PowerTool.LAMP:
+		if subtype == Defs.PowerTool.LAMP or subtype == Defs.PowerTool.WALL_LAMP:
 			cells.append(b)
 		elif subtype == Defs.PowerTool.GENERATOR:
 			for dy in Defs.GENERATOR_SIZE:
@@ -421,6 +424,11 @@ func plan_action(a: Vector2i, b: Vector2i) -> Dictionary:
 				blocked.append(c)
 				continue
 			after["object"] = Defs.Obj.LAMP
+		elif tool == Tool.POWER and subtype == Defs.PowerTool.WALL_LAMP:
+			if int(before["wall"]) == 0 or obj != 0 or not facility.has_wall_face(c):
+				blocked.append(c)
+				continue
+			after["object"] = Defs.Obj.WALL_LAMP
 		elif tool != Tool.ERASE:
 			if on_lift:
 				if tool != Tool.ZONE:
@@ -453,7 +461,7 @@ func plan_action(a: Vector2i, b: Vector2i) -> Dictionary:
 				after["door"] = subtype
 				after["wall"] = 0
 				after["zone"] = 0
-				if obj == Defs.Obj.LAMP:
+				if obj == Defs.Obj.LAMP or obj == Defs.Obj.WALL_LAMP:
 					after["object"] = 0
 			Tool.ZONE:
 				if facility.is_solid(c):
@@ -463,6 +471,8 @@ func plan_action(a: Vector2i, b: Vector2i) -> Dictionary:
 				if erasing_structures:
 					after["wall"] = 0
 					after["door"] = 0
+					if obj == Defs.Obj.WALL_LAMP:
+						after["object"] = 0
 					if on_lift:
 						lift_anchors[facility.lift_anchor(c)] = true
 				if erasing_power:
@@ -669,6 +679,8 @@ func _blocked_reason(c: Vector2i) -> String:
 		match subtype:
 			Defs.PowerTool.LAMP:
 				return "Lamps go on built floors, away from walls, doors, lifts and other objects."
+			Defs.PowerTool.WALL_LAMP:
+				return "Wall lights go on a wall with a visible face: open floor directly below it."
 			Defs.PowerTool.GENERATOR:
 				return "A generator needs a clear 2x2 area of open ground or floor."
 		return "Cables can't go through water."
@@ -960,7 +972,7 @@ func _update_info() -> void:
 			lines.append("[color=#d9a620]%s[/color]  %s" % [String(Defs.LIFTS[lt]["name"]).to_upper(),
 				"[color=#8cd98c]POWERED[/color]" if lp == 1 else "[color=#d64541]NO POWER[/color]"])
 		var obj := int(c["object"])
-		if obj == Defs.Obj.LAMP:
+		if obj == Defs.Obj.LAMP or obj == Defs.Obj.WALL_LAMP:
 			lines.append(_kv("LAMP", "ON" if facility.power_state[facility.idx(_hover)] == 1 else "OFF (NO POWER)",
 				"#8cd98c" if facility.power_state[facility.idx(_hover)] == 1 else "#d64541"))
 		elif obj == Defs.Obj.GENERATOR or obj == Defs.Obj.GEN_PART:

@@ -88,6 +88,10 @@ func _initialize() -> void:
 			[Vector2i(3, 4), Vector2i(3, -2)], [Vector2i(10, 4), Vector2i(10, -2)],
 			[Vector2i(3, -2), Vector2i(6, -4)], [Vector2i(10, -2), Vector2i(11, -4)], [Vector2i(7, 4), Vector2i(7, 3)]]:
 		_b(game, T.POWER, P.CABLE, c + seg[0], c + seg[1])
+	# Wall lights along the corridor's north wall faces (room south walls face the corridor)
+	for wl in [Vector2i(-8, 1), Vector2i(0, 1), Vector2i(6, 1), Vector2i(12, 1), Vector2i(19, 1)]:
+		_b(game, T.POWER, P.WALL_LAMP, c + wl, c + wl)
+		_b(game, T.POWER, P.CABLE, c + Vector2i(wl.x, 4), c + wl)
 	# Furniture: [item, position, rotation]
 	for it in [
 			# Lab
@@ -167,6 +171,11 @@ func _initialize() -> void:
 			[Vector2i(-12, 7), Vector2i(-12, 4)], [Vector2i(-6, 7), Vector2i(-6, 0)],
 			[Vector2i(1, 7), Vector2i(1, 1)], [Vector2i(9, 7), Vector2i(9, 1)]]:
 		_b(game, T.POWER, P.CABLE, c + seg[0], c + seg[1])
+	for wl in [Vector2i(1, -2), Vector2i(-6, -4), Vector2i(9, -2)]:
+		_b(game, T.POWER, P.WALL_LAMP, c + wl, c + wl)
+	_b(game, T.POWER, P.CABLE, c + Vector2i(1, 1), c + Vector2i(1, -2))
+	_b(game, T.POWER, P.CABLE, c + Vector2i(-6, 0), c + Vector2i(-6, -4))
+	_b(game, T.POWER, P.CABLE, c + Vector2i(9, 1), c + Vector2i(9, -2))
 	for it in [
 			[Defs.Furn.BED, Vector2i(0, -1), 0], [Defs.Furn.BED, Vector2i(3, -1), 0],
 			[Defs.Furn.TOILET, Vector2i(3, 3), 0], [Defs.Furn.BARREL, Vector2i(-8, -3), 0],

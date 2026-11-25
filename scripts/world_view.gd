@@ -96,6 +96,12 @@ var _anim: AnimLayer
 var _ground: ColorRect
 var _material: ShaderMaterial
 var _decor: Overlay
+## Additive light halos (lamps), drawn above everything else on the map.
+var _glow: AnimLayer
+var _glow_round: Texture2D
+var _glow_fan: Texture2D
+var _wall_lamp_on: Texture2D
+var _wall_lamp_off: Texture2D
 var _cells_tex: ImageTexture
 var _mask_tex: ImageTexture
 var _cells_bytes := PackedByteArray()
@@ -117,11 +123,18 @@ func _ready() -> void:
 	_anim.draw_callback = _draw_anim
 	add_child(_anim)
 	add_child(_decor)
+	_glow = AnimLayer.new()
+	_glow.draw_callback = _draw_glow
+	var add_mat := CanvasItemMaterial.new()
+	add_mat.blend_mode = CanvasItemMaterial.BLEND_MODE_ADD
+	_glow.material = add_mat
+	add_child(_glow)
 	var zone_colors: Array[Color] = []
 	for z in Defs.ZONES.size():
 		zone_colors.append(Defs.ZONES[z]["color"])
 	_material.set_shader_parameter("zone_colors", zone_colors)
 	move_child(_anim, -1)   # animated parts draw on top of the generator textures
+	move_child(_glow, -1)
 	_material.set_shader_parameter("show_grid", show_grid)
 	var caps: Array[Color] = []
 	for k in 16:
@@ -144,6 +157,10 @@ func _ready() -> void:
 		_generator_tex = _texture_or_custom("generator.png")
 		_smoke_tex = _mipmapped("res://assets/textures/smoke.png")
 		_lamp_on_tex = _mipmapped("res://assets/furniture/lamp_on.png")
+		_wall_lamp_on = _mipmapped("res://assets/furniture/wall_lamp_on.png")
+		_wall_lamp_off = _mipmapped("res://assets/furniture/wall_lamp_off.png")
+		_glow_round = _mipmapped("res://assets/textures/glow_round.png")
+		_glow_fan = _mipmapped("res://assets/textures/glow_fan.png")
 		_lamp_off_tex = _mipmapped("res://assets/furniture/lamp_off.png")
 		if ResourceLoader.exists(LOGO_PATH):
 			_logo_tex = _mipmapped(LOGO_PATH)
@@ -291,6 +308,7 @@ func refresh() -> void:
 	_ground.size = Vector2(w, h) * Defs.TILE
 	_decor.queue_redraw()
 	_anim.active = facility.objects.has(Defs.Obj.GENERATOR)
+	_glow.active = facility.objects.has(Defs.Obj.LAMP) or facility.objects.has(Defs.Obj.WALL_LAMP)
 
 
 # ---------------------------------------------------------------- decor layer
@@ -327,6 +345,8 @@ func _draw_decor(ci: CanvasItem) -> void:
 		match int(facility.objects[i]):
 			Defs.Obj.LAMP:
 				_draw_lamp(ci, Vector2i(i % w, i / w), facility.power_state[i] == 1)
+			Defs.Obj.WALL_LAMP:
+				_draw_wall_lamp(ci, Vector2i(i % w, i / w), facility.power_state[i] == 1)
 			Defs.Obj.GENERATOR:
 				_draw_generator(ci, Vector2i(i % w, i / w))
 	for i in facility.lifts.size():
@@ -530,6 +550,56 @@ func _draw_lift(ci: CanvasItem, anchor: Vector2i, lift_type: int = Defs.LIFT_PER
 
 
 ## Ceiling lamp seen from above: a long fluorescent fitting, glowing when powered.
+## Centre of a wall light on its wall face.
+func _wall_lamp_pos(c: Vector2i) -> Vector2:
+	var t := float(Defs.TILE)
+	var face_top := (float(c.y) + 1.0 - WALL_FACE_H) * t
+	return Vector2((c.x + 0.5) * t, face_top + WALL_FACE_H * t * 0.32)
+
+
+func _draw_wall_lamp(ci: CanvasItem, c: Vector2i, on: bool) -> void:
+	var t := float(Defs.TILE)
+	var pos := _wall_lamp_pos(c)
+	var size := Vector2(t, t) * 0.78
+	var tex := _wall_lamp_on if on else _wall_lamp_off
+	if tex == null:
+		return
+	ci.draw_texture_rect(tex, Rect2(pos - size / 2.0 + Vector2(t * 0.02, t * 0.05), size), false, Color(0, 0, 0, 0.4))
+	ci.draw_texture_rect(tex, Rect2(pos - size / 2.0, size), false)
+
+
+## Additive halos: a soft pool around ceiling lights, a fan of light down from wall lights.
+## Flickers very slightly, like old fluorescent tubes.
+func _draw_glow(ci: CanvasItem) -> void:
+	if facility == null or _glow_round == null:
+		return
+	var t := float(Defs.TILE)
+	var w := facility.width
+	var now := Time.get_ticks_msec() / 1000.0
+	for i in facility.objects.size():
+		var obj := int(facility.objects[i])
+		if (obj != Defs.Obj.LAMP and obj != Defs.Obj.WALL_LAMP) or facility.power_state[i] != 1:
+			continue
+		var c := Vector2i(i % w, i / w)
+		var fl := 0.92 + 0.08 * sin(now * 13.0 + float(i) * 1.7) * sin(now * 3.1 + float(i))
+		if obj == Defs.Obj.LAMP:
+			var center := (Vector2(c) + Vector2(0.5, 0.5)) * t
+			var r := t * 1.7
+			ci.draw_texture_rect(_glow_round, Rect2(center - Vector2(r, r), Vector2(r, r) * 2.0), false,
+				Color(1.0, 0.93, 0.78, 0.3 * fl))
+			var r2 := t * 0.55
+			ci.draw_texture_rect(_glow_round, Rect2(center - Vector2(r2 * 1.2, r2 * 0.8), Vector2(r2 * 2.4, r2 * 1.6)),
+				false, Color(1.0, 0.97, 0.9, 0.35 * fl))
+		else:
+			var pos := _wall_lamp_pos(c)
+			var fan := Vector2(t * 3.6, t * 3.0)
+			ci.draw_texture_rect(_glow_fan, Rect2(pos - Vector2(fan.x / 2.0, t * 0.1), fan), false,
+				Color(1.0, 0.76, 0.48, 0.5 * fl))
+			var r3 := t * 0.5
+			ci.draw_texture_rect(_glow_round, Rect2(pos - Vector2(r3, r3), Vector2(r3, r3) * 2.0), false,
+				Color(1.0, 0.8, 0.55, 0.6 * fl))
+
+
 func _draw_lamp(ci: CanvasItem, c: Vector2i, on: bool) -> void:
 	var t := float(Defs.TILE)
 	var center := (Vector2(c) + Vector2(0.5, 0.5)) * t

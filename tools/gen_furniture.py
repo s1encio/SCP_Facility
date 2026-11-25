@@ -406,23 +406,77 @@ def cabinet():
     s.save("cabinet")
 
 
+def wrinkles(s, seed, scale=1.0):
+    """Soft cloth folds: warped ridges running in a few directions, strongest in patches."""
+    yy, xx = np.mgrid[0:s.H, 0:s.W].astype(np.float32) / T
+    rng = np.random.default_rng(seed)
+    f = np.zeros_like(xx)
+    warp = (_n(s, 3.6, seed) - 0.5) * 0.8
+    for k in range(3):
+        a = rng.uniform(0, np.pi)
+        fr = rng.uniform(4.5, 7.0) / scale
+        u = xx * np.cos(a) + yy * np.sin(a) + warp * (0.6 + 0.3 * k)
+        wave = 0.5 + 0.5 * np.sin(u * fr * 2 * np.pi / 6 + rng.uniform(0, 6))
+        patch = smoothstep(0.3, 0.7, _n(s, 3.6, seed + 10 + k))
+        f += wave ** 2 * patch
+    f = blur(f, T * 0.012)
+    return f / 2.0 + 0.4 * _n(s, 3.6, seed + 20)
+
+
+def mat_wool(s, colour, seed):
+    """Coarse wool blanket: visible twill, pilling, faded patches."""
+    yy, xx = np.mgrid[0:s.H, 0:s.W].astype(np.float32)
+    p = T * 0.008
+    twill = 0.5 + 0.5 * np.sin((xx + yy) / p)
+    fuzz = _n(s, 0.5, seed)
+    fade = _n(s, 2.8, seed + 1)
+    v = 0.9 + 0.05 * twill + 0.05 * (fuzz - 0.5) + 0.1 * (fade - 0.5)
+    return np.asarray(colour)[None, None, :] * v[..., None]
+
+
 def bed():
     s = Sprite(1, 2)
-    frame = mat_metal(s, (0.32, 0.34, 0.35), 61, brushed=False, chips=0.5)
-    s.part(rrect(0.08, 0.04, 0.92, 1.96, 0.03), frame, 0.42, round=0.02, spec=0.4)
-    s.part(rrect(0.08, 0.04, 0.92, 0.1, 0.02), frame, 0.75, round=0.02, spec=0.4)        # headboard bar
-    mat = s.part(rrect(0.13, 0.1, 0.87, 1.9, 0.06), mat_fabric(s, (0.62, 0.62, 0.57), 62, 0.01), 0.55,
-                 round=0.06, dome=True)
-    pil = s.part(rrect(0.2, 0.15, 0.8, 0.46, 0.12), mat_fabric(s, (0.86, 0.86, 0.82), 63, 0.008), 0.68,
-                 round=0.12, dome=True)
-    s.bump(pil, 0.02, _n(s, 3.0, 64))
-    # Blanket with folds, turned-down sheet
-    bl = s.part(poly([(0.11, 0.6), (0.89, 0.56), (0.91, 1.92), (0.09, 1.92)]),
-                mat_fabric(s, (0.58, 0.32, 0.16), 65, 0.014), 0.62, round=0.04)
-    folds = _n(s, 3.0, 66, 1.0, 4.0)
-    s.bump(bl, 0.05, folds)
-    s.part(lines([(0.11, 0.64), (0.89, 0.6)], 0.06), mat_fabric(s, (0.82, 0.8, 0.74), 67), 0.64, round=0.02,
-           dome=True)
+    yy, xx = np.mgrid[0:s.H, 0:s.W].astype(np.float32) / T
+    # Tubular steel frame: side rails, a high head bar and a lower foot bar, corner posts
+    steel = mat_metal(s, (0.34, 0.36, 0.37), 61, brushed=False, chips=0.6)
+    for x in (0.1, 0.9):
+        s.part(lines([(x, 0.06), (x, 1.94)], 0.04), steel, 0.42, round=0.02, dome=True, spec=0.6, gloss=40)
+    s.part(lines([(0.1, 0.06), (0.9, 0.06)], 0.05), steel, 0.85, round=0.025, dome=True, spec=0.6, gloss=40)
+    s.part(lines([(0.1, 1.94), (0.9, 1.94)], 0.04), steel, 0.6, round=0.02, dome=True, spec=0.6, gloss=40)
+    for x, y in [(0.1, 0.06), (0.9, 0.06), (0.1, 1.94), (0.9, 1.94)]:
+        s.part(ell(x, y, 0.035), steel * 0.9, 0.9 if y < 1 else 0.65, round=0.03, dome=True, spec=0.7, gloss=50)
+    # Mattress: striped ticking, quilted with buttons, a few old stains
+    stripes = 0.92 + 0.08 * (np.sin(xx * np.pi * 2 / 0.06) > 0.6)
+    tick = mat_fabric(s, (0.78, 0.77, 0.72), 62, 0.008) * stripes[..., None]
+    tick[..., 2] *= 1.0 + 0.08 * (stripes - 0.92) / 0.08
+    stain = smoothstep(0.66, 0.8, _n(s, 2.6, 63))
+    tick = tick * (1 - 0.2 * stain[..., None]) + np.array([0.6, 0.5, 0.3])[None, None, :] * (0.2 * stain)[..., None]
+    mat = s.part(rrect(0.14, 0.1, 0.86, 1.9, 0.06), tick, 0.55, round=0.07, dome=True)
+    for bx in (0.32, 0.68):
+        for by in (0.3, 0.6):
+            s.part(ell(bx, by, 0.014), (0.6, 0.6, 0.57), 0.545, round=0.012, set_alpha=False)
+            s.bump(blur(s.mask(ell(bx, by, 0.03)), T * 0.02) * mat, -0.12, np.ones_like(xx))
+    # Pillow: puffy, slept-in dent, case seam
+    pil = s.part(rrect(0.2, 0.14, 0.8, 0.44, 0.1), mat_fabric(s, (0.88, 0.88, 0.84), 64, 0.007), 0.7,
+                 round=0.14, dome=True)
+    dent = blur(s.mask(ell(0.53, 0.3, 0.16, 0.09)), T * 0.05)
+    s.bump(pil, -0.12, 0.5 + dent)
+    s.bump(pil, 0.015, wrinkles(s, 65, 0.6))
+    s.part(lines([(0.22, 0.42), (0.78, 0.42)], 0.006), (0.72, 0.72, 0.68), 0.66, round=0.0, set_alpha=False)
+    # Blanket: grey-green wool with two cream stripes near the foot, draped over the rails,
+    # rumpled; the white sheet is folded back over its top edge
+    edge = (_n(s, 3.0, 66) - 0.5) * 0.05
+    blanket_m = s.mask(poly([(0.07, 0.66), (0.93, 0.62), (0.94, 1.93), (0.06, 1.93)]))
+    side = (xx > 0.07 + edge) & (xx < 0.93 - edge)
+    blanket_m *= side.astype(np.float32)
+    wool = mat_wool(s, (0.36, 0.38, 0.3), 67)
+    band = ((np.abs(yy - 1.7) < 0.035) | (np.abs(yy - 1.8) < 0.035)).astype(np.float32)
+    wool = wool * (1 - band[..., None]) + mat_wool(s, (0.75, 0.7, 0.58), 68) * band[..., None]
+    bl = s.part(blanket_m, wool, 0.63, round=0.05)
+    s.bump(bl, 0.12, wrinkles(s, 69))
+    sheet_m = s.mask(poly([(0.08, 0.6), (0.92, 0.56), (0.93, 0.74), (0.07, 0.78)])) * side.astype(np.float32)
+    sh = s.part(sheet_m, mat_fabric(s, (0.88, 0.88, 0.85), 70, 0.007), 0.66, round=0.04, dome=True)
+    s.bump(sh, 0.05, wrinkles(s, 71, 0.6))
     s.save("bed")
 
 
@@ -697,21 +751,98 @@ def barrel():
 
 
 def ceiling_lamp(on):
-    """Fluorescent fitting seen from below the ceiling: steel housing, louvre grid, two tubes."""
+    """Two-tube fluorescent fitting: white steel housing, end caps, prismatic diffuser.
+    The lit diffuser glows brightest over the tubes; dead insects collect inside."""
     s = Sprite(1, 1)
-    housing = mat_metal(s, (0.28, 0.29, 0.3), 201)
-    s.part(rrect(0.14, 0.3, 0.86, 0.7, 0.02), housing, 0.3, round=0.02, spec=0.5, gloss=40)
-    s.part(rrect(0.17, 0.33, 0.83, 0.67, 0.015), (0.85, 0.86, 0.86) if on else (0.4, 0.41, 0.41), 0.25,
-           round=0.01, spec=0.5)
-    tube_light(s, 0.19, 0.37, 0.81, 0.44, 0.29, on)
-    tube_light(s, 0.19, 0.56, 0.81, 0.63, 0.29, on)
-    for i in range(1, 8):
-        x = 0.17 + i * 0.66 / 8
-        s.part(lines([(x, 0.33), (x, 0.67)], 0.008), mat_metal(s, (0.7, 0.71, 0.72), 202), 0.33, round=0.004,
-               spec=0.8, gloss=60)
-    s.part(lines([(0.17, 0.5), (0.83, 0.5)], 0.01), mat_metal(s, (0.7, 0.71, 0.72), 203), 0.33, round=0.005,
-           spec=0.8, gloss=60)
+    yy, xx = np.mgrid[0:s.H, 0:s.W].astype(np.float32) / T
+    x0, y0, x1, y1 = 0.11, 0.27, 0.89, 0.73
+    housing = mat_metal(s, (0.8, 0.8, 0.78), 201, brushed=False) * grime(s, 202, 0.12)[..., None]
+    s.part(rrect(x0, y0, x1, y1, 0.03), housing, 0.3, round=0.03, spec=0.5, gloss=40)
+    # Prismatic lens: tiny pyramids
+    p = 0.012
+    prism = (np.abs(np.sin(xx / p * np.pi)) + np.abs(np.sin(yy / p * np.pi))) / 2
+    tubes = np.exp(-((yy - 0.41) / 0.04) ** 2) + np.exp(-((yy - 0.59) / 0.04) ** 2)
+    ends = smoothstep(0.0, 0.07, np.minimum(xx - (x0 + 0.06), (x1 - 0.06) - xx))
+    if on:
+        lens_col = np.array([0.8, 0.83, 0.86])[None, None, :] * (0.75 + 0.25 * tubes * ends)[..., None]
+        lens_col[..., 0] *= 1.0 + 0.04 * (1 - ends)        # ends yellow slightly with age
+    else:
+        lens_col = np.array([0.55, 0.57, 0.58])[None, None, :] * (0.9 + 0.12 * tubes)[..., None]
+    lens = s.part(rrect(x0 + 0.04, y0 + 0.04, x1 - 0.04, y1 - 0.04, 0.012), lens_col, 0.26, round=0.0,
+                  spec=0.6, gloss=30)
+    s.bump(lens, 0.03, prism)
+    # Dead insects and dust in the lens
+    rng = np.random.default_rng(203)
+    bugs = np.zeros_like(xx)
+    for _ in range(4):
+        bx, by = rng.uniform(x0 + 0.08, x1 - 0.08), rng.uniform(y0 + 0.08, y1 - 0.08)
+        bugs = np.maximum(bugs, 0.6 * s.mask(ell(bx, by, rng.uniform(0.005, 0.009), rng.uniform(0.003, 0.006))))
+    bugs = blur(bugs, T * 0.002)
+    dust = smoothstep(0.62, 0.8, _n(s, 2.0, 204)) * smoothstep(0.1, 0.0, np.minimum(np.minimum(
+        xx - x0 - 0.04, x1 - 0.04 - xx), np.minimum(yy - y0 - 0.04, y1 - 0.04 - yy)) - 0.01)
+    s.rgb *= (1 - lens[..., None] * (0.8 * bugs + 0.25 * dust)[..., None])
+    if on:
+        e = lens * (0.15 + 0.85 * tubes * ends) * (1 - 0.9 * bugs) * (1 - 0.3 * dust)
+        s.emit += np.array([0.95, 0.92, 0.8])[None, None, :] * (e * 0.6)[..., None]
+    # End caps with screws
+    for cx in (x0 + 0.035, x1 - 0.035):
+        s.part(rrect(cx - 0.03, y0 + 0.02, cx + 0.03, y1 - 0.02, 0.01), housing * 0.92, 0.33, round=0.01,
+               spec=0.5)
+        for cy in (y0 + 0.08, y1 - 0.08):
+            s.part(ell(cx, cy, 0.01), (0.55, 0.55, 0.55), 0.34, round=0.008, dome=True, spec=0.8)
     s.save("lamp_on" if on else "lamp_off")
+
+
+def wall_lamp(on):
+    """Caged bulkhead light seen from the front, mounted on a wall face: cast-metal oval
+    body, a frosted glass globe and a heavy wire guard."""
+    s = Sprite(1, 1)
+    cx, cy = 0.5, 0.5
+    body = mat_metal(s, (0.2, 0.22, 0.2), 211, brushed=False, chips=0.5) * grime(s, 212, 0.2)[..., None]
+    s.part(ell(cx, cy, 0.3, 0.22), body, 0.3, round=0.06, spec=0.4, gloss=30)
+    for sx in (-0.25, 0.25):
+        s.part(ell(cx + sx, cy, 0.022), (0.5, 0.5, 0.48), 0.34, round=0.015, dome=True, spec=0.8)
+    glass_col = (1.0, 0.86, 0.6) if on else (0.6, 0.6, 0.57)
+    glass = s.part(ell(cx, cy, 0.19, 0.14), glass_col, 0.52, round=0.12, dome=True, spec=0.9, gloss=60)
+    frost = 0.9 + 0.1 * _n(s, 0.8, 213)
+    s.mul(glass, frost)
+    if on:
+        d = np.sqrt(((np.mgrid[0:s.H, 0:s.W][1] / T - cx) / 0.19) ** 2 + ((np.mgrid[0:s.H, 0:s.W][0] / T - cy) / 0.14) ** 2)
+        hot = np.clip(1 - d, 0, 1) ** 1.5
+        s.emit += np.array([1.0, 0.82, 0.55])[None, None, :] * (glass * (0.35 + 0.8 * hot))[..., None]
+    # Wire guard: a ring and three bars
+    guard = mat_metal(s, (0.16, 0.17, 0.16), 214)
+    rim = s.mask(lambda d, P: d.ellipse([P(cx - 0.2, cy - 0.15), P(cx + 0.2, cy + 0.15)], outline=255,
+                                         width=int(0.018 * T)))
+    s.part(rim, guard, 0.58, round=0.01, dome=True, spec=0.6)
+    for dy in (-0.07, 0.0, 0.07):
+        half = 0.2 * np.sqrt(max(0.0, 1 - (dy / 0.15) ** 2))
+        s.part(lines([(cx - half, cy + dy), (cx + half, cy + dy)], 0.014), guard, 0.62, round=0.008, dome=True,
+               spec=0.6)
+    s.part(lines([(cx, cy - 0.15), (cx, cy + 0.15)], 0.014), guard, 0.63, round=0.008, dome=True, spec=0.6)
+    s.save("wall_lamp_on" if on else "wall_lamp_off")
+
+
+def glow_textures():
+    """Additive light halos drawn around lit lamps in game."""
+    out = os.path.join(os.path.dirname(__file__), "..", "assets", "textures")
+    n = 256
+    yy, xx = np.mgrid[0:n, 0:n].astype(np.float32) / (n - 1) * 2 - 1
+    d = np.sqrt(xx ** 2 + yy ** 2)
+    round_ = np.clip(1 - d, 0, 1) ** 2.2
+    Image.fromarray((round_ * 255).astype(np.uint8), "L").convert("RGBA").save(os.path.join(out, "glow_round.png"))
+    # Fan of light spreading down from the top-centre (wall lights)
+    yy2 = (np.mgrid[0:n, 0:n][0].astype(np.float32)) / (n - 1)
+    xx2 = (np.mgrid[0:n, 0:n][1].astype(np.float32)) / (n - 1) * 2 - 1
+    r = np.sqrt(xx2 ** 2 + yy2 ** 2)
+    ang = np.abs(np.arctan2(xx2, yy2 + 1e-3))
+    fan = np.clip(1 - r, 0, 1) ** 1.8 * smoothstep(1.35, 0.6, ang)
+    Image.fromarray((fan * 255).astype(np.uint8), "L").convert("RGBA").save(os.path.join(out, "glow_fan.png"))
+    for name, a in (("glow_round.png", round_), ("glow_fan.png", fan)):
+        img = Image.new("RGBA", (n, n), (255, 255, 255, 0))
+        img.putalpha(Image.fromarray((a * 255).astype(np.uint8), "L"))
+        img.save(os.path.join(out, name))
+    print("wrote glow textures")
 
 
 if __name__ == "__main__":
@@ -719,7 +850,8 @@ if __name__ == "__main__":
                cooler, barrel]:
         fn()
         _cache.clear()
-    for fn in [computer, server, vending, console, ceiling_lamp]:
+    glow_textures()
+    for fn in [computer, server, vending, console, ceiling_lamp, wall_lamp]:
         fn(False)
         fn(True)
         _cache.clear()

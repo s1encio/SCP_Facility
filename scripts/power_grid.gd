@@ -88,7 +88,7 @@ static func compute(levels: Array) -> Dictionary:
 					devices.append({"tiles": group, "demand": int(Defs.DOORS[door]["power"])})
 				else:
 					devices.append({"tiles": [[li, i]], "demand": int(Defs.DOORS[door]["power"])})
-			if f.objects[i] == Defs.Obj.LAMP:
+			if f.objects[i] == Defs.Obj.LAMP or f.objects[i] == Defs.Obj.WALL_LAMP:
 				devices.append({"tiles": [[li, i]], "demand": Defs.LAMP_POWER})
 			var fv := int(f.furniture[i])
 			if fv != 0 and fv != Defs.FURN_PART:
@@ -231,12 +231,19 @@ static func _compute_light(f: Facility) -> void:
 	var acc := PackedFloat32Array()
 	acc.resize(w * h)
 	acc.fill(0.0)
-	var r := Defs.LAMP_RADIUS
-	var ri := int(ceil(r))
 	for i in w * h:
-		if f.objects[i] != Defs.Obj.LAMP or f.power_state[i] != 1:
+		var obj := int(f.objects[i])
+		if (obj != Defs.Obj.LAMP and obj != Defs.Obj.WALL_LAMP) or f.power_state[i] != 1:
 			continue
 		var lc := Vector2i(i % w, i / w)
+		var r := Defs.LAMP_RADIUS
+		if obj == Defs.Obj.WALL_LAMP:
+			# Shines from the wall onto the floor in front of it
+			lc += Vector2i.DOWN
+			r = Defs.WALL_LAMP_RADIUS
+			if not f.in_bounds(lc) or f.is_solid(lc):
+				continue
+		var ri := int(ceil(r))
 		# Flood fill within the radius so light stays inside rooms
 		var visited := {lc: true}
 		var queue: Array[Vector2i] = [lc]

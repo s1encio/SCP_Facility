@@ -26,8 +26,8 @@ const LIFTS := {
 }
 
 ## Electricity
-enum Obj { NONE, LAMP, GENERATOR, GEN_PART }
-enum PowerTool { CABLE = 1, LAMP = 2, GENERATOR = 3 }
+enum Obj { NONE, LAMP, GENERATOR, GEN_PART, WALL_LAMP }
+enum PowerTool { CABLE = 1, LAMP = 2, GENERATOR = 3, WALL_LAMP = 4 }
 const CABLE_COST := 3
 const LAMP_COST := 40
 const GENERATOR_COST := 4000
@@ -35,6 +35,9 @@ const GENERATOR_OUTPUT := 40   ## power units
 const GENERATOR_SIZE := 2
 const LAMP_POWER := 1
 const LAMP_RADIUS := 5.5
+## Caged bulkhead light on a wall face; lights the floor in front of the wall.
+const WALL_LAMP_COST := 60
+const WALL_LAMP_RADIUS := 4.5
 
 enum Floor { GROUND, CONCRETE, TILE, REINFORCED, GRATING, CARPET, TERRAZZO, VINYL, HAZARD }
 enum Wall { NONE, CONCRETE, REINFORCED, BRICK, TILED, STEEL, GLASS, PANEL, HEAVY, OFFICE, LAB, BLAST, ENTRANCE }
@@ -169,6 +172,8 @@ static func cell_value(cell: Dictionary) -> int:
 	match int(cell.get("object", 0)):
 		Obj.LAMP:
 			v += LAMP_COST
+		Obj.WALL_LAMP:
+			v += WALL_LAMP_COST
 		Obj.GENERATOR:
 			v += GENERATOR_COST
 	return v

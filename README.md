@@ -112,6 +112,7 @@ Obstacles block building until you clear them with **Erase → Clear** ($40 per 
 - If a network needs more than its generators supply, it **overloads** and everything on it switches off
 - **Lamps** ($40) light the area around them; light stops at walls and doors. Enclosed rooms and everything underground are dark without them, and rooms flag "Too dark"
 - **Power map mode** shows cables (green powered, red overloaded, amber no generator) and a mark on every device
+- **Wall lights** ($60) mount on a wall face (a wall with open floor below it) and throw a warm fan of light onto the floor in front. Cable them like any other device
 
 **Walls** (strength in brackets, used by room rules)
 - General: Brick (1), Concrete (2), Observation Glass (2), Steel Bulkhead (3), Reinforced (4)
