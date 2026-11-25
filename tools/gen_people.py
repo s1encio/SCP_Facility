@@ -212,26 +212,12 @@ def body(f, colour, view):
 
 
 def head(f, skin, view):
-    # The head shades the shoulders below it
+    # The head shades the collar and shoulders below it (clothing shading, not the face)
     sh = f.mask(ell(HX + 0.015, HY + HR * 0.9, HR * 0.95, HR * 0.45))
     sh = np.asarray(Image.fromarray((sh * 255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(0.025 * S)),
                     np.float32) / 255.0
-    f.darken(sh, 0.35)
+    f.darken(sh, 0.3)
     f.part(ell(HX, HY, HR), skin, tex="skin", drop=0)
-    blur = lambda m, r: np.asarray(Image.fromarray((m * 255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(r * S)),
-                                   np.float32) / 255.0
-    if view == "s":
-        for sx in (-1, 1):
-            f.glaze(blur(f.mask(ell(HX + sx * 0.1, HY + 0.07, 0.04, 0.025)), 0.012), (230, 120, 110), 0.3)  # cheeks
-        f.darken(blur(f.mask(ell(HX + 0.005, HY + 0.075, 0.02, 0.012)), 0.008), 0.25)                       # nose
-    elif view == "e":
-        f.part(ell(HX + HR * 0.93, HY + 0.035, 0.032, 0.028), skin, tex="skin", drop=0)                       # nose
-        f.part(ell(HX + HR * 0.6, HY + 0.035, 0.05, 0.05), skin, outline=False, tex="skin")                 # cover seam
-        f.glaze(blur(f.mask(ell(HX + 0.09, HY + 0.07, 0.035, 0.022)), 0.012), (230, 120, 110), 0.3)
-        ear = f.part(ell(HX - 0.035, HY + 0.02, 0.03, 0.042), darker(skin, 0.95), outline=False, tex="skin")
-        f.ink(lambda d: d.ellipse([P(HX - 0.065, HY - 0.022), P(HX - 0.005, HY + 0.062)], outline=255,
-                                  width=int(0.007 * S)), darker(skin, 0.6))
-        f.darken(blur(f.mask(ell(HX - 0.03, HY + 0.025, 0.012, 0.022)), 0.006), 0.3)
 
 
 def brows(f, view):
@@ -244,11 +230,9 @@ def brows(f, view):
 
 
 def eyes(f, view, glasses=False):
-    brows(f, view)
     if view == "s":
         for sx in (-1, 1):
             f.ink(ell(HX + sx * 0.065, HY + 0.02, 0.022, 0.026))
-            f.ink(ell(HX + sx * 0.065 - 0.007, HY + 0.011, 0.007, 0.008), (240, 240, 240))
         if glasses:
             for sx in (-1, 1):
                 f.ink(lambda d, sx=sx: d.rounded_rectangle([P(HX + sx * 0.065 - 0.05, HY - 0.025),
@@ -257,7 +241,6 @@ def eyes(f, view, glasses=False):
             f.ink(line([(HX - 0.02, HY + 0.005), (HX + 0.02, HY + 0.005)], 0.014))
     elif view == "e":
         f.ink(ell(HX + 0.1, HY + 0.02, 0.022, 0.026))
-        f.ink(ell(HX + 0.094, HY + 0.011, 0.007, 0.008), (240, 240, 240))
         if glasses:
             f.ink(lambda d: d.rounded_rectangle([P(HX + 0.05, HY - 0.025), P(HX + 0.16, HY + 0.06)],
                                                 radius=0.02 * S, outline=255, width=int(0.016 * S)))
@@ -279,29 +262,7 @@ def beard(f, colour, view):
 
 
 def hair(f, colour, style, view):
-    """Paints the hairstyle, then adds a shine band and a few strands."""
-    f._brow = colour
-    before = f.img.copy()
     _hair(f, colour, style, view)
-    changed = (np.abs(f.img[..., :3] - before[..., :3]).sum(-1) > 6).astype(np.float32)
-    near = (np.abs(f.img[..., :3] - np.asarray(colour, np.float32)).sum(-1) < 150).astype(np.float32)
-    hm = changed * near
-    if hm.sum() < 10:
-        return
-    yy, xx = np.mgrid[0:S, 0:S].astype(np.float32) / S
-    ys, xs = np.nonzero(hm)
-    cy, cx = ys.mean() / S, xs.mean() / S
-    # Shine: a soft lighter arc on the upper left of the hair
-    d = np.sqrt(((xx - cx + 0.02) / 0.15) ** 2 + ((yy - cy + 0.02) / 0.1) ** 2)
-    band = np.exp(-((d - 0.75) / 0.12) ** 2) * (xx < cx + 0.04) * (yy < cy + 0.02)
-    f.glaze(band * hm, lighter(colour, 1.6), 0.45)
-    # Strands: thin darker curves
-    rng = np.random.default_rng(int(sum(colour)) + style)
-    for _ in range(7):
-        x0 = cx + rng.uniform(-0.12, 0.12)
-        pts = [(x0, cy - 0.1), (x0 + rng.uniform(-0.03, 0.03), cy - 0.04), (x0 + rng.uniform(-0.04, 0.04), cy + 0.03)]
-        sm = f.mask(line(pts, 0.006))
-        f.darken(sm * hm, 0.3)
 
 
 def _hair(f, colour, style, view):
@@ -450,20 +411,137 @@ def collar_v(f, skin, depth=0.1):
     f.ink(line([(0.43, BODY_TOP + 0.03), (0.5, BODY_TOP + depth), (0.57, BODY_TOP + 0.03)], 0.016), INK)
 
 
+def _blur(m, r):
+    return np.asarray(Image.fromarray((np.clip(m, 0, 1) * 255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(r * S)),
+                      np.float32) / 255.0
+
+
+def seam(f, pts, colour, w=0.008, shadow=0.25):
+    """A sewn edge: a thin line with a soft shadow under it."""
+    m = f.mask(line(pts, w))
+    f.darken(_blur(np.roll(m, int(0.008 * S), 0), 0.008), shadow)
+    f.ink(m, colour)
+
+
+def panel(f, shape, colour, edge=None, tex="cloth", shadow=0.3):
+    """A piece of fabric sewn on top (pocket, lapel, plate): soft shadow, fill, thin edge."""
+    m = f.mask(shape) if not isinstance(shape, np.ndarray) else shape
+    f.darken(_blur(np.roll(np.roll(m, int(0.012 * S), 0), int(0.006 * S), 1), 0.01), shadow)
+    f.part(m, colour, outline=False, tex=tex)
+    e = np.clip(np.asarray(Image.fromarray((m * 255).astype(np.uint8)).filter(ImageFilter.MaxFilter(5)),
+                           np.float32) / 255.0 - m, 0, 1)
+    f._paint(e, darker(colour, 0.55) if edge is None else edge)
+    return m
+
+
+def shoes(f, view, colour=(28, 26, 26)):
+    """Toe caps peeking out at the base of the body."""
+    if view == "n":
+        xs = [0.4, 0.6]
+    elif view == "e":
+        xs = [0.56]
+    else:
+        xs = [0.4, 0.6]
+    bm = body_mask(f, view)
+    for x in xs:
+        m = f.mask(ell(x + (0.03 if view == "e" else 0), BODY_BOT - 0.02, 0.085 if view != "e" else 0.11, 0.04)) * bm
+        f.part(m, colour, outline=False, tex="hard")
+
+
+def trouser_legs(f, view, split, colour):
+    """Side seams and the gap between the legs."""
+    yy, xx = _rows()
+    bm = body_mask(f, view)
+    if view != "e":
+        gap = bm * (yy > split + 0.1) * (np.abs(xx - 0.5) < 0.008)
+        f.darken(_blur(gap, 0.01), 0.35)
+        f.ink(gap, darker(colour, 0.5))
+    else:
+        f.ink(bm * (yy > split + 0.02) * (np.abs(xx - 0.5 - (yy - split) * 0.05) < 0.005), darker(colour, 0.65))
+
+
+def camp_collar(f, colour, skin, depth=0.12):
+    """Open camp-shirt collar: flaps folded back on the shoulders, V of skin between."""
+    f.ink(poly([(0.44, BODY_TOP + 0.02), (0.56, BODY_TOP + 0.02), (0.5, BODY_TOP + depth)]), skin)
+    for sx in (-1, 1):
+        panel(f, poly([(0.5 + sx * 0.045, BODY_TOP + 0.005), (0.5 + sx * 0.003, BODY_TOP + depth),
+                       (0.5 + sx * 0.06, BODY_TOP + depth - 0.02), (0.5 + sx * 0.12, BODY_TOP + 0.05),
+                       (0.5 + sx * 0.11, BODY_TOP + 0.01)]), lighter(colour, 1.05))
+
+
+def pocket(f, x, y, w, h, colour, flap=True):
+    panel(f, rrect(x - w / 2, y, x + w / 2, y + h, 0.012), colour)
+    if flap:
+        panel(f, poly([(x - w / 2 - 0.005, y - 0.005), (x + w / 2 + 0.005, y - 0.005), (x + w / 2, y + h * 0.35),
+                       (x, y + h * 0.45), (x - w / 2, y + h * 0.35)]), lighter(colour, 1.04))
+
+
+def sleeve_hems(f, view, colour):
+    """Band at the end of short sleeves."""
+    yy, xx = _rows()
+    cuff = BODY_TOP + 0.2
+    if view == "e":
+        f.part(f.mask(rrect(0.448, cuff - 0.03, 0.582, cuff + 0.003, 0.01)), lighter(colour, 1.05), outline=False,
+               tex="cloth")
+        f.ink(f.mask(line([(0.45, cuff), (0.58, cuff)], 0.007)), darker(colour, 0.55))
+        return
+    half = body_half(yy, view)
+    for sx in (-1, 1):
+        dx = (xx - 0.5) * sx
+        band = ((dx > half - 0.08) & (dx < half + 0.01) & (yy > cuff - 0.03) & (yy < cuff)).astype(np.float32)
+        band *= body_mask(f, view)
+        f.part(band, lighter(colour, 1.05), outline=False, tex="cloth")
+        f.ink(band * (yy > cuff - 0.007), darker(colour, 0.55))
+
+
+def belt(f, view, y, colour=(40, 32, 26), buckle=(200, 180, 110)):
+    yy, xx = _rows()
+    bm = body_mask(f, view)
+    b = bm * (np.abs(yy - y) < 0.016)
+    f.part(b, colour, outline=False, tex="hard")
+    f.ink(bm * (np.abs(yy - (y - 0.016)) < 0.004), darker(colour, 0.5))
+    if view == "s":
+        panel(f, rrect(0.47, y - 0.02, 0.53, y + 0.02, 0.006), buckle, tex="hard", shadow=0.2)
+    elif view == "e":
+        panel(f, rrect(0.6, y - 0.02, 0.64, y + 0.02, 0.006), buckle, tex="hard", shadow=0.2)
+
+
 def dclass(f, v, view, skin, rng):
-    # Prison uniform: ochre-orange short-sleeve button shirt and matching trousers
+    # Prison uniform: ochre-orange camp shirt over matching trousers
     shirt = (205, 128, 44)
-    pants = (186, 112, 36)
+    pants = (178, 106, 34)
     split = BODY_TOP + 0.38
     outfit(f, view, shirt, pants, split)
+    trouser_legs(f, view, split, pants)
+    shoes(f, view, (40, 34, 30))
     arms(f, view, shirt, skin, short=True)
+    sleeve_hems(f, view, shirt)
     if view == "s":
-        collar_v(f, skin)
-        buttons(f, 0.5, BODY_TOP + 0.13, split - 0.04, 4)
-        emblem(f, 0.6, BODY_TOP + 0.13, 0.075, (60, 36, 14))
-        f.ink(line([(0.54, BODY_TOP + 0.075), (0.64, BODY_TOP + 0.075)], 0.008), darker(shirt, 0.7))   # pocket
-    elif view == "e":
-        f.ink(line([(0.6, BODY_TOP + 0.05), (0.62, split - 0.03)], 0.01), darker(shirt, 0.7))
+        # Placket with buttons, breast pocket with the emblem
+        seam(f, [(0.475, BODY_TOP + 0.12), (0.475, split - 0.01)], darker(shirt, 0.6))
+        buttons(f, 0.5, BODY_TOP + 0.15, split - 0.04, 4, (70, 44, 18))
+        pocket(f, 0.6, BODY_TOP + 0.12, 0.1, 0.1, shirt)
+        emblem(f, 0.6, BODY_TOP + 0.185, 0.06, (70, 40, 14))
+        camp_collar(f, shirt, skin)
+        # Stencilled ID number on the trouser leg
+        f.ink(rrect(0.36, split + 0.1, 0.44, split + 0.125, 0.004), (232, 222, 200))
+        for i in range(4):
+            f.ink(line([(0.37 + i * 0.019, split + 0.106), (0.37 + i * 0.019, split + 0.119)], 0.006), (50, 40, 30))
+    elif view == "n":
+        f.part(rrect(0.4, BODY_TOP + 0.08, 0.6, BODY_TOP + 0.11, 0.01), lighter(shirt, 1.05), outline=False,
+               tex="cloth")
+        seam(f, [(0.33, BODY_TOP + 0.13), (0.67, BODY_TOP + 0.13)], darker(shirt, 0.65))       # yoke
+        f.ink(rrect(0.38, BODY_TOP + 0.17, 0.62, BODY_TOP + 0.27, 0.01), (232, 222, 200))     # D-class stencil
+        f.ink(line([(0.43, BODY_TOP + 0.19), (0.43, BODY_TOP + 0.25), (0.47, BODY_TOP + 0.25), (0.49, BODY_TOP + 0.22),
+                    (0.47, BODY_TOP + 0.19), (0.43, BODY_TOP + 0.19)], 0.012), (50, 40, 30))
+        f.ink(line([(0.51, BODY_TOP + 0.22), (0.54, BODY_TOP + 0.22)], 0.01), (50, 40, 30))
+        for i in range(3):
+            f.ink(line([(0.555 + i * 0.018, BODY_TOP + 0.19), (0.555 + i * 0.018, BODY_TOP + 0.25)], 0.008),
+                  (50, 40, 30))
+    else:
+        f.part(poly([(0.55, BODY_TOP + 0.02), (0.66, BODY_TOP + 0.02), (0.64, BODY_TOP + 0.1)]),
+               lighter(shirt, 1.05), outline=False, tex="cloth")
+        seam(f, [(0.6, BODY_TOP + 0.08), (0.62, split - 0.02)], darker(shirt, 0.6))
     head(f, skin, view)
     styles = [3, 0, 5, 3]
     hair(f, HAIR[[0, 1, 0, 0][v]], styles[v], view)
@@ -473,32 +551,64 @@ def dclass(f, v, view, skin, rng):
 
 
 def researcher(f, v, view, skin, rng):
-    # White suit jacket, beige shirt, thin black tie, grey pinstripe trousers
+    # White suit jacket with notched lapels, beige shirt and knotted black tie,
+    # charcoal pinstripe trousers, black shoes
     jacket = (236, 234, 236)
-    pants = (92, 94, 98)
-    split = BODY_TOP + 0.4
+    pants = (88, 90, 96)
+    shirt = (234, 218, 190)
+    hem = BODY_TOP + 0.44                          # jacket hem (lower than the trouser line)
+    split = BODY_TOP + 0.44
     bm = outfit(f, view, jacket, pants, split)
     yy, xx = _rows()
-    arms(f, view, jacket, skin)
-    # Pinstripes on the trousers
-    stripes = (np.abs(((xx * S) % 9) - 4.5) < 0.9).astype(np.float32)
-    f._paint(bm * (yy > split + 0.01) * stripes * 0.5, (130, 132, 136))
+    stripes = (np.abs(((xx * S) % (0.018 * S)) - 0.009 * S) < 0.0016 * S).astype(np.float32)
+    f._paint(bm * (yy > split + 0.01) * stripes * 0.45, (140, 142, 148))
+    trouser_legs(f, view, split, pants)
+    shoes(f, view, (20, 18, 18))
     if view == "s":
-        f.ink(poly([(0.42, BODY_TOP + 0.03), (0.58, BODY_TOP + 0.03), (0.5, BODY_TOP + 0.24)]), (232, 214, 184))
-        f.ink(poly([(0.49, BODY_TOP + 0.06), (0.51, BODY_TOP + 0.06), (0.515, BODY_TOP + 0.2), (0.5, BODY_TOP + 0.23),
-                    (0.485, BODY_TOP + 0.2)]), (24, 20, 20))
-        for sx in (-1, 1):   # lapels
-            f.ink(line([(0.5 + sx * 0.085, BODY_TOP + 0.02), (0.5 + sx * 0.03, BODY_TOP + 0.13),
-                        (0.5, BODY_TOP + 0.25)], 0.014), (150, 148, 150))
-        buttons(f, 0.5, BODY_TOP + 0.29, BODY_TOP + 0.35, 2)
-        f.ink(line([(0.56, BODY_TOP + 0.15), (0.65, BODY_TOP + 0.15)], 0.01), (160, 158, 160))       # breast pocket
+        # The jacket front parts below the last button, showing trousers in an upside-down V
+        opening = bm * (yy > BODY_TOP + 0.36) * (np.abs(xx - 0.5) < (yy - (BODY_TOP + 0.36)) * 0.9)
+        f.part(opening, pants, outline=False, tex="cloth")
+        f._paint(opening * stripes * 0.45, (140, 142, 148))
+        seam(f, [(0.5, BODY_TOP + 0.36), (0.5 - 0.075, split + 0.0)], darker(jacket, 0.6))
+        seam(f, [(0.5, BODY_TOP + 0.36), (0.5 + 0.075, split + 0.0)], darker(jacket, 0.6))
+    arms(f, view, jacket, skin)
+    if view == "s":
+        # Shirt cuffs above the hands
         for sx in (-1, 1):
-            f.ink(line([(0.5 + sx * 0.08, split - 0.06), (0.5 + sx * 0.19, split - 0.065)], 0.01), (160, 158, 160))
+            hx = 0.5 + sx * (float(body_half(np.float32(BODY_TOP + 0.42), view)) - 0.045)
+            panel(f, rrect(hx - 0.04, BODY_TOP + 0.395, hx + 0.04, BODY_TOP + 0.42, 0.008), shirt)
+        # Shirt, collar points and tie
+        f.part(poly([(0.42, BODY_TOP + 0.02), (0.58, BODY_TOP + 0.02), (0.5, BODY_TOP + 0.26)]), shirt,
+               outline=False, tex="cloth")
+        for sx in (-1, 1):
+            panel(f, poly([(0.5, BODY_TOP + 0.035), (0.5 + sx * 0.055, BODY_TOP + 0.005),
+                           (0.5 + sx * 0.045, BODY_TOP + 0.065)]), lighter(shirt, 1.05))
+        panel(f, poly([(0.485, BODY_TOP + 0.035), (0.515, BODY_TOP + 0.035), (0.51, BODY_TOP + 0.06),
+                       (0.49, BODY_TOP + 0.06)]), (26, 22, 22), tex="hard")                     # knot
+        panel(f, poly([(0.49, BODY_TOP + 0.06), (0.51, BODY_TOP + 0.06), (0.52, BODY_TOP + 0.22),
+                       (0.5, BODY_TOP + 0.25), (0.48, BODY_TOP + 0.22)]), (30, 26, 26), tex="hard")
+        # Notched lapels
+        for sx in (-1, 1):
+            lap = poly([(0.5 + sx * 0.08, BODY_TOP + 0.0), (0.5 + sx * 0.125, BODY_TOP + 0.06),
+                        (0.5 + sx * 0.1, BODY_TOP + 0.075), (0.5 + sx * 0.115, BODY_TOP + 0.095),
+                        (0.5 + sx * 0.02, BODY_TOP + 0.28), (0.5 + sx * 0.005, BODY_TOP + 0.27),
+                        (0.5 + sx * 0.06, BODY_TOP + 0.05)])
+            panel(f, lap, lighter(jacket, 1.02), edge=(150, 148, 152))
+        buttons(f, 0.5, BODY_TOP + 0.3, BODY_TOP + 0.35, 2, (40, 38, 40))
+        # Breast pocket and flap pockets
+        seam(f, [(0.56, BODY_TOP + 0.15), (0.65, BODY_TOP + 0.145)], (160, 158, 162))
+        for sx in (-1, 1):
+            panel(f, rrect(0.5 + sx * 0.14 - 0.05, BODY_TOP + 0.33, 0.5 + sx * 0.14 + 0.05, BODY_TOP + 0.355, 0.006),
+                  lighter(jacket, 1.02), edge=(160, 158, 162))
     elif view == "n":
-        f.ink(line([(0.5, BODY_TOP + 0.26), (0.5, split)], 0.01), (170, 168, 170))                   # back vent
-    elif view == "e":
-        f.ink(line([(0.62, BODY_TOP + 0.04), (0.66, BODY_TOP + 0.2)], 0.012), (150, 148, 150))
-        f.ink(line([(0.66, BODY_TOP + 0.22), (0.7, split - 0.04)], 0.01), (24, 20, 20))
+        seam(f, [(0.5, BODY_TOP + 0.06), (0.5, hem - 0.06)], (176, 174, 178))                 # back seam
+        f.part(bm * (yy > hem - 0.06) * (np.abs(xx - 0.5) < 0.006), pants, outline=False)      # vent
+        f.part(rrect(0.42, BODY_TOP - 0.005, 0.58, BODY_TOP + 0.03, 0.01), jacket, outline=False, tex="cloth")
+    else:
+        panel(f, poly([(0.56, BODY_TOP + 0.0), (0.665, BODY_TOP + 0.03), (0.66, BODY_TOP + 0.24),
+                       (0.62, BODY_TOP + 0.22)]), lighter(jacket, 1.02), edge=(150, 148, 152))
+        f.part(poly([(0.655, BODY_TOP + 0.02), (0.68, BODY_TOP + 0.04), (0.67, BODY_TOP + 0.24)]), shirt,
+               outline=False)
     head(f, skin, view)
     hair(f, HAIR[[0, 3, 0, 2][v]], [1, 3, 4, 2][v], view)
     if v in (0, 1) and view != "n":
@@ -517,28 +627,37 @@ def moustache(f, colour, view):
 
 
 def janitor(f, v, view, skin, rng):
-    # Light blue work shirt (short sleeves, buttons, emblem) and matching trousers
-    shirt = (124, 172, 214)
-    pants = (110, 156, 200)
+    # Light blue work shirt (collar, placket, pocket with emblem), matching trousers,
+    # work belt, dark work shoes
+    shirt = (126, 174, 216)
+    pants = (104, 150, 196)
     split = BODY_TOP + 0.38
     outfit(f, view, shirt, pants, split)
+    trouser_legs(f, view, split, pants)
+    shoes(f, view, (34, 30, 28))
     arms(f, view, shirt, skin, short=True)
+    sleeve_hems(f, view, shirt)
+    belt(f, view, split + 0.01, (46, 40, 36), (190, 190, 196))
     if view == "s":
-        # Shirt collar points
-        f.ink(poly([(0.45, BODY_TOP + 0.02), (0.55, BODY_TOP + 0.02), (0.5, BODY_TOP + 0.08)]), skin)
+        panel(f, rrect(0.475, BODY_TOP + 0.08, 0.525, split - 0.005, 0.006), lighter(shirt, 1.03))   # placket
+        buttons(f, 0.5, BODY_TOP + 0.12, split - 0.04, 4, (40, 56, 78))
+        pocket(f, 0.6, BODY_TOP + 0.12, 0.1, 0.1, shirt, flap=False)
+        emblem(f, 0.6, BODY_TOP + 0.175, 0.065, (30, 44, 64))
+        f.ink(line([(0.59, BODY_TOP + 0.11), (0.59, BODY_TOP + 0.14)], 0.01), (40, 40, 44))          # pen
+        f.ink(poly([(0.45, BODY_TOP + 0.02), (0.55, BODY_TOP + 0.02), (0.5, BODY_TOP + 0.075)]), skin)
         for sx in (-1, 1):
-            # Collar flap lying on the shoulder, pointing down toward the chest
-            flap = [(0.5 + sx * 0.05, BODY_TOP + 0.01), (0.5 + sx * 0.005, BODY_TOP + 0.085),
-                    (0.5 + sx * 0.1, BODY_TOP + 0.075), (0.5 + sx * 0.11, BODY_TOP + 0.02)]
-            f.part(poly(flap), lighter(shirt, 1.06), outline=False, tex="cloth")
-            f.ink(line(flap[:3], 0.008), darker(shirt, 0.55))
-            f.darken(np.asarray(Image.fromarray((f.mask(line(flap[1:3], 0.01)) * 255).astype(np.uint8))
-                                .filter(ImageFilter.GaussianBlur(4)), np.float32) / 255.0, 0.3)
-        buttons(f, 0.5, BODY_TOP + 0.1, split - 0.04, 4, (36, 50, 70))
-        emblem(f, 0.6, BODY_TOP + 0.15, 0.07, (30, 40, 56))
-    elif view == "e":
-        f.part(poly([(0.56, BODY_TOP + 0.03), (0.66, BODY_TOP + 0.02), (0.64, BODY_TOP + 0.09)]), lighter(shirt, 1.05),
-               tex="cloth")
+            panel(f, poly([(0.5 + sx * 0.05, BODY_TOP + 0.005), (0.5 + sx * 0.006, BODY_TOP + 0.08),
+                           (0.5 + sx * 0.1, BODY_TOP + 0.075), (0.5 + sx * 0.11, BODY_TOP + 0.015)]),
+                  lighter(shirt, 1.06))
+    elif view == "n":
+        seam(f, [(0.33, BODY_TOP + 0.12), (0.67, BODY_TOP + 0.12)], darker(shirt, 0.65))       # yoke
+        f.part(rrect(0.4, BODY_TOP - 0.005, 0.6, BODY_TOP + 0.04, 0.012), lighter(shirt, 1.06), tex="cloth")
+    else:
+        panel(f, poly([(0.56, BODY_TOP + 0.02), (0.665, BODY_TOP + 0.015), (0.645, BODY_TOP + 0.09)]),
+              lighter(shirt, 1.05))
+        # Keys on the belt
+        f.ink(ell(0.4, split + 0.045, 0.02), (180, 180, 186))
+        f.ink(line([(0.4, split + 0.06), (0.39, split + 0.1)], 0.01), (150, 150, 156))
     head(f, skin, view)
     hair(f, HAIR[[0, 1, 0, 3][v]], [0, 1, 3, 0][v], view)
     if v == 2:
@@ -547,41 +666,65 @@ def janitor(f, v, view, skin, rng):
 
 
 def guard(f, v, view, skin, rng):
-    # Tactical: black armoured vest over grey fatigues, knee pads, black helmet,
-    # balaclava and a green visor, rifle held across the chest
-    grey = (120, 122, 124)
-    black = (38, 40, 44)
+    # Tactical: grey fatigues with thigh pockets and knee pads, black plate carrier with
+    # webbing straps and shoulder armour, belt with pouches, boots, rifle across the chest,
+    # black helmet with a green visor over a balaclava
+    grey = (118, 120, 122)
+    black = (40, 42, 46)
+    split = BODY_TOP + 0.4
     bm = body_mask(f, view)
     f.part(bm, grey, tex="cloth")
     yy, xx = _rows()
-    vest_w = 0.17 if view != "e" else 0.15
-    vest = bm * (yy < BODY_TOP + 0.37) * (np.abs(xx - 0.5) < vest_w + (yy - BODY_TOP) * 0.12)
-    f.part(vest, black, outline=False, tex="cloth")
-    f.ink(vest - np.asarray(Image.fromarray((vest * 255).astype(np.uint8)).filter(ImageFilter.MinFilter(9)),
-                            np.float32) / 255.0, (12, 12, 14))
-    if view != "e":
-        # Shoulder pads, plate seams and pouches
-        for sx in (-1, 1):
-            f.part(ell(0.5 + sx * 0.17, BODY_TOP + 0.08, 0.07, 0.05), (24, 25, 28), tex="hard")
-        if view == "s":
-            f.ink(line([(0.4, BODY_TOP + 0.3), (0.6, BODY_TOP + 0.3)], 0.008), (50, 52, 56))      # plate seam
+    trouser_legs(f, view, split, grey)
+    if view != "n":
+        kx = [0.38, 0.62] if view == "s" else [0.56]
+        for x in kx:
+            panel(f, rrect(x - 0.06, split + 0.18, x + 0.06, split + 0.25, 0.025), (58, 60, 64), tex="hard")
+            pocket(f, x - (0.01 if view == "s" else 0), split + 0.06, 0.09, 0.08, darker(grey, 0.92))
+    shoes(f, view, (20, 20, 22))
+    f.part(bm * (yy > BODY_BOT - 0.05), (24, 24, 26), outline=False, tex="hard")              # boot tops
+    # Plate carrier
+    vest_w = 0.165 if view != "e" else 0.15
+    vest = bm * (yy < split - 0.01) * (yy > BODY_TOP + 0.02) * (np.abs(xx - 0.5) < vest_w + (yy - BODY_TOP) * 0.1)
+    panel(f, vest, black, edge=(14, 14, 16), shadow=0.4)
+    for k in range(3):                                                                       # webbing straps
+        y = BODY_TOP + 0.17 + k * 0.06
+        f.ink(vest * (np.abs(yy - y) < 0.009), (26, 27, 30))
+        f.ink(vest * (np.abs(yy - (y - 0.01)) < 0.003), (62, 64, 68))
     arms(f, view, grey, skin, hand=(26, 26, 28))
-    # Belt and knee pads
-    f.ink(bm * (np.abs(yy - (BODY_TOP + 0.39)) < 0.014), (16, 16, 18))
-    # Boots: a dark band along the base
-    f.part(bm * (yy > BODY_BOT - 0.06), (18, 18, 20), outline=False, tex="hard")
-    # Rifle
+    if view != "e":
+        for sx in (-1, 1):
+            panel(f, ell(0.5 + sx * 0.175, BODY_TOP + 0.09, 0.075, 0.055), (32, 33, 36), tex="hard", shadow=0.4)
+    else:
+        panel(f, ell(0.52, BODY_TOP + 0.09, 0.07, 0.055), (32, 33, 36), tex="hard", shadow=0.4)
     if view == "s":
-        f.part(poly([(0.28, BODY_TOP + 0.3), (0.31, BODY_TOP + 0.25), (0.74, BODY_TOP + 0.15),
-                     (0.76, BODY_TOP + 0.2)]), (18, 18, 20), tex="hard")
-        f.part(rrect(0.5, BODY_TOP + 0.2, 0.6, BODY_TOP + 0.26, 0.01), (34, 34, 38), outline=False, tex="hard")
+        panel(f, rrect(0.36, BODY_TOP + 0.06, 0.46, BODY_TOP + 0.1, 0.006), (210, 210, 200), tex="hard")  # ID patch
+    elif view == "n":
+        panel(f, rrect(0.36, BODY_TOP + 0.08, 0.64, BODY_TOP + 0.13, 0.008), (210, 210, 200), tex="hard")
+    # Belt with pouches
+    belt(f, view, split, (22, 22, 24), (90, 92, 96))
+    if view != "e":
+        for x in (0.32, 0.68):
+            panel(f, rrect(x - 0.04, split - 0.005, x + 0.04, split + 0.06, 0.01), (34, 36, 38))
+    # Rifle: stock, body, magazine, barrel
+    gun = (24, 24, 27)
+    if view == "s":
+        body_pts = [(0.27, BODY_TOP + 0.31), (0.3, BODY_TOP + 0.26), (0.72, BODY_TOP + 0.16), (0.75, BODY_TOP + 0.21)]
+        panel(f, poly(body_pts), gun, edge=(10, 10, 12), tex="hard", shadow=0.45)
+        panel(f, poly([(0.47, BODY_TOP + 0.235), (0.53, BODY_TOP + 0.22), (0.55, BODY_TOP + 0.3),
+                       (0.5, BODY_TOP + 0.31)]), (34, 34, 38), tex="hard")                       # magazine
+        f.ink(line([(0.74, BODY_TOP + 0.18), (0.82, BODY_TOP + 0.16)], 0.014), gun)             # barrel
+        f.ink(line([(0.36, BODY_TOP + 0.255), (0.62, BODY_TOP + 0.195)], 0.006), (70, 72, 78))   # rail glint
     elif view == "e":
-        f.part(rrect(0.42, BODY_TOP + 0.17, 0.86, BODY_TOP + 0.24, 0.012), (18, 18, 20), tex="hard")
-        f.part(rrect(0.5, BODY_TOP + 0.23, 0.56, BODY_TOP + 0.32, 0.01), (18, 18, 20), tex="hard")
+        panel(f, rrect(0.4, BODY_TOP + 0.16, 0.82, BODY_TOP + 0.235, 0.014), gun, edge=(10, 10, 12), tex="hard",
+              shadow=0.45)
+        panel(f, rrect(0.57, BODY_TOP + 0.225, 0.62, BODY_TOP + 0.32, 0.01), (34, 34, 38), tex="hard")
+        f.ink(line([(0.82, BODY_TOP + 0.19), (0.92, BODY_TOP + 0.19)], 0.014), gun)
+        f.ink(line([(0.44, BODY_TOP + 0.17), (0.78, BODY_TOP + 0.17)], 0.006), (70, 72, 78))
     # Head: balaclava, helmet, visor
     f.part(ell(HX, HY, HR), (22, 22, 25), tex="cloth")
     hm = f.mask(ell(HX, HY, HR + 0.03))
-    f.part(hm * (yy < HY - 0.02), (36, 38, 42), tex="hard")                                   # helmet shell
+    f.part(hm * (yy < HY - 0.02), (36, 38, 42), tex="hard")
     f.ink(f.mask(ell(HX, HY, HR + 0.03)) * (np.abs(yy - (HY - 0.02)) < 0.008), (10, 10, 12))
     if view == "s":
         f.part(rrect(HX - 0.13, HY - 0.015, HX + 0.13, HY + 0.06, 0.025), (92, 104, 58), tex="hard")
