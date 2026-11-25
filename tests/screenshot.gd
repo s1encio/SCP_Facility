@@ -170,6 +170,49 @@ func _initialize() -> void:
 	await _shot("game_debug_panel.png")
 	game.set_debug_spawn(-1)
 
+	# Dirty floors with a janitor at work, then a D-Class breakout
+	game.debug_panel.dirty_requested.emit()
+	await create_timer(2.5).timeout
+	await _shot("game_dirt.png")
+	game.staff.reset()
+	var shooter: Person = game.staff.spawn(Defs.Role.GUARD, 0, c + Vector2i(3, 3))
+	shooter.facing = Vector2.RIGHT
+	var runner: Person = game.staff.spawn(Defs.Role.DCLASS, 0, c + Vector2i(9, 3))
+	runner.hp = 99
+	game.staff.go_rogue(runner)
+	for _i in 120:
+		await process_frame
+		if game.staff._shots.size() >= 1:
+			break
+	game.camera.position = (shooter.pos + runner.pos) / 2.0 * Defs.TILE
+	game.camera.zoom = Vector2(2.2, 2.2)
+	game.staff.set_process(false)     # freeze the moment of the shot
+	for sh: Dictionary in game.staff._shots:
+		sh["t"] = 0.12
+	game.staff.queue_redraw()
+	await _shot("game_combat.png")
+	game.staff.set_process(true)
+	await create_timer(3.0).timeout
+	# Research: an anomaly with two tests done, and the projects tab
+	var rs: Research = game.research
+	if rs.held.is_empty():
+		rs.deliver()
+	rs.held[0]["known"] = [Research.Test.OBSERVE, Research.Test.MATERIAL]
+	game.staff.spawn(Defs.Role.RESEARCHER, 0, c + Vector2i(2, -3))
+	game.staff.spawn(Defs.Role.EMPLOYEE, 0, c + Vector2i(10, -2))
+	if rs.start_test(0, Research.Test.INTERVIEW):
+		rs.current["progress"] = 0.4
+	game.research_panel.toggle()
+	await create_timer(0.6).timeout
+	await _shot("game_research.png")
+	rs.start_project("generators")
+	rs.project_points["generators"] = 70.0
+	game.research_panel._tabs.current_tab = 1
+	game.research_panel.refresh()
+	await create_timer(0.6).timeout
+	await _shot("game_research_facility.png")
+	game.research_panel.toggle()
+
 	# Underground: same lifts, rooms dug out of bedrock, powered through the lift shafts
 	game.set_level(1)
 	_b(game, T.FLOOR, Defs.Floor.HAZARD, c + Vector2i(-10, 5), c + Vector2i(20, 7))

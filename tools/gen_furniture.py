@@ -764,6 +764,39 @@ def barrel():
     s.save("barrel")
 
 
+def box106():
+    """SCP-106 containment box seen from above: a heavy sealed vault suspended in a
+    frame of hangers, layered shielding plates, hazard border, status lights."""
+    s = Sprite(2, 2)
+    frame = mat_metal(s, (0.3, 0.32, 0.33), 221, brushed=False, chips=0.4)
+    # Support frame with four corner posts and hanger cables
+    s.part(rrect(0.05, 0.05, 1.95, 1.95, 0.04), frame * 0.7, 0.3, round=0.02, spec=0.3)
+    yy, xx = np.mgrid[0:s.H, 0:s.W].astype(np.float32) / T
+    stripes = (((xx + yy) / 0.14) % 2 < 1).astype(np.float32)
+    border = s.mask(rrect(0.05, 0.05, 1.95, 1.95, 0.04)) - s.mask(rrect(0.17, 0.17, 1.83, 1.83, 0.03))
+    s.part(border, np.where(stripes[..., None] > 0.5, np.array([0.75, 0.6, 0.1]), np.array([0.07, 0.07, 0.07])),
+           0.32, round=0.0, spec=0.2)
+    for x, y in [(0.12, 0.12), (1.88, 0.12), (0.12, 1.88), (1.88, 1.88)]:
+        s.part(rrect(x - 0.08, y - 0.08, x + 0.08, y + 0.08, 0.02), frame, 1.6, round=0.03, spec=0.5)
+        s.part(lines([(x, y), (1.0 + (x - 1.0) * 0.55, 1.0 + (y - 1.0) * 0.55)], 0.025), (0.55, 0.56, 0.58), 1.5,
+               round=0.01, spec=0.8, gloss=60)
+    # The vault: three nested layers of shielding
+    s.part(rrect(0.42, 0.42, 1.58, 1.58, 0.05), mat_metal(s, (0.22, 0.23, 0.25), 222), 1.2, round=0.04, spec=0.5)
+    s.part(rrect(0.52, 0.52, 1.48, 1.48, 0.04), mat_metal(s, (0.38, 0.4, 0.42), 223), 1.3, round=0.03, spec=0.6)
+    s.part(rrect(0.64, 0.64, 1.36, 1.36, 0.03), mat_metal(s, (0.18, 0.19, 0.2), 224), 1.38, round=0.03, spec=0.5)
+    for x in (0.7, 1.0, 1.3):
+        s.part(lines([(x, 0.66), (x, 1.34)], 0.015), (0.3, 0.31, 0.33), 1.4, round=0.005, spec=0.6)
+    for x, y in [(0.47, 0.47), (1.53, 0.47), (0.47, 1.53), (1.53, 1.53)]:
+        s.part(ell(x, y, 0.03), (0.55, 0.55, 0.55), 1.33, round=0.02, dome=True, spec=0.9)
+    # Status lights and a warning plate
+    s.part(rrect(0.8, 1.42, 1.2, 1.5, 0.01), (0.85, 0.8, 0.7), 1.32, round=0.0)
+    s.part(lines([(0.84, 1.46), (1.16, 1.46)], 0.012), (0.6, 0.1, 0.08), 1.33, round=0.0)
+    for i, c in enumerate([(0.9, 0.15, 0.1), (0.2, 0.9, 0.3), (0.95, 0.7, 0.1)]):
+        m = s.part(ell(0.62 + i * 0.08, 0.57, 0.022), c, 1.34, round=0.02, dome=True, spec=0.9)
+        s.glow(m, c, 0.02, 0.7)
+    s.save("box106")
+
+
 def ceiling_lamp(on):
     """Two-tube fluorescent fitting: white steel housing, end caps, prismatic diffuser.
     The lit diffuser glows brightest over the tubes; dead insects collect inside."""
@@ -860,7 +893,10 @@ def glow_textures():
 
 
 if __name__ == "__main__":
-    for fn in [desk, chair, table, cabinet, bed, locker, plant, lab_bench, crate, sofa, toilet, shelf, med_bed,
+    if len(__import__("sys").argv) > 1 and __import__("sys").argv[1] == "box106":
+        box106()
+        raise SystemExit
+    for fn in [box106, desk, chair, table, cabinet, bed, locker, plant, lab_bench, crate, sofa, toilet, shelf, med_bed,
                cooler, barrel]:
         fn()
         _cache.clear()

@@ -239,7 +239,7 @@ func _build_top_bar() -> void:
 	fr.add_child(_clock)
 	row.add_child(funds)
 
-	for pair: Array in [["Undo", "undo"], ["Save", "save"], ["Menu", "menu"]]:
+	for pair: Array in [["Research", "research"], ["Undo", "undo"], ["Save", "save"], ["Menu", "menu"]]:
 		var b := Button.new()
 		b.text = String(pair[0]).to_upper()
 		b.focus_mode = Control.FOCUS_NONE

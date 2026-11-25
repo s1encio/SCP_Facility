@@ -56,6 +56,9 @@ var debug_panel: DebugPanel
 ## Role being placed with the debug panel (-1 = none).
 var debug_spawn_role := -1
 var _pending_people: Array = []
+var research: Research
+var research_panel: ResearchPanel
+var _pending_research := {}
 
 
 func _ready() -> void:
@@ -70,6 +73,10 @@ func _ready() -> void:
 	add_child(staff)
 	staff.load_list(_pending_people)
 	_pending_people = []
+	research = Research.new()
+	research.game = self
+	add_child(research)
+	research.load_dict(_pending_research)
 
 	overlay = Overlay.new()
 	overlay.draw_callback = _draw_overlay
@@ -104,6 +111,30 @@ func _ready() -> void:
 		debug_panel.update_counts(staff)
 		_dirty = true)
 	debug_panel.update_counts(staff)
+	debug_panel.rogue_requested.connect(func() -> void:
+		var d: Person = staff.random_of(Defs.Role.DCLASS)
+		if d:
+			staff.go_rogue(d)
+		else:
+			hud.flash("No D-Class on site", UiStyle.DANGER))
+	debug_panel.deliver_requested.connect(func() -> void:
+		if not research.deliver():
+			hud.flash("Every known anomaly has already been delivered", UiStyle.DANGER))
+	debug_panel.dirty_requested.connect(func() -> void:
+		var dd := {}
+		for i in facility.floors.size():
+			if facility.floors[i] != 0 and randf() < 0.25:
+				dd[i] = randf_range(0.4, 1.0)
+		staff.dirt[level] = dd
+		hud.flash("Floors dirtied", Color(0.95, 0.5, 0.4)))
+	staff.alert.connect(func(text: String) -> void:
+		hud.flash(text, UiStyle.DANGER)
+		hud.glitch(0.12))
+	research.notify.connect(func(text: String, color: Color) -> void: hud.flash(text, color))
+	research_panel = ResearchPanel.new()
+	research_panel.research = research
+	hud.add_child(research_panel)
+	research.reapply()
 
 	pause_menu = PauseMenu.new()
 	pause_menu.is_dirty = func() -> bool: return _dirty
@@ -132,6 +163,7 @@ func _init_from_game_state() -> String:
 			money = int(data.get("money", Defs.START_MONEY))
 			site_name = String(data.get("site_name", "Site"))
 			_pending_people = data.get("personnel", [])
+			_pending_research = data.get("research", {})
 			return "%s loaded. Welcome back, Site Director." % site_name
 	var opts := gs.pending_new
 	gs.pending_new = {}
@@ -316,11 +348,13 @@ func _subtype_options(t: int) -> Array:
 					"tooltip": "Caged light mounted on a wall face (a wall with open floor below it). Lights the floor in front. Uses %d power." % Defs.LAMP_POWER},
 				{"id": Defs.PowerTool.GENERATOR, "label": "Generator 2x2  $%d" % Defs.GENERATOR_COST,
 					"color": Color(0.8, 0.3, 0.2),
-					"tooltip": "Produces %d power for the cable network it touches." % Defs.GENERATOR_OUTPUT},
+					"tooltip": "Produces %d power for the cable network it touches." % Defs.generator_output()},
 			]
 		Tool.FURNITURE:
 			for k: int in Defs.FURN_ORDER:
 				var d: Dictionary = Defs.FURNITURE[k]
+				if d.has("research") and not (research and research.is_done(String(d["research"]))):
+					continue
 				var sz: Vector2i = d["size"]
 				var tip := "%s  %dx%d  $%d\n%s" % [d["name"], sz.x, sz.y, d["cost"], d["desc"]]
 				if int(d["power"]) > 0:
@@ -762,8 +796,14 @@ func _after_change() -> void:
 	if staff:
 		staff.invalidate()
 	PowerGrid.compute(levels)
+	var ready_cells := 0
 	for f in levels:
 		f.recompute_rooms()
+		for room: Dictionary in f.rooms:
+			if int(room["zone"]) == Defs.Zone.CONTAINMENT and (room["issues"] as Array).is_empty():
+				ready_cells += 1
+	if research:
+		research.check_deliveries(ready_cells)
 	_refresh_all()
 
 
@@ -859,6 +899,8 @@ func _unhandled_input(event: InputEvent) -> void:
 			Settings.set_value("show_grid", not Settings.show_grid)
 		elif k.keycode == KEY_F5:
 			save_game()
+		elif k.keycode == KEY_T:
+			research_panel.toggle()
 		elif k.keycode == KEY_F3 and Settings.debug_mode:
 			debug_panel.visible = not debug_panel.visible
 
@@ -883,6 +925,8 @@ func _on_action(action: String) -> void:
 			save_game()
 		"menu":
 			pause_menu.open(site_name)
+		"research":
+			research_panel.toggle()
 		"view_build":
 			set_map_mode(MapMode.BUILD)
 		"view_zones":
@@ -1074,7 +1118,7 @@ func _update_info() -> void:
 			lines.append(_kv("LAMP", "ON" if facility.power_state[facility.idx(_hover)] == 1 else "OFF (NO POWER)",
 				"#8cd98c" if facility.power_state[facility.idx(_hover)] == 1 else "#d64541"))
 		elif obj == Defs.Obj.GENERATOR or obj == Defs.Obj.GEN_PART:
-			lines.append(_kv("GENERATOR", "OUTPUT %d" % Defs.GENERATOR_OUTPUT, "#d9a620"))
+			lines.append(_kv("GENERATOR", "OUTPUT %d" % Defs.generator_output(), "#d9a620"))
 		if c["cable"] != 0:
 			var cs := int(facility.cable_status[facility.idx(_hover)])
 			lines.append(_kv("CABLE", ["", "POWERED", "OVERLOADED", "NO GENERATOR"][cs],
@@ -1136,6 +1180,7 @@ func save_game() -> void:
 		"saved_at": Time.get_unix_time_from_system(),
 		"levels": levels.map(func(f: Facility) -> Dictionary: return f.to_dict()),
 		"personnel": staff.to_list(),
+		"research": research.to_dict(),
 	}
 	var err := GameState.write_save(GameState.slot_path(site_name), data)
 	if err != OK:
@@ -1152,6 +1197,9 @@ func set_facility(f: Facility, cash: int) -> void:
 	money = cash
 	if staff:
 		staff.reset()
+	if research:
+		research.load_dict({})
+		research.reapply()
 	_undo.clear()
 	_dirty = false
 	_on_facility_replaced()

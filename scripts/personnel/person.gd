@@ -22,6 +22,10 @@ var wait := 0.0                   ## seconds left in the current activity
 var walk_phase := 0.0
 var moving := false
 var stuck := 0.0                  ## time spent unable to move
+var rogue := false                ## D-Class trying to escape; guards shoot on sight
+var hp := 2
+var shoot_cd := 0.0
+var scan_t := 0.0
 
 
 func cell() -> Vector2i:
@@ -54,7 +58,7 @@ static func make(p_id: int, p_role: int, p_level: int, at: Vector2i, rng: Random
 
 func to_dict() -> Dictionary:
 	return {"id": id, "role": role, "variant": variant, "name": name, "level": level,
-		"x": pos.x, "y": pos.y, "fx": facing.x, "fy": facing.y}
+		"x": pos.x, "y": pos.y, "fx": facing.x, "fy": facing.y, "rogue": rogue}
 
 
 static func from_dict(d: Dictionary) -> Person:
@@ -66,6 +70,7 @@ static func from_dict(d: Dictionary) -> Person:
 	p.level = int(d.get("level", 0))
 	p.pos = Vector2(float(d.get("x", 0.5)), float(d.get("y", 0.5)))
 	p.facing = Vector2(float(d.get("fx", 0.0)), float(d.get("fy", 1.0))).normalized()
+	p.rogue = bool(d.get("rogue", false))
 	if p.facing == Vector2.ZERO:
 		p.facing = Vector2.DOWN
 	return p

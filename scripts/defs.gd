@@ -32,6 +32,12 @@ const CABLE_COST := 3
 const LAMP_COST := 40
 const GENERATOR_COST := 4000
 const GENERATOR_OUTPUT := 40   ## power units
+## Research bonuses (set by Research).
+static var generator_bonus := 0.0
+
+
+static func generator_output() -> int:
+	return int(round(GENERATOR_OUTPUT * (1.0 + generator_bonus)))
 const GENERATOR_SIZE := 2
 const LAMP_POWER := 1
 const LAMP_RADIUS := 5.5
@@ -186,7 +192,7 @@ static func cell_value(cell: Dictionary) -> int:
 const FURN_PART := 255
 
 enum Furn { NONE, DESK, CHAIR, TABLE, COMPUTER, CABINET, BED, LOCKER, SERVER, PLANT, VENDING,
-	LAB_BENCH, CRATE, SOFA, TOILET, SHELF, MED_BED, CONSOLE, COOLER, BARREL }
+	LAB_BENCH, CRATE, SOFA, TOILET, SHELF, MED_BED, CONSOLE, COOLER, BARREL, BOX106 }
 
 ## size: tiles at rotation 0 (x across, y down). power: units drawn when connected.
 const FURNITURE := {
@@ -226,12 +232,15 @@ const FURNITURE := {
 		"desc": "CCTV monitors and door controls. Security posts need one."},
 	Furn.COOLER: {"name": "Water Cooler", "size": Vector2i(1, 1), "cost": 40, "power": 0, "sprite": "cooler",
 		"desc": "Office water cooler."},
+	Furn.BOX106: {"name": "SCP-106 Containment Box", "size": Vector2i(2, 2), "cost": 15000, "power": 6,
+		"sprite": "box106", "research": "box106",
+		"desc": "Layered, suspended containment unit for SCP-106. Unlocked by facility research."},
 	Furn.BARREL: {"name": "Hazard Barrel", "size": Vector2i(1, 1), "cost": 45, "power": 0, "sprite": "barrel",
 		"desc": "Sealed drum of something you should not open."},
 }
 const FURN_ORDER := [Furn.DESK, Furn.CHAIR, Furn.COMPUTER, Furn.CABINET, Furn.TABLE, Furn.SOFA, Furn.PLANT,
 	Furn.COOLER, Furn.VENDING, Furn.LOCKER, Furn.BED, Furn.TOILET, Furn.MED_BED, Furn.LAB_BENCH,
-	Furn.SERVER, Furn.CONSOLE, Furn.SHELF, Furn.CRATE, Furn.BARREL]
+	Furn.SERVER, Furn.CONSOLE, Furn.SHELF, Furn.CRATE, Furn.BARREL, Furn.BOX106]
 
 ## Furniture each room type needs to be operational: list of alternatives per requirement.
 ## e.g. Office needs a desk AND a computer AND a chair.

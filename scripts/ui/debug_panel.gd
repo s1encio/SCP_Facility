@@ -7,6 +7,9 @@ signal set_money(amount: int)
 signal add_money(amount: int)
 signal spawn_requested(role: int)
 signal clear_requested
+signal rogue_requested
+signal deliver_requested
+signal dirty_requested
 
 const BG := Color(0.0, 0.0, 0.0, 0.8)
 const LINE := Color(0.85, 0.3, 0.25, 0.7)
@@ -22,7 +25,7 @@ func _ready() -> void:
 	set_anchors_preset(Control.PRESET_CENTER_LEFT)
 	position = Vector2(16, 0)
 	offset_left = 16
-	offset_top = -210
+	offset_top = -300
 	custom_minimum_size = Vector2(250, 0)
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	var v := VBoxContainer.new()
@@ -83,6 +86,11 @@ func _ready() -> void:
 		_counts[role] = l
 	v.add_child(counts)
 	v.add_child(_button("CLEAR ALL PERSONNEL", func() -> void: clear_requested.emit()))
+	v.add_child(_rule())
+	v.add_child(UiStyle.label("EVENTS", 12, Color(0.6, 0.6, 0.58), UiStyle.FONT_TYPE))
+	v.add_child(_button("D-CLASS GOES ROGUE", func() -> void: rogue_requested.emit()))
+	v.add_child(_button("DELIVER UNKNOWN SCP", func() -> void: deliver_requested.emit()))
+	v.add_child(_button("DIRTY THE FLOORS", func() -> void: dirty_requested.emit()))
 
 
 func _rule() -> Control:

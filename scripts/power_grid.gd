@@ -64,7 +64,7 @@ static func compute(levels: Array) -> Dictionary:
 					tiles.append(i + dy * w + dx)
 			var root := _touching_root(parent, levels, li, tiles, w, h, n, true)
 			if root >= 0:
-				_net(nets, root)["supply"] += Defs.GENERATOR_OUTPUT
+				_net(nets, root)["supply"] += Defs.generator_output()
 
 	# --- Devices: [{"tiles": [[level, index], ...], "demand": int, "root": int}]
 	var devices: Array[Dictionary] = []

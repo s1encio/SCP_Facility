@@ -1,0 +1,339 @@
+class_name Research
+extends Node
+## Anomaly research and facility research.
+##
+## SCP research: the Foundation delivers unknown anomalies when the site has
+## operational containment cells. Researchers run tests on them; each test type
+## uncovers one part of the file. Exposure tests need a D-Class and can go badly.
+##
+## Facility research: employees working at desks, computers and cabinets produce
+## research points for projects that improve or unlock things in the facility.
+##
+## Anomaly summaries are paraphrased from the SCP Wiki (CC BY-SA 3.0).
+
+signal changed
+signal notify(text: String, color: Color)
+
+enum Test { OBSERVE, MATERIAL, EXPOSURE, INTERVIEW }
+
+const TESTS := {
+	Test.OBSERVE: {"name": "Observation", "time": 35.0, "dclass": false,
+		"desc": "Watch the object through cameras and log its behaviour."},
+	Test.MATERIAL: {"name": "Material Analysis", "time": 45.0, "dclass": false,
+		"desc": "Take samples and run them through the lab."},
+	Test.EXPOSURE: {"name": "D-Class Exposure", "time": 30.0, "dclass": true,
+		"desc": "Send a D-Class in and record what happens. Risky."},
+	Test.INTERVIEW: {"name": "Interview", "time": 40.0, "dclass": false,
+		"desc": "Attempt to communicate with the anomaly."},
+}
+const TEST_ORDER := [Test.OBSERVE, Test.MATERIAL, Test.EXPOSURE, Test.INTERVIEW]
+
+## lethal: exposure kills the D-Class. panic: chance the D-Class goes rogue afterwards.
+const ANOMALIES := [
+	{"id": "173", "name": "The Sculpture", "class": "Euclid", "lethal": true, "panic": 0.0,
+		"facts": {
+			Test.OBSERVE: "Concrete statue with crude spray-painted features. It never moves while anyone is looking at it.",
+			Test.MATERIAL: "Concrete and rebar. The floor of its cell keeps collecting a mix of blood and faeces of unknown origin.",
+			Test.EXPOSURE: "The moment the D-Class blinked, the statue was behind them and their neck was broken.",
+			Test.INTERVIEW: "No response. Not sentient in any way we can measure, but clearly hostile.",
+		},
+		"containment": "Locked container; three staff at a time, at least two keeping eye contact and announcing every blink."},
+	{"id": "106", "name": "The Old Man", "class": "Keter", "lethal": true, "panic": 0.0,
+		"facts": {
+			Test.OBSERVE: "Humanoid that looks badly decayed. Walks through solid walls, leaving a black corrosive residue.",
+			Test.MATERIAL: "The residue rots any material it touches. Only layered, suspended containment slows it down.",
+			Test.EXPOSURE: "The D-Class was dragged through the floor into a 'pocket dimension'. Not recovered.",
+			Test.INTERVIEW: "It only laughs. Appears to enjoy hunting prey for days.",
+		},
+		"containment": "Requires a special containment box: layered shielding, suspended so it touches no surface."},
+	{"id": "096", "name": "The Shy Guy", "class": "Euclid", "lethal": true, "panic": 0.3,
+		"facts": {
+			Test.OBSERVE: "Very thin, pale humanoid, about 2.4 m tall. Spends most of its time crying in a corner.",
+			Test.MATERIAL: "No samples obtained; its skin shows almost no pigment.",
+			Test.EXPOSURE: "The D-Class glimpsed its face on a monitor. It screamed, ran to them and tore them apart.",
+			Test.INTERVIEW: "Only sobbing. Do not show it pictures, not even photos.",
+		},
+		"containment": "Airtight steel cube, no cameras inside. Never allow anyone to see its face."},
+	{"id": "049", "name": "The Plague Doctor", "class": "Euclid", "lethal": true, "panic": 0.2,
+		"facts": {
+			Test.OBSERVE: "Humanoid in the robes and beaked mask of a medieval plague doctor.",
+			Test.MATERIAL: "The 'mask' appears to be part of its body. Carries a black bag of surgical tools.",
+			Test.EXPOSURE: "A touch killed the D-Class. It then 'operated' and the body got up again.",
+			Test.INTERVIEW: "Polite and articulate. Claims it is curing 'the Pestilence' in everyone it meets.",
+		},
+		"containment": "Standard humanoid cell; armed guards at all times. Talk to it through glass."},
+	{"id": "914", "name": "The Clockworks", "class": "Safe", "lethal": false, "panic": 0.0,
+		"facts": {
+			Test.OBSERVE: "Huge machine of gears, pulleys and springs: an intake booth, an output booth and a dial.",
+			Test.MATERIAL: "Dial settings: Rough, Coarse, 1:1, Fine, Very Fine. It 'refines' what goes in.",
+			Test.EXPOSURE: "D-Class sent through on 'Very Fine'. What came out was not human anymore. Living tests suspended.",
+			Test.INTERVIEW: "No response. It is a machine.",
+		},
+		"containment": "Locked room; experiments only with approval."},
+	{"id": "131", "name": "The Eye Pods", "class": "Safe", "lethal": false, "panic": 0.0,
+		"facts": {
+			Test.OBSERVE: "Two small teardrop creatures with one big eye each, rolling about on a wheel-like base.",
+			Test.MATERIAL: "Soft, warm and harmless. They follow people they like.",
+			Test.EXPOSURE: "They followed the D-Class around and kept watch over them. No harm done.",
+			Test.INTERVIEW: "Answers with happy chirps. Very friendly.",
+		},
+		"containment": "Small room with toys; they may visit staff under supervision."},
+	{"id": "999", "name": "The Tickle Monster", "class": "Safe", "lethal": false, "panic": 0.0,
+		"facts": {
+			Test.OBSERVE: "Large orange gelatinous blob. Moves slowly toward the nearest person.",
+			Test.MATERIAL: "Smells of whatever the observer likes most. Its gel improves mood.",
+			Test.EXPOSURE: "It 'tickled' the D-Class, who laughed for minutes and left in a great mood.",
+			Test.INTERVIEW: "Wiggles happily. Seems to want to make everyone laugh.",
+		},
+		"containment": "Pen with a soft floor. Popular with staff."},
+	{"id": "500", "name": "Panacea", "class": "Safe", "lethal": false, "panic": 0.0,
+		"facts": {
+			Test.OBSERVE: "Small container of red pills.",
+			Test.MATERIAL: "Each pill cures any disease within about two hours. Cannot be reproduced.",
+			Test.EXPOSURE: "A sick D-Class took one pill and was cured completely.",
+			Test.INTERVIEW: "Not sentient.",
+		},
+		"containment": "Locked safe; use requires O5 approval."},
+]
+
+## Facility projects. cost: research points. needs: anomaly id that must be documented.
+const PROJECTS := [
+	{"id": "generators", "name": "High-Output Generators", "cost": 120.0, "needs": "",
+		"desc": "Retuned diesel generators: +50% power output."},
+	{"id": "cameras", "name": "Motion-Tracked Cameras", "cost": 160.0, "needs": "",
+		"desc": "Guards spot escaping D-Class from 50% farther away."},
+	{"id": "mop", "name": "Industrial Floor Cleaner", "cost": 90.0, "needs": "",
+		"desc": "Janitors clean a wider area at once."},
+	{"id": "box106", "name": "SCP-106 Containment Box", "cost": 300.0, "needs": "106",
+		"desc": "Layered, suspended containment unit for SCP-106. Unlocks it in the Furniture tool."},
+]
+
+var game: Node
+## Anomalies delivered to the site: [{"idx": int, "known": [Test...]}]
+var held: Array = []
+## Running test: {"slot": int, "test": int, "progress": float} or empty.
+var current := {}
+## Facility research: id -> points so far; completed ids in done.
+var project_points := {}
+var done: Array = []
+var active_project := ""
+var _delivered := 0
+var _rng := RandomNumberGenerator.new()
+
+
+func _ready() -> void:
+	_rng.randomize()
+
+
+# ---------------------------------------------------------------- state
+
+func is_done(project: String) -> bool:
+	return done.has(project)
+
+
+func documented(id: String) -> bool:
+	for h: Dictionary in held:
+		if ANOMALIES[int(h["idx"])]["id"] == id and (h["known"] as Array).size() >= TESTS.size():
+			return true
+	return false
+
+
+## Part of a file the player knows. Designation and class show after two tests.
+func display_name(slot: int) -> String:
+	var h: Dictionary = held[slot]
+	var a: Dictionary = ANOMALIES[int(h["idx"])]
+	var n := (h["known"] as Array).size()
+	if n >= TESTS.size():
+		return "SCP-%s  \"%s\"" % [a["id"], a["name"]]
+	if n >= 2:
+		return "SCP-%s" % a["id"]
+	return "Unknown Anomaly #%d" % (slot + 1)
+
+
+func object_class(slot: int) -> String:
+	var h: Dictionary = held[slot]
+	return String(ANOMALIES[int(h["idx"])]["class"]) if (h["known"] as Array).size() >= 2 else "UNCLASSIFIED"
+
+
+func to_dict() -> Dictionary:
+	return {"held": held.duplicate(true), "current": current.duplicate(), "points": project_points.duplicate(),
+		"done": done.duplicate(), "active": active_project, "delivered": _delivered}
+
+
+func load_dict(d: Dictionary) -> void:
+	held = []
+	for h: Dictionary in d.get("held", []):
+		var known: Array = []
+		for k in h.get("known", []):
+			known.append(int(k))
+		held.append({"idx": int(h.get("idx", 0)), "known": known})
+	current = d.get("current", {})
+	if not current.has("test") or not current.has("slot"):
+		current = {}
+	project_points = d.get("points", {})
+	done = d.get("done", [])
+	active_project = String(d.get("active", ""))
+	_delivered = int(d.get("delivered", held.size()))
+	changed.emit()
+
+
+# ---------------------------------------------------------------- deliveries
+
+## Called when the map changes: one new anomaly per operational containment cell.
+func check_deliveries(ready_cells: int) -> void:
+	while _delivered < ready_cells and _delivered < ANOMALIES.size():
+		deliver()
+
+
+func deliver() -> bool:
+	var free: Array[int] = []
+	for i in ANOMALIES.size():
+		var taken := false
+		for h: Dictionary in held:
+			if int(h["idx"]) == i:
+				taken = true
+		if not taken:
+			free.append(i)
+	if free.is_empty():
+		return false
+	held.append({"idx": free[_rng.randi() % free.size()], "known": []})
+	_delivered += 1
+	notify.emit("An unknown anomaly has arrived at the site. Open Research (T) to test it.", Color(0.95, 0.75, 0.3))
+	changed.emit()
+	return true
+
+
+# ---------------------------------------------------------------- tests
+
+func researchers() -> int:
+	return game.staff.count(Defs.Role.RESEARCHER) if game and game.staff else 0
+
+
+func dclass_count() -> int:
+	return game.staff.count(Defs.Role.DCLASS) if game and game.staff else 0
+
+
+## Why a test can't start (empty = it can).
+func test_blocker(slot: int, test: int) -> String:
+	if not current.is_empty():
+		return "Another test is running"
+	if researchers() == 0:
+		return "Needs at least one Researcher"
+	if (held[slot]["known"] as Array).has(test):
+		return "Already done"
+	if TESTS[test]["dclass"] and dclass_count() == 0:
+		return "Needs a D-Class"
+	return ""
+
+
+func start_test(slot: int, test: int) -> bool:
+	if test_blocker(slot, test) != "":
+		return false
+	current = {"slot": slot, "test": test, "progress": 0.0}
+	notify.emit("Test started: %s on %s" % [TESTS[test]["name"], display_name(slot)], Color(0.8, 0.85, 0.9))
+	changed.emit()
+	return true
+
+
+## Seconds left for the running test (more researchers work faster).
+func test_time_left() -> float:
+	if current.is_empty():
+		return 0.0
+	var t: float = TESTS[int(current["test"])]["time"]
+	return (1.0 - float(current["progress"])) * t / _test_speed()
+
+
+func _test_speed() -> float:
+	return 1.0 + 0.5 * float(maxi(researchers() - 1, 0))
+
+
+func _finish_test() -> void:
+	var slot := int(current["slot"])
+	var test := int(current["test"])
+	current = {}
+	var h: Dictionary = held[slot]
+	var a: Dictionary = ANOMALIES[int(h["idx"])]
+	(h["known"] as Array).append(test)
+	notify.emit("Test complete: %s. File updated for %s." % [TESTS[test]["name"], display_name(slot)],
+		Color(0.55, 0.85, 0.5))
+	if test == Test.EXPOSURE and game and game.staff:
+		var victim: Person = game.staff.random_of(Defs.Role.DCLASS)
+		if victim:
+			if a["lethal"]:
+				game.staff.kill(victim, "%s died during the exposure test" % victim.name)
+			elif _rng.randf() < float(a["panic"]) + 0.1:
+				game.staff.go_rogue(victim)
+	if (h["known"] as Array).size() >= TESTS.size():
+		notify.emit("SCP-%s fully documented: \"%s\" (%s)" % [a["id"], a["name"], a["class"]], Color(0.95, 0.75, 0.3))
+	changed.emit()
+
+
+# ---------------------------------------------------------------- projects
+
+func project(id: String) -> Dictionary:
+	for p: Dictionary in PROJECTS:
+		if p["id"] == id:
+			return p
+	return {}
+
+
+func project_blocker(id: String) -> String:
+	var p := project(id)
+	if done.has(id):
+		return "Completed"
+	if p["needs"] != "" and not documented(p["needs"]):
+		return "Requires SCP-%s to be fully documented" % p["needs"]
+	return ""
+
+
+func start_project(id: String) -> bool:
+	if project_blocker(id) != "":
+		return false
+	active_project = id
+	changed.emit()
+	return true
+
+
+## Points per second from employees at work (idle ones help a little).
+func project_rate() -> float:
+	if game == null or game.staff == null:
+		return 0.0
+	var r := 0.0
+	for p: Person in game.staff.people:
+		if p.role != Defs.Role.EMPLOYEE:
+			continue
+		var working := p.activity in ["Doing paperwork", "Typing up memos", "Filing documents"]
+		r += 1.0 if working else 0.25
+	return r
+
+
+func _process(delta: float) -> void:
+	if not current.is_empty():
+		if researchers() == 0:
+			return
+		var t: float = TESTS[int(current["test"])]["time"]
+		current["progress"] = float(current["progress"]) + delta * _test_speed() / t
+		if float(current["progress"]) >= 1.0:
+			_finish_test()
+	if active_project != "":
+		var p := project(active_project)
+		var pts := float(project_points.get(active_project, 0.0)) + project_rate() * delta
+		project_points[active_project] = pts
+		if pts >= float(p["cost"]):
+			done.append(active_project)
+			notify.emit("Research complete: %s" % p["name"], Color(0.55, 0.85, 0.5))
+			_apply(active_project)
+			active_project = ""
+			changed.emit()
+
+
+## Effects that need refreshing when a project completes or a save loads.
+func _apply(_id: String) -> void:
+	Defs.generator_bonus = 0.5 if done.has("generators") else 0.0
+	if game:
+		game._after_change()
+		game.hud.set_subtypes(game._subtype_options(game.tool), game.subtype)
+
+
+func reapply() -> void:
+	_apply("")

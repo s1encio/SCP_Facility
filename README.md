@@ -64,6 +64,7 @@ You lay floors, raise walls, install doors and zone rooms, then keep the site ru
 | `9` | Furniture tool (pick an item from the picture buttons) |
 | `R` | Rotate furniture a quarter turn |
 | `G` | Toggle grid |
+| `T` | Open/close the Research window |
 | `F3` | Show/hide the debug panel (when Debug mode is on in Settings) |
 | `F5` | Save (in game) |
 
@@ -116,7 +117,24 @@ Obstacles block building until you clear them with **Erase → Clear** ($40 per 
 - Everyone finds their own way around walls and furniture. Doors only open when powered, and slide open as people walk through
 - Hover over someone (Inspect tool) for their personnel file: name, role, current activity and door access
 
-**Debug mode** (Settings > Debug): shows a debug panel in game (`F3` hides it) to set or add funds and spawn personnel. Pick a role and click the map; shift-click places several, right-click stops.
+**Jobs**
+- **Security Guards** shoot rogue D-Class on sight (line of sight, about 8 tiles) and sprint after ones they can't see
+- **D-Class** occasionally go rogue: they force standard, keycard and security doors and run for the edge of the map. A red marker shows who
+- **Janitors** clean the floors: tiles get dirty where people walk (faster in D-Class cells) and janitors go for the dirtiest spots nearby
+- **Employees** produce points for facility research while working
+
+**Research** (`T` or the RESEARCH button)
+- **SCP Research**: every operational Containment Cell brings an unknown anomaly to the site. Researchers run tests on it (Observation, Material Analysis, D-Class Exposure, Interview), and each test uncovers part of the redacted file. After two tests you learn its designation and class; after all four, the full file and containment procedures. More researchers work faster. Exposure tests need a D-Class and can kill them or make them go rogue
+- **Facility Research**: projects that employees work on: High-Output Generators (+50% power), Motion-Tracked Cameras (guards see farther), Industrial Floor Cleaner (janitors clean a wider area) and the SCP-106 Containment Box (needs SCP-106 fully documented; unlocks the box in the Furniture tool)
+- Anomaly summaries are paraphrased from the SCP Wiki, licensed CC BY-SA 3.0
+
+![SCP research](docs/research.png)
+
+![Facility research](docs/research_facility.png)
+
+![Escaped D-Class pursued by a guard](docs/combat.png)
+
+**Debug mode** (Settings > Debug): shows a debug panel in game (`F3` hides it) to set or add funds and spawn personnel. Events: make a D-Class go rogue, deliver an unknown SCP, dirty the floors. Pick a role and click the map; shift-click places several, right-click stops.
 
 ![Personnel at work](docs/personnel.png)
 

@@ -454,6 +454,54 @@ func _run(game: Node2D) -> void:
 	for pp in st.people:
 		check(pf.walls[pf.idx(pp.cell())] == 0, "%s is not stuck inside a wall" % pp.name)
 
+	print("Guards, dirt, research:")
+	st.reset()
+	var gd2 := st.spawn(Defs.Role.GUARD, 0, Vector2i(12, 21))
+	var dc := st.spawn(Defs.Role.DCLASS, 0, Vector2i(20, 21))
+	st.go_rogue(dc)
+	check(dc.rogue, "D-Class went rogue")
+	check(not st.find_path(dc, Vector2i(15, 16)).is_empty(), "rogue D-Class can force doors")
+	for _i in 1200:
+		st._process(1.0 / 30.0)
+	check(st.count(Defs.Role.DCLASS) == 0, "guard shot the escaping D-Class (%s)" % gd2.activity)
+	st.reset()
+	var jan := st.spawn(Defs.Role.JANITOR, 0, Vector2i(12, 21))
+	var dirty_i := pf.idx(Vector2i(18, 21))
+	st.dirt[0] = {dirty_i: 0.9}
+	for _i in 900:
+		st._process(1.0 / 30.0)
+	check(float(st.dirt[0].get(dirty_i, 0.0)) < 0.3, "janitor cleaned the dirty floor (%s)" % jan.activity)
+	var rs: Research = game.research
+	rs.load_dict({})
+	check(rs.deliver(), "an unknown anomaly was delivered")
+	check(rs.display_name(0).begins_with("Unknown"), "its file starts redacted")
+	check(rs.test_blocker(0, Research.Test.OBSERVE) != "", "tests need a researcher")
+	st.spawn(Defs.Role.RESEARCHER, 0, Vector2i(14, 21))
+	check(rs.start_test(0, Research.Test.OBSERVE), "observation test started")
+	for _i in 60:
+		rs._process(1.0)
+	check((rs.held[0]["known"] as Array).has(Research.Test.OBSERVE), "observation revealed a fact")
+	check(rs.test_blocker(0, Research.Test.EXPOSURE) != "", "exposure needs a D-Class")
+	st.spawn(Defs.Role.DCLASS, 0, Vector2i(22, 25))
+	check(rs.start_test(0, Research.Test.EXPOSURE), "exposure test started")
+	for _i in 60:
+		rs._process(1.0)
+	check(rs.display_name(0).begins_with("SCP-"), "two tests reveal the designation (%s)" % rs.display_name(0))
+	check(rs.project_blocker("box106") != "" or rs.documented("106"), "SCP-106 box locked until 106 is documented")
+	st.spawn(Defs.Role.EMPLOYEE, 0, Vector2i(16, 21))
+	check(rs.start_project("generators"), "generator project started")
+	rs.project_points["generators"] = 119.9
+	rs._process(1.0)
+	check(rs.is_done("generators") and Defs.generator_output() == 60, "high-output generators give 60 power")
+	var rsave := rs.to_dict()
+	rs.load_dict({})
+	rs.load_dict(rsave)
+	check(rs.is_done("generators") and rs.held.size() == 1, "research survives save/load")
+	rs.load_dict({})
+	rs.reapply()
+	check(Defs.generator_output() == 40, "bonus cleared for a new game")
+	st.reset()
+
 	print("Map mode:")
 	game.select_tool(T.INSPECT)
 	game.set_zones_view(false)

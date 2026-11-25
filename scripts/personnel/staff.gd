@@ -9,6 +9,7 @@ extends Node2D
 ## walk through them.
 
 signal changed
+signal alert(text: String)
 
 const DOOR_OPEN_SPEED := 3.5
 const DOOR_CLOSE_SPEED := 2.0
@@ -26,6 +27,12 @@ var _door_want := {}                  ## level -> {cell index: true}, rebuilt ev
 var _wet := []                        ## [{level, pos, age}]
 var _tex := {}
 var _goal := {}                       ## person id -> {"activity", "duration", "look"}
+var dirt := {}                        ## level -> {cell index: 0..1}
+var _blood := []                      ## [{level, pos, r, seed}]
+var _shots := []                      ## [{level, from, to, t}]
+const ROGUE_DOORS := [Defs.Door.STANDARD, Defs.Door.KEYCARD, Defs.Door.SECURITY]
+const SIGHT := 8.0
+const ROGUE_CHANCE := 1.0 / 900.0     ## per D-Class per second
 
 
 func _ready() -> void:
@@ -49,12 +56,14 @@ func reset() -> void:
 	_door_open.clear()
 	_wet.clear()
 	_goal.clear()
+	_blood.clear()
+	_shots.clear()
 	hovered = null
 	next_id = 1
 	changed.emit()
 
 
-func walkable(f: Facility, c: Vector2i, role: int) -> bool:
+func walkable(f: Facility, c: Vector2i, role: int, rogue: bool = false) -> bool:
 	if not f.in_bounds(c) or f.is_blocked(c):
 		return false
 	var i := f.idx(c)
@@ -69,13 +78,13 @@ func walkable(f: Facility, c: Vector2i, role: int) -> bool:
 			return false
 	var d := int(f.doors[i])
 	if d != 0:
-		var allowed: Array = Defs.ROLES[role]["doors"]
+		var allowed: Array = ROGUE_DOORS if rogue else Defs.ROLES[role]["doors"]
 		return allowed.has(d) and f.power_state[i] == 1
 	return true
 
 
-func _grid(level: int, role: int) -> AStarGrid2D:
-	var key := "%d:%d" % [level, role]
+func _grid(level: int, role: int, rogue: bool = false) -> AStarGrid2D:
+	var key := "%d:%d:%s" % [level, role, rogue]
 	if _grids.has(key):
 		return _grids[key]
 	var f: Facility = _levels()[level]
@@ -89,7 +98,7 @@ func _grid(level: int, role: int) -> AStarGrid2D:
 	for y in f.height:
 		for x in f.width:
 			var c := Vector2i(x, y)
-			if not walkable(f, c, role):
+			if not walkable(f, c, role, rogue):
 				g.set_point_solid(c, true)
 	_grids[key] = g
 	return g
@@ -100,7 +109,7 @@ func find_path(p: Person, to: Vector2i) -> Array[Vector2i]:
 	var f: Facility = _levels()[p.level]
 	if not f.in_bounds(to):
 		return out
-	var g := _grid(p.level, p.role)
+	var g := _grid(p.level, p.role, p.rogue)
 	var from := p.cell()
 	if not g.is_in_boundsv(from) or g.is_point_solid(to):
 		return out
@@ -162,6 +171,33 @@ func count(role: int = -1) -> int:
 	return n
 
 
+func random_of(role: int) -> Person:
+	var pool: Array[Person] = []
+	for p in people:
+		if p.role == role:
+			pool.append(p)
+	return pool[_rng.randi() % pool.size()] if not pool.is_empty() else null
+
+
+func kill(p: Person, msg: String) -> void:
+	_blood.append({"level": p.level, "pos": p.pos, "r": _rng.randf_range(0.3, 0.45), "seed": _rng.randi()})
+	if _blood.size() > 80:
+		_blood.pop_front()
+	remove(p)
+	alert.emit(msg)
+
+
+func go_rogue(p: Person) -> void:
+	if p.role != Defs.Role.DCLASS or p.rogue:
+		return
+	p.rogue = true
+	p.path.clear()
+	p.wait = 0.0
+	_goal.erase(p.id)
+	alert.emit("%s has gone rogue and is trying to escape!" % p.name)
+	changed.emit()
+
+
 func person_at(world: Vector2, level: int) -> Person:
 	var tp := world / float(Defs.TILE)
 	var best: Person = null
@@ -203,7 +239,7 @@ func _plan(p: Person) -> void:
 	var goal := {}
 	match p.role:
 		Defs.Role.DCLASS:
-			goal = _goal_dclass(p)
+			goal = _goal_escape(p) if p.rogue else _goal_dclass(p)
 		Defs.Role.RESEARCHER:
 			goal = _goal_furniture(p, {
 				Defs.Furn.LAB_BENCH: "Running experiments", Defs.Furn.COMPUTER: "Analysing data",
@@ -244,8 +280,16 @@ func _arrive(p: Person) -> void:
 		var look := Vector2(goal["look"]) + Vector2(0.5, 0.5) - p.pos
 		if look.length() > 0.01:
 			p.facing = look.normalized()
-	if p.role == Defs.Role.JANITOR and p.activity.begins_with("Mopping"):
+	if p.role == Defs.Role.JANITOR and (p.activity.begins_with("Mopping") or p.activity.begins_with("Cleaning")):
 		_wet.append({"level": p.level, "pos": p.pos, "age": 0.0, "r": _rng.randf_range(0.45, 0.7)})
+		var r := 2 if game.research and game.research.is_done("mop") else 1
+		var d: Dictionary = dirt.get(p.level, {})
+		var f: Facility = _levels()[p.level]
+		for dy in range(-r, r + 1):
+			for dx in range(-r, r + 1):
+				var q := p.cell() + Vector2i(dx, dy)
+				if f.in_bounds(q):
+					d.erase(f.idx(q))
 	_goal.erase(p.id)
 
 
@@ -319,8 +363,46 @@ func _goal_furniture(p: Person, kinds: Dictionary, zones: Array, coffee: float, 
 	return {}
 
 
+## Runs for a far-away spot, ideally toward the edge of the map (the way out).
+func _goal_escape(p: Person) -> Dictionary:
+	var f: Facility = _levels()[p.level]
+	for _i in 20:
+		var c := Vector2i(_rng.randi_range(0, f.width - 1), _rng.randi_range(0, f.height - 1))
+		if _rng.randf() < 0.5:
+			c.x = 1 if _rng.randf() < 0.5 else f.width - 2
+		if c.distance_to(p.cell()) < 10.0 or not walkable(f, c, p.role, true) or f.doors[f.idx(c)] != 0:
+			continue
+		var g := _try_target(p, c, {"activity": "Hiding", "duration": _rng.randf_range(2, 4), "walk": "ESCAPING"})
+		if not g.is_empty():
+			return g
+	var w := _goal_wander(p, 8)
+	if not w.is_empty():
+		w["walk"] = "ESCAPING"
+		w["activity"] = "Looking for a way out"
+	return w
+
+
 func _goal_janitor(p: Person) -> Dictionary:
 	var f: Facility = _levels()[p.level]
+	# The dirtiest floor nearby first
+	var d: Dictionary = dirt.get(p.level, {})
+	var best := -1
+	var best_score := 0.0
+	for i in d:
+		var v: float = d[i]
+		if v < 0.3:
+			continue
+		var c := Vector2i(i % f.width, i / f.width)
+		var score := v - c.distance_to(p.cell()) * 0.02
+		if score > best_score:
+			best_score = score
+			best = i
+	if best >= 0:
+		var target := Vector2i(best % f.width, best / f.width)
+		var g := _try_target(p, nearest_walkable(f, target, p.role, 2),
+			{"activity": "Cleaning a dirty floor", "duration": _rng.randf_range(3, 5)})
+		if not g.is_empty():
+			return g
 	for _i in 12:
 		var c := p.cell() + Vector2i(_rng.randi_range(-12, 12), _rng.randi_range(-12, 12))
 		if f.in_bounds(c) and f.floors[f.idx(c)] != 0 and walkable(f, c, p.role) and f.doors[f.idx(c)] == 0:
@@ -381,13 +463,30 @@ func _process(delta: float) -> void:
 	for wspot: Dictionary in _wet:
 		wspot["age"] = float(wspot["age"]) + delta
 	_wet = _wet.filter(func(wspot: Dictionary) -> bool: return float(wspot["age"]) < WET_SPOT_LIFE)
+	for sh: Dictionary in _shots:
+		sh["t"] = float(sh["t"]) - delta
+	_shots = _shots.filter(func(sh: Dictionary) -> bool: return float(sh["t"]) > 0.0)
 	queue_redraw()
 
 
 func _update_person(p: Person, delta: float) -> void:
 	var f: Facility = _levels()[p.level]
+	if p.role == Defs.Role.DCLASS and not p.rogue and _rng.randf() < delta * ROGUE_CHANCE:
+		go_rogue(p)
+	if p.role == Defs.Role.GUARD and _guard_combat(p, delta):
+		return
+	# Floors get dirty where people walk (and in D-Class cells)
+	var ci0 := f.idx(p.cell()) if f.in_bounds(p.cell()) else -1
+	if ci0 >= 0 and f.floors[ci0] != 0:
+		var amt := delta * (0.02 if p.moving else 0.0)
+		if p.role == Defs.Role.DCLASS:
+			amt += delta * 0.006
+		if amt > 0.0:
+			if not dirt.has(p.level):
+				dirt[p.level] = {}
+			dirt[p.level][ci0] = minf(1.0, float(dirt[p.level].get(ci0, 0.0)) + amt)
 	# Something got built on top of them: step aside
-	if not walkable(f, p.cell(), p.role) and f.doors[f.idx(p.cell())] == 0:
+	if not walkable(f, p.cell(), p.role, p.rogue) and f.doors[f.idx(p.cell())] == 0:
 		var q := nearest_walkable(f, p.cell(), p.role, 8)
 		if q.x >= 0:
 			p.pos = Vector2(q) + Vector2(0.5, 0.5)
@@ -399,7 +498,7 @@ func _update_person(p: Person, delta: float) -> void:
 			_plan(p)
 		return
 	var next: Vector2i = p.path[0]
-	if not walkable(f, next, p.role):
+	if not walkable(f, next, p.role, p.rogue):
 		# Door lost power, wall went up...: stop and think again
 		p.path.clear()
 		p.moving = false
@@ -420,6 +519,10 @@ func _update_person(p: Person, delta: float) -> void:
 	var to := target - p.pos
 	var dist := to.length()
 	var speed: float = Defs.ROLES[p.role]["speed"]
+	if p.rogue:
+		speed *= 1.3
+	elif p.role == Defs.Role.GUARD and p.activity.begins_with("Pursuing"):
+		speed *= 1.6      # sprinting after an escapee
 	var step := speed * delta
 	p.moving = true
 	p.walk_phase += delta * speed * 7.0
@@ -431,6 +534,64 @@ func _update_person(p: Person, delta: float) -> void:
 			_arrive(p)
 	else:
 		p.pos += to / dist * step
+
+
+## Guards: shoot rogue D-Class they can see, otherwise chase the nearest one.
+## Returns true while the guard is busy fighting (skips normal movement).
+func _guard_combat(p: Person, delta: float) -> bool:
+	p.shoot_cd -= delta
+	p.scan_t -= delta
+	var sight := SIGHT * (1.5 if game.research and game.research.is_done("cameras") else 1.0)
+	var target: Person = null
+	var nearest: Person = null
+	var nd := INF
+	for q in people:
+		if not q.rogue or q.level != p.level:
+			continue
+		var d := p.pos.distance_to(q.pos)
+		if d < nd:
+			nd = d
+			nearest = q
+		if d <= sight and _line_of_sight(_levels()[p.level], p.pos, q.pos, p.level):
+			if target == null or d < p.pos.distance_to(target.pos):
+				target = q
+	if target:
+		p.moving = false
+		p.path.clear()
+		_goal.erase(p.id)
+		_turn(p, target.pos - p.pos, delta * 2.0)
+		p.activity = "Engaging %s" % target.name
+		if p.shoot_cd <= 0.0:
+			p.shoot_cd = 0.55
+			_shots.append({"level": p.level, "from": p.pos, "to": target.pos, "t": 0.12})
+			if _rng.randf() < 0.6:
+				target.hp -= 1
+				if target.hp <= 0:
+					kill(target, "%s neutralised the escaping %s" % [p.name, target.name])
+		return true
+	if nearest and p.scan_t <= 0.0:
+		p.scan_t = 0.8
+		var path := find_path(p, nearest.cell())
+		if not path.is_empty():
+			p.path = path
+			_goal[p.id] = {"activity": "Searching for %s" % nearest.name, "duration": 1.0}
+			p.activity = "Pursuing %s" % nearest.name
+	return false
+
+
+func _line_of_sight(f: Facility, a: Vector2, b: Vector2, level: int) -> bool:
+	var steps := int(a.distance_to(b) * 4.0) + 1
+	for i in range(1, steps):
+		var q := a.lerp(b, float(i) / float(steps))
+		var c := Vector2i(floori(q.x), floori(q.y))
+		if not f.in_bounds(c):
+			return false
+		var ci := f.idx(c)
+		if f.walls[ci] != 0 or f.terrain[ci] == Defs.Terrain.OBSTACLE:
+			return false
+		if f.doors[ci] != 0 and _door_amount(level, ci) < 0.5:
+			return false
+	return true
 
 
 func _turn(p: Person, dir: Vector2, delta: float) -> void:
@@ -518,6 +679,33 @@ func _draw() -> void:
 	var t := float(Defs.TILE)
 	var lvl: int = game.level
 	var f: Facility = _levels()[lvl]
+	# Grime on dirty floors: a few irregular smudges per tile
+	var dl: Dictionary = dirt.get(lvl, {})
+	for i in dl:
+		var v: float = dl[i]
+		if v < 0.12:
+			continue
+		var cc := Vector2(i % f.width, i / f.width) * t
+		var h := int(i) * 2654435761
+		for k in 3:
+			var hx := float((h >> (k * 5)) & 31) / 31.0
+			var hy := float((h >> (k * 5 + 15)) & 31) / 31.0
+			var pos := cc + Vector2(hx, hy) * t * 0.8 + Vector2(t, t) * 0.1
+			draw_set_transform(pos, hx * 3.0, Vector2(1.0, 0.6))
+			draw_circle(Vector2.ZERO, t * (0.16 + 0.12 * hy), Color(0.22, 0.17, 0.1, 0.3 * v))
+		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+	# Blood where someone was shot
+	for bl: Dictionary in _blood:
+		if int(bl["level"]) != lvl:
+			continue
+		var bc := Vector2(bl["pos"]) * t
+		var br := float(bl["r"]) * t
+		var bseed := int(bl["seed"])
+		draw_circle(bc, br, Color(0.35, 0.03, 0.03, 0.85))
+		for k in 6:
+			var ang := float((bseed >> k) & 63) / 63.0 * TAU
+			var dd := br * (0.7 + float((bseed >> (k + 6)) & 15) / 15.0 * 0.6)
+			draw_circle(bc + Vector2.from_angle(ang) * dd, br * 0.25, Color(0.32, 0.02, 0.02, 0.8))
 	# Wet floor where the janitor mopped
 	for wspot: Dictionary in _wet:
 		if int(wspot["level"]) != lvl:
@@ -559,6 +747,12 @@ func _draw() -> void:
 		else:
 			draw_circle(Vector2(0, -t * 0.4), t * 0.25, Defs.ROLES[p.role]["color"])
 		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+		if p.rogue:
+			# Red alert marker above escaping D-Class
+			var mk := c + Vector2(0, -t * 1.0)
+			draw_circle(mk, t * 0.11, Color(0.8, 0.08, 0.06, 0.9))
+			draw_rect(Rect2(mk + Vector2(-t * 0.015, -t * 0.07), Vector2(t * 0.03, t * 0.08)), Color.WHITE)
+			draw_rect(Rect2(mk + Vector2(-t * 0.015, t * 0.03), Vector2(t * 0.03, t * 0.03)), Color.WHITE)
 		if p == hovered:
 			var rc: Color = Defs.ROLES[p.role]["color"]
 			var g2 := c + Vector2(0, t * 0.2)
@@ -572,3 +766,11 @@ func _draw() -> void:
 				for q in p.path:
 					pts.append((Vector2(q) + Vector2(0.5, 0.5)) * t)
 				draw_polyline(pts, Color(rc.r, rc.g, rc.b, 0.45), 2.0)
+	for sh: Dictionary in _shots:
+		if int(sh["level"]) != lvl:
+			continue
+		var a2 := clampf(float(sh["t"]) / 0.12, 0.0, 1.0)
+		var from := Vector2(sh["from"]) * t + Vector2(0, -t * 0.35)
+		var to := Vector2(sh["to"]) * t + Vector2(0, -t * 0.35)
+		draw_line(from, to, Color(1.0, 0.85, 0.4, 0.8 * a2), 2.0)
+		draw_circle(from + (to - from).normalized() * t * 0.3, t * 0.12 * a2, Color(1.0, 0.9, 0.5, 0.9 * a2))

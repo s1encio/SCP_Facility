@@ -812,7 +812,7 @@ func _draw_power(ci: CanvasItem, alpha: float) -> void:
 			var a := Vector2i(i % w, i / w)
 			var r := Rect2(Vector2(a) * t, Vector2(t, t) * Defs.GENERATOR_SIZE)
 			ci.draw_rect(r, Color(1.0, 0.75, 0.2, alpha), false, 2.0)
-			_draw_small_text(ci, "+%d" % Defs.GENERATOR_OUTPUT, r.get_center(), t * 0.8, Color(1.0, 0.85, 0.3, alpha), UiStyle.FONT_HEAD)
+			_draw_small_text(ci, "+%d" % Defs.generator_output(), r.get_center(), t * 0.8, Color(1.0, 0.85, 0.3, alpha), UiStyle.FONT_HEAD)
 
 
 ## A door leaf: worn metal with a lit top edge, dark bottom edge and grime.
