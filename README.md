@@ -107,6 +107,7 @@ Obstacles block building until you clear them with **Erase → Clear** ($40 per 
 - Switch levels with `PgUp`/`PgDn` or the level buttons in the toolbar
 
 **Personnel** (first version, spawned from the debug panel for now)
+- Outfits follow the SCP:CB look: D-Class in ochre button shirts, Researchers in white suit jackets with a tie and pinstripe trousers, Janitors in light-blue work shirts, Guards in black tactical gear with a green-visored helmet
 - **D-Class**: stay in their D-Class cell (pacing, lying on the cot, using the toilet). They can't open any door
 - **Researchers**: work at lab benches, computers and desks in labs and offices, and take breaks at vending machines and water coolers. Open standard, keycard and containment doors
 - **Janitors**: wander the facility mopping floors (the wet patches dry after a while). Open standard and keycard doors
