@@ -11,6 +11,12 @@ You lay floors, raise walls, install doors and zone rooms, then keep the site ru
 
 ![Building in the Swiss Alps](docs/screenshot.png)
 
+![The Example Site (main menu > Example Site)](docs/example_site.png)
+
+![Build preview card: a live picture and stats of the option you hover or pick](docs/preview_door.png)
+
+![Personnel office: hiring, wages and the daily budget](docs/staff_office.png)
+
 ![Close-up of rooms](docs/closeup.png)
 
 ![Furnished lab and office](docs/furniture.png)
@@ -65,10 +71,20 @@ You lay floors, raise walls, install doors and zone rooms, then keep the site ru
 | `R` | Rotate furniture a quarter turn |
 | `G` | Toggle grid |
 | `T` | Open/close the Research window |
+| `P` | Open/close the Personnel office (hire / dismiss staff) |
+| `Space` | Pause / resume the simulation (building still works while paused) |
+| `+` / `-` | Simulation speed: normal, fast, fastest |
 | `F3` | Show/hide the debug panel (when Debug mode is on in Settings) |
 | `F5` | Save (in game) |
 
-## Current features (v0.2)
+## Current features (v0.3)
+
+**New in v0.3**
+- **Build preview card** (bottom right): pick or hover any floor, wall, door, lift, power item, zone or furniture and a live picture of it appears, rendered by the real game renderer on a small sample room, with its cost, size, strength, power use and a description. Furniture previews follow `R` rotation
+- **Example Site** in the main menu: a ready-made, two-level, powered and furnished site in the Swiss Alps with a starting crew, D-Class below and anomalies waiting to be researched
+- **Day clock and simulation speed**: the top bar shows the day and time; pause (`Space`), normal, fast and fastest (`+`/`-` or the buttons). People, research and the clock all follow the speed; building is always allowed
+- **Budget**: at midnight the Foundation pays a grant ($1,500 base, +$120 per operational room, +$250 per anomaly held, +$900 per fully documented anomaly) and the site pays its wages. The day's report shows in the message line and the Personnel office. Negative funds draw the O5 Council's attention
+- **Personnel office** (`P` or STAFF): hire and dismiss D-Class, Researchers, Janitors, Security Guards and Employees, each with a hiring fee and a daily wage. New staff arrive by the surface personnel lift (or the nearest floor); D-Class are delivered to a containment cell, preferring one with a cot
 
 **Look and feel**
 - Bleak terminal-style menus: bone-white text on near-black, warning red, hazard stripes
@@ -78,7 +94,7 @@ You lay floors, raise walls, install doors and zone rooms, then keep the site ru
 - Procedural sound, no audio files: facility hum, ventilation rumble, distant metallic thuds, terminal blips on buttons
 
 **Menus**
-- Main menu: New Facility, Load Save, Settings, Exit
+- Main menu: New Facility, Example Site, Load Save, Settings, Exit
 - New Facility: world map with 7 site locations, each with its own budget, map size and terrain, plus a terrain survey preview you can reroll
 - Load Save: one save slot per site name, with delete
 - Settings (saved to `user://settings.cfg`): fullscreen, VSync, volume, camera pan speed, edge scrolling, grid
@@ -217,7 +233,10 @@ scripts/world_view.gd     renders the facility (feeds the shader, draws doors/la
 shaders/facility.gdshader procedural terrain, water, floors, walls, shadows
 scripts/overlay.gd        draws build previews and the hover cursor
 scripts/facility_camera.gd  pan/zoom camera
-scripts/hud.gd            UI, built in code
+scripts/hud.gd            UI, built in code (toolbar, preview card, clock and speed controls)
+scripts/ui/build_preview.gd  live preview of a build option (a WorldView on a tiny sample facility)
+scripts/ui/staff_panel.gd    Personnel office window
+scripts/example_site.gd   the ready-made Example Site (also used by tests/screenshot.gd)
 tests/smoke_test.gd       headless gameplay test
 tests/screenshot.gd       renders a demo facility to a PNG
 ```
@@ -236,14 +255,16 @@ godot --headless --path . --script res://tests/smoke_test.gd
 - [x] Underground sublevel with excavation, lifts between levels
 - [x] Personnel and freight lifts, 9 wall types, 5 floor types, 3-wide containment gates
 - [x] Electricity: generators, cables, lamps, overloads, lighting, Power map mode
-- [ ] Staff and D-class agents with pathfinding through doors
+- [x] Staff and D-class agents with pathfinding through doors
+- [x] Hiring, wages, daily Foundation grant, day clock and simulation speed
+- [x] Example site, build preview cards
 - [ ] Needs and schedules (sleep, food, shifts)
 - [ ] First SCP: containment requirements, breach conditions, breach events
-- [ ] Furniture/objects (containment equipment, desks, beds)
-- [ ] Funding from O5 Council based on research output and containment record
+- [x] Furniture/objects (containment equipment, desks, beds)
+- [x] Funding from O5 Council based on research output and containment record
 - [x] Procedural shader graphics: natural terrain, animated water, lit rocks/trees/ice, textured floors, walls with shadows
 - [x] Terminal-style UI, boot sequence, screen effects, procedural ambience
-- [ ] Furniture and character sprites
+- [x] Furniture and character sprites
 
 ## Custom logo
 

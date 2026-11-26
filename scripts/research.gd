@@ -308,6 +308,8 @@ func project_rate() -> float:
 
 
 func _process(delta: float) -> void:
+	if game and game.get("sim_speed") != null:
+		delta *= float(game.get("sim_speed"))
 	if not current.is_empty():
 		if researchers() == 0:
 			return

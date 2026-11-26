@@ -13,6 +13,7 @@ const BOX_BG := Color(0.0, 0.0, 0.0, 0.72)
 const BOX_LINE := Color(0.86, 0.86, 0.84, 0.55)
 const WHITE := Color(0.9, 0.9, 0.87)
 const DIM := Color(0.55, 0.55, 0.53)
+const DANGER_DIM := Color(0.8, 0.35, 0.3)
 
 var _root: Control
 var _money_label: Label
@@ -42,6 +43,16 @@ var _message_time := 0.0
 var _power_meter: Meter
 var _rooms_meter: Meter
 var _glitch_time := 0.0
+var _speed_buttons: Array[Button] = []
+var _day_label: Label
+## Build preview card (bottom right): live picture + stats of the hovered/selected option
+var _card: PanelContainer
+var _card_title: Label
+var _card_pic: BuildPreview
+var _card_text: RichTextLabel
+var _card_selected: Dictionary = {}
+var _card_options: Array = []
+var _preview_rot := 0
 var _next_glitch := 25.0
 
 
@@ -111,6 +122,7 @@ func _ready() -> void:
 	_build_meters()
 	_build_info_panel()
 	_build_message()
+	_build_preview_card()
 	_cursor_label = Label.new()
 	_cursor_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_cursor_label.add_theme_font_override("font", UiStyle.FONT_TYPE)
@@ -177,8 +189,7 @@ func _process(delta: float) -> void:
 	if _message_time > 0.0:
 		_message_time -= delta
 		_message_label.modulate.a = clampf(_message_time / 1.5, 0.0, 1.0)
-	var t := Time.get_time_dict_from_system()
-	_clock.text = "%02d:%02d:%02d" % [t["hour"], t["minute"], t["second"]]
+
 
 
 ## Brief interference on the HUD (and the screen overlay, if present).
@@ -235,11 +246,34 @@ func _build_top_bar() -> void:
 	sep.custom_minimum_size = Vector2(1, 18)
 	sep.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	fr.add_child(sep)
-	_clock = UiStyle.label("", 14, DIM, UiStyle.FONT_TYPE)
+	_day_label = UiStyle.label("DAY 1", 14, WHITE, UiStyle.FONT_TYPE_BOLD)
+	fr.add_child(_day_label)
+	_clock = UiStyle.label("06:00", 14, DIM, UiStyle.FONT_TYPE)
 	fr.add_child(_clock)
 	row.add_child(funds)
 
-	for pair: Array in [["Research", "research"], ["Undo", "undo"], ["Save", "save"], ["Menu", "menu"]]:
+	# Simulation speed: pause / normal / fast / fastest
+	var speeds := HBoxContainer.new()
+	speeds.add_theme_constant_override("separation", 2)
+	speeds.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	var sgroup := ButtonGroup.new()
+	var glyphs := ["II", ">", ">>", ">>>"]
+	var tips := ["Pause  [Space]", "Normal speed  [-]", "Fast  [+]", "Fastest  [+]"]
+	for i in glyphs.size():
+		var sb := Button.new()
+		sb.text = glyphs[i]
+		sb.tooltip_text = tips[i].to_upper()
+		sb.toggle_mode = true
+		sb.button_group = sgroup
+		sb.focus_mode = Control.FOCUS_NONE
+		sb.custom_minimum_size = Vector2(44, 36)
+		var idx := i
+		sb.pressed.connect(func() -> void: action_requested.emit("speed:%d" % idx))
+		speeds.add_child(sb)
+		_speed_buttons.append(sb)
+	row.add_child(speeds)
+
+	for pair: Array in [["Staff", "staff"], ["Research", "research"], ["Undo", "undo"], ["Save", "save"], ["Menu", "menu"]]:
 		var b := Button.new()
 		b.text = String(pair[0]).to_upper()
 		b.focus_mode = Control.FOCUS_NONE
@@ -479,6 +513,12 @@ func highlight_tool(tool: int) -> void:
 func set_subtypes(options: Array, selected: int) -> void:
 	for child in _sub_bar.get_children():
 		child.queue_free()
+	_card_selected = {}
+	_card_options = options
+	for opt: Dictionary in options:
+		if int(opt["id"]) == selected:
+			_card_selected = opt
+	_show_card(_card_selected)
 	# Name of the active tool, since the tool buttons are icon-only
 	_tool_title = _corner_label(_current_tool_name, 18, WHITE, UiStyle.FONT_TYPE_BOLD)
 	_tool_title.size_flags_vertical = Control.SIZE_SHRINK_CENTER
@@ -517,7 +557,10 @@ func set_subtypes(options: Array, selected: int) -> void:
 				ib.add_theme_stylebox_override(state, st)
 			var iid: int = opt["id"]
 			ib.button_pressed = iid == selected
-			ib.pressed.connect(func() -> void: subtype_selected.emit(iid))
+			ib.pressed.connect(func() -> void:
+				_card_selected = opt
+				subtype_selected.emit(iid))
+			_hook_card(ib, opt)
 			_sub_bar.add_child(ib)
 			continue
 		var b := Button.new()
@@ -549,11 +592,116 @@ func set_subtypes(options: Array, selected: int) -> void:
 		b.add_child(chip)
 		var id: int = opt["id"]
 		b.button_pressed = id == selected
-		b.pressed.connect(func() -> void: subtype_selected.emit(id))
+		b.pressed.connect(func() -> void:
+			_card_selected = opt
+			subtype_selected.emit(id))
+		_hook_card(b, opt)
 		_sub_bar.add_child(b)
 	var cyc := _corner_label("Q / E" + ("   R ROTATE" if options[0].get("icon") != null else ""), 12, DIM)
 	cyc.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_sub_bar.add_child(cyc)
+
+
+# ---------------------------------------------------------------- preview card
+
+func _build_preview_card() -> void:
+	_card = PanelContainer.new()
+	var s := UiStyle.box(Color(0, 0, 0, 0.78), BOX_LINE, 1, 10)
+	s.content_margin_top = 8
+	_card.add_theme_stylebox_override("panel", s)
+	_card.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
+	_card.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	_card.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	_card.offset_left = -300
+	_card.offset_right = -16
+	_card.offset_bottom = -16
+	_card.offset_top = -16
+	_card.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_card.visible = false
+	_root.add_child(_card)
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 6)
+	v.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_card.add_child(v)
+	_card_title = UiStyle.label("", 17, WHITE, UiStyle.FONT_TYPE_BOLD)
+	v.add_child(_card_title)
+	var frame := PanelContainer.new()
+	var fs := UiStyle.box(Color.BLACK, Color(1, 1, 1, 0.3), 1, 0)
+	frame.add_theme_stylebox_override("panel", fs)
+	frame.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	v.add_child(frame)
+	_card_pic = BuildPreview.new()
+	frame.add_child(_card_pic)
+	_card_text = RichTextLabel.new()
+	_card_text.bbcode_enabled = true
+	_card_text.fit_content = true
+	_card_text.scroll_active = false
+	_card_text.custom_minimum_size = Vector2(264, 0)
+	_card_text.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_card_text.add_theme_font_override("normal_font", UiStyle.FONT_TYPE)
+	_card_text.add_theme_font_override("bold_font", UiStyle.FONT_TYPE_BOLD)
+	_card_text.add_theme_font_size_override("normal_font_size", 13)
+	_card_text.add_theme_font_size_override("bold_font_size", 13)
+	v.add_child(_card_text)
+
+
+func _hook_card(b: Control, opt: Dictionary) -> void:
+	b.mouse_entered.connect(func() -> void: _show_card(opt))
+	b.mouse_exited.connect(func() -> void: _show_card(_card_selected))
+
+
+## Shows the picture and stats of a build option (hidden for options without a preview).
+func _show_card(opt: Dictionary) -> void:
+	if _card == null:
+		return
+	if opt.is_empty() or not opt.has("preview"):
+		_card.visible = false
+		return
+	_card.visible = true
+	_card_title.text = String(opt.get("title", opt["label"])).to_upper()
+	var pv: Array = opt["preview"]
+	_card_pic.show_item(pv[0], pv[1], _preview_rot if pv[0] == "furniture" else 0)
+	var t := ""
+	for row: Array in opt.get("stats", []):
+		t += "[color=#8c8c87]%s[/color]  [b]%s[/b]\n" % [String(row[0]).to_upper(), row[1]]
+	var desc := String(opt.get("desc", ""))
+	if desc != "":
+		t += "[color=#a9a9a3]%s[/color]" % desc
+	_card_text.text = t.strip_edges()
+
+
+## Points the card at the option with this id (when the variant changes from code or keys).
+func select_card(id: int) -> void:
+	for opt: Dictionary in _card_options:
+		if int(opt["id"]) == id:
+			_card_selected = opt
+	_show_card(_card_selected)
+
+
+func set_preview_rot(rot: int) -> void:
+	_preview_rot = rot
+	_show_card(_card_selected)
+
+
+## True while the preview card is up (tests/screenshots).
+func preview_visible() -> bool:
+	return _card != null and _card.visible
+
+
+## Game clock: day number and time of day.
+func set_clock(day: int, hour: int, minute: int) -> void:
+	_day_label.text = "DAY %d" % day
+	_clock.text = "%02d:%02d" % [hour, minute]
+	# Night shift: the clock turns red between 22:00 and 06:00
+	_clock.add_theme_color_override("font_color", DANGER_DIM if hour >= 22 or hour < 6 else DIM)
+
+
+## index into Defs.SIM_SPEEDS (0 = paused).
+func set_speed(index: int) -> void:
+	for i in _speed_buttons.size():
+		_speed_buttons[i].set_pressed_no_signal(i == index)
+	if index == 0:
+		flash("SIMULATION PAUSED  //  building still allowed", DIM)
 
 
 func set_site(site_name: String, location_name: String) -> void:

@@ -59,6 +59,17 @@ var _pending_people: Array = []
 var research: Research
 var research_panel: ResearchPanel
 var _pending_research := {}
+var staff_panel: StaffPanel
+
+## Simulation clock. sim_speed scales people, research and the day clock (0 = paused;
+## building still works while paused). day_time is the fraction of the current day.
+var sim_speed := 1.0
+var _speed_before_pause := 1.0
+var day := 1
+var day_time := Defs.DAY_START_HOUR / 24.0
+var last_report := {}
+var _pending_clock := {}
+var _build_example := false
 
 
 func _ready() -> void:
@@ -136,6 +147,14 @@ func _ready() -> void:
 	hud.add_child(research_panel)
 	research.reapply()
 
+	staff_panel = StaffPanel.new()
+	hud.add_child(staff_panel)
+	staff_panel.hire_requested.connect(func(r: int) -> void: hire(r))
+	staff_panel.fire_requested.connect(func(r: int) -> void: dismiss(r))
+	staff.changed.connect(_refresh_staff_panel)
+	_load_clock(_pending_clock)
+	set_sim_speed(1.0)
+
 	pause_menu = PauseMenu.new()
 	pause_menu.is_dirty = func() -> bool: return _dirty
 	pause_menu.save_requested.connect(func() -> void:
@@ -147,6 +166,10 @@ func _ready() -> void:
 	_apply_settings()
 	select_tool(Tool.INSPECT)
 	_on_facility_replaced()
+	if _build_example:
+		ExampleSite.build(self)
+		_dirty = true
+		welcome = "%s: an example site. Explore, hire staff (P), research the anomaly (T)." % site_name
 	hud.flash(welcome, UiStyle.ACCENT)
 	ScreenFX.set_intensity(0.45)
 
@@ -164,9 +187,11 @@ func _init_from_game_state() -> String:
 			site_name = String(data.get("site_name", "Site"))
 			_pending_people = data.get("personnel", [])
 			_pending_research = data.get("research", {})
+			_pending_clock = data.get("clock", {})
 			return "%s loaded. Welcome back, Site Director." % site_name
 	var opts := gs.pending_new
 	gs.pending_new = {}
+	_build_example = bool(opts.get("example", false))
 	var loc := Locations.get_location(String(opts.get("location", Locations.DEFAULT_ID)))
 	var surface := Facility.generate(loc, int(opts.get("seed", 1)))
 	_set_levels([surface, Facility.make_underground(surface)])
@@ -276,6 +301,7 @@ func _update_view_mode() -> void:
 func select_subtype(s: int) -> void:
 	subtype = s
 	_subtype_memory[tool] = s
+	hud.select_card(s)
 	_update_plan()
 
 
@@ -297,12 +323,17 @@ func _subtype_options(t: int) -> Array:
 			for k: int in Defs.FLOOR_ORDER:
 				var d: Dictionary = Defs.FLOORS[k]
 				out.append({"id": k, "label": d["name"], "color": d["color"],
-					"tooltip": "%s  $%d per tile.  Drag to fill a rectangle." % [d["name"], d["cost"]]})
+					"tooltip": "%s  $%d per tile.  Drag to fill a rectangle." % [d["name"], d["cost"]],
+					"preview": ["floor", k], "stats": [["Cost", "$%d / tile" % d["cost"]]],
+					"desc": "Drag to fill a rectangle."})
 		Tool.WALL:
 			for k: int in Defs.WALL_ORDER:
 				var d: Dictionary = Defs.WALLS[k]
 				out.append({"id": k, "label": String(d["name"]).replace(" Wall", ""), "color": d["color"],
-					"tooltip": "%s  $%d per tile, strength %d.\n%s\nDrag to build a rectangular outline (or a straight line)." % [d["name"], d["cost"], d["grade"], d["desc"]]})
+					"tooltip": "%s  $%d per tile, strength %d.\n%s\nDrag to build a rectangular outline (or a straight line)." % [d["name"], d["cost"], d["grade"], d["desc"]],
+					"preview": ["wall", k], "title": d["name"],
+					"stats": [["Cost", "$%d / tile" % d["cost"]], ["Strength", "%s" % "■".repeat(int(d["grade"])) + "□".repeat(maxi(0, 4 - int(d["grade"])))]],
+					"desc": "%s Drag to build an outline." % d["desc"]})
 		Tool.DOOR:
 			for k: int in Defs.DOOR_ORDER:
 				var d: Dictionary = Defs.DOORS[k]
@@ -312,13 +343,18 @@ func _subtype_options(t: int) -> Array:
 					tip = "Spans %d wall tiles. Click a straight wall at least %d tiles from a corner." % [width, width]
 				tip += "  Control: %s." % ("keycard reader" if d["control"] == "keycard" else "push button")
 				out.append({"id": k, "label": "%s  $%d" % [d["name"], int(d["cost"]) * width], "color": d["color"],
-					"tooltip": tip})
+					"tooltip": tip, "preview": ["door", k], "title": d["name"],
+					"stats": [["Cost", "$%d" % (int(d["cost"]) * width)], ["Width", "%d tile%s" % [width, "s" if width > 1 else ""]],
+						["Security", "■".repeat(int(d["grade"])) + "□".repeat(maxi(0, 4 - int(d["grade"])))],
+						["Power", "%d" % d["power"]], ["Control", "Keycard reader" if d["control"] == "keycard" else "Push button"]],
+					"desc": tip})
 		Tool.ZONE:
 			for k: int in Defs.ZONES:
 				if k == Defs.Zone.NONE:
 					continue
 				var d: Dictionary = Defs.ZONES[k]
-				out.append({"id": k, "label": d["name"], "color": d["color"], "tooltip": d["desc"]})
+				out.append({"id": k, "label": d["name"], "color": d["color"], "tooltip": d["desc"],
+					"preview": ["zone", k], "stats": [["Min. area", "%d tiles" % d["min_area"]]], "desc": d["desc"]})
 		Tool.ERASE:
 			out = [
 				{"id": Erase.STRUCTURES, "label": "Walls & Doors", "color": Color(0.8, 0.3, 0.3)},
@@ -336,19 +372,33 @@ func _subtype_options(t: int) -> Array:
 				var d: Dictionary = Defs.LIFTS[k]
 				out.append({"id": k, "label": "%s %dx%d  $%d" % [d["name"], d["size"], d["size"], d["cost"]],
 					"color": Color(0.85, 0.65, 0.13) if k == Defs.LIFT_FREIGHT else Color(0.6, 0.62, 0.65),
-					"tooltip": "%s Placed on every level at the same spot. Needs power (%d)." % [d["desc"], d["power"]]})
+					"tooltip": "%s Placed on every level at the same spot. Needs power (%d)." % [d["desc"], d["power"]],
+					"preview": ["lift", k], "title": d["name"],
+					"stats": [["Cost", "$%d" % d["cost"]], ["Size", "%dx%d" % [d["size"], d["size"]]], ["Power", "%d" % d["power"]]],
+					"desc": "%s Placed on every level at the same spot." % d["desc"]})
 		Tool.POWER:
 			out = [
 				{"id": Defs.PowerTool.CABLE, "label": "Cable  $%d" % Defs.CABLE_COST, "color": Color(0.95, 0.75, 0.2),
-					"tooltip": "Drag to lay cable (L-shaped path). Runs under floors and walls, and between levels through lift shafts."},
+					"tooltip": "Drag to lay cable (L-shaped path). Runs under floors and walls, and between levels through lift shafts.",
+					"preview": ["cable", 0], "title": "Power Cable", "stats": [["Cost", "$%d / tile" % Defs.CABLE_COST]],
+					"desc": "Drag to lay cable. Runs under floors and walls, and between levels through lift shafts."},
 				{"id": Defs.PowerTool.LAMP, "label": "Lamp  $%d" % Defs.LAMP_COST, "color": Color(1.0, 0.92, 0.7),
-					"tooltip": "Ceiling light. Place on a built floor and connect a cable. Uses %d power." % Defs.LAMP_POWER},
+					"tooltip": "Ceiling light. Place on a built floor and connect a cable. Uses %d power." % Defs.LAMP_POWER,
+					"preview": ["lamp", 0], "title": "Ceiling Lamp",
+					"stats": [["Cost", "$%d" % Defs.LAMP_COST], ["Power", "%d" % Defs.LAMP_POWER], ["Radius", "%.1f tiles" % Defs.LAMP_RADIUS]],
+					"desc": "Place on a built floor and connect a cable. Lit rooms keep staff working."},
 				{"id": Defs.PowerTool.WALL_LAMP, "label": "Wall Light  $%d" % Defs.WALL_LAMP_COST,
 					"color": Color(1.0, 0.75, 0.45),
-					"tooltip": "Caged light mounted on a wall face (a wall with open floor below it). Lights the floor in front. Uses %d power." % Defs.LAMP_POWER},
+					"tooltip": "Caged light mounted on a wall face (a wall with open floor below it). Lights the floor in front. Uses %d power." % Defs.LAMP_POWER,
+					"preview": ["wall_lamp", 0], "title": "Wall Light",
+					"stats": [["Cost", "$%d" % Defs.WALL_LAMP_COST], ["Power", "%d" % Defs.LAMP_POWER], ["Radius", "%.1f tiles" % Defs.WALL_LAMP_RADIUS]],
+					"desc": "Caged light on a wall face (a wall with open floor below it)."},
 				{"id": Defs.PowerTool.GENERATOR, "label": "Generator 2x2  $%d" % Defs.GENERATOR_COST,
 					"color": Color(0.8, 0.3, 0.2),
-					"tooltip": "Produces %d power for the cable network it touches." % Defs.generator_output()},
+					"tooltip": "Produces %d power for the cable network it touches." % Defs.generator_output(),
+					"preview": ["generator", 0], "title": "Diesel Generator",
+					"stats": [["Cost", "$%d" % Defs.GENERATOR_COST], ["Size", "2x2"], ["Output", "%d power" % Defs.generator_output()]],
+					"desc": "Powers the cable network it touches."},
 			]
 		Tool.FURNITURE:
 			for k: int in Defs.FURN_ORDER:
@@ -360,8 +410,12 @@ func _subtype_options(t: int) -> Array:
 				if int(d["power"]) > 0:
 					tip += "\nUses %d power (cable on or next to it)." % d["power"]
 				tip += "\nR to rotate."
+				var st: Array = [["Cost", "$%d" % d["cost"]], ["Size", "%dx%d" % [sz.x, sz.y]]]
+				if int(d["power"]) > 0:
+					st.append(["Power", "%d" % d["power"]])
 				out.append({"id": k, "label": d["name"], "icon": WorldView.furn_tex(k), "tooltip": tip,
-					"color": Color(0.6, 0.45, 0.3)})
+					"color": Color(0.6, 0.45, 0.3), "preview": ["furniture", k], "stats": st,
+					"desc": "%s  R to rotate." % d["desc"]})
 	return out
 
 
@@ -789,6 +843,7 @@ func rotate_furniture() -> void:
 	furn_rot = (furn_rot + 1) % 4
 	if tool == Tool.FURNITURE:
 		hud.flash("Rotated %d°" % (furn_rot * 90))
+	hud.set_preview_rot(furn_rot)
 	_update_plan()
 
 
@@ -815,7 +870,8 @@ func _refresh_all() -> void:
 
 # ---------------------------------------------------------------- input
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
+	_advance_clock(delta * sim_speed)
 	var mp := get_global_mouse_position()
 	var cell := Vector2i(floori(mp.x / Defs.TILE), floori(mp.y / Defs.TILE))
 	var over_ui := get_viewport().gui_get_hovered_control() != null
@@ -886,6 +942,9 @@ func _unhandled_input(event: InputEvent) -> void:
 			get_viewport().set_input_as_handled()
 			if debug_spawn_role >= 0:
 				set_debug_spawn(-1)
+			elif staff_panel.visible or research_panel.visible:
+				staff_panel.visible = false
+				research_panel.visible = false
 			elif _dragging:
 				_cancel_drag()
 			elif tool != Tool.INSPECT:
@@ -901,6 +960,16 @@ func _unhandled_input(event: InputEvent) -> void:
 			save_game()
 		elif k.keycode == KEY_T:
 			research_panel.toggle()
+		elif k.keycode == KEY_P:
+			staff_panel.toggle()
+			_refresh_staff_panel()
+		elif k.keycode == KEY_SPACE:
+			get_viewport().set_input_as_handled()
+			toggle_pause()
+		elif k.keycode == KEY_EQUAL or k.keycode == KEY_KP_ADD:
+			_step_speed(1)
+		elif k.keycode == KEY_MINUS or k.keycode == KEY_KP_SUBTRACT:
+			_step_speed(-1)
 		elif k.keycode == KEY_F3 and Settings.debug_mode:
 			debug_panel.visible = not debug_panel.visible
 
@@ -915,6 +984,9 @@ func _cancel_drag() -> void:
 
 
 func _on_action(action: String) -> void:
+	if action.begins_with("speed:"):
+		set_sim_speed(Defs.SIM_SPEEDS[int(action.substr(6))])
+		return
 	if action.begins_with("level:"):
 		set_level(int(action.substr(6)))
 		return
@@ -927,6 +999,9 @@ func _on_action(action: String) -> void:
 			pause_menu.open(site_name)
 		"research":
 			research_panel.toggle()
+		"staff":
+			staff_panel.toggle()
+			_refresh_staff_panel()
 		"view_build":
 			set_map_mode(MapMode.BUILD)
 		"view_zones":
@@ -1181,6 +1256,7 @@ func save_game() -> void:
 		"levels": levels.map(func(f: Facility) -> Dictionary: return f.to_dict()),
 		"personnel": staff.to_list(),
 		"research": research.to_dict(),
+		"clock": {"day": day, "time": day_time, "report": last_report},
 	}
 	var err := GameState.write_save(GameState.slot_path(site_name), data)
 	if err != OK:
@@ -1213,3 +1289,180 @@ func _on_facility_replaced() -> void:
 	hud.set_level(level, levels.size())
 	hud.set_subtypes(_subtype_options(tool), subtype)
 	_after_change()
+
+
+# ---------------------------------------------------------------- clock and money
+
+func set_sim_speed(v: float) -> void:
+	sim_speed = v
+	if v > 0.0:
+		_speed_before_pause = v
+	if hud:
+		hud.set_speed(Defs.SIM_SPEEDS.find(v))
+
+
+func toggle_pause() -> void:
+	set_sim_speed(_speed_before_pause if sim_speed == 0.0 else 0.0)
+
+
+func _step_speed(step: int) -> void:
+	var i: int = clampi(Defs.SIM_SPEEDS.find(sim_speed) + step, 0, Defs.SIM_SPEEDS.size() - 1)
+	set_sim_speed(Defs.SIM_SPEEDS[i])
+
+
+func _load_clock(d: Dictionary) -> void:
+	day = int(d.get("day", 1))
+	day_time = float(d.get("time", Defs.DAY_START_HOUR / 24.0))
+	last_report = d.get("report", {})
+	_update_clock_display()
+
+
+func _advance_clock(sim_delta: float) -> void:
+	if sim_delta <= 0.0:
+		return
+	var before := int(day_time * 24.0 * 6.0)
+	day_time += sim_delta / Defs.DAY_SECONDS
+	if day_time >= 1.0:
+		day_time -= 1.0
+		end_of_day()
+		day += 1
+	if int(day_time * 24.0 * 6.0) != before:
+		_update_clock_display()
+
+
+func _update_clock_display() -> void:
+	if hud == null:
+		return
+	var mins := int(day_time * 24.0 * 60.0)
+	hud.set_clock(day, mins / 60, mins % 60)
+
+
+## Rooms without issues, over all levels.
+func operational_rooms() -> int:
+	var n := 0
+	for f: Facility in levels:
+		for room: Dictionary in f.rooms:
+			if (room["issues"] as Array).is_empty():
+				n += 1
+	return n
+
+
+func wages_per_day() -> int:
+	var w := 0
+	for p: Person in staff.people:
+		w += int(Defs.ROLES[p.role]["salary"])
+	return w
+
+
+## What the Foundation will pay at the end of today.
+func grant_per_day() -> Dictionary:
+	var rooms := operational_rooms()
+	var held := research.held.size()
+	var documented := 0
+	for h: Dictionary in research.held:
+		if research.documented(String(Research.ANOMALIES[int(h["idx"])]["id"])):
+			documented += 1
+	var total := Defs.DAILY_GRANT + rooms * Defs.GRANT_PER_ROOM + held * Defs.GRANT_PER_HELD \
+		+ documented * Defs.GRANT_PER_DOCUMENTED
+	return {"total": total, "rooms": rooms, "held": held, "documented": documented}
+
+
+## Pays the daily grant and the wages, and shows the report.
+func end_of_day() -> void:
+	var g := grant_per_day()
+	var wages := wages_per_day()
+	var net: int = int(g["total"]) - wages
+	money += net
+	hud.set_money(money)
+	last_report = {"day": day, "grant": g["total"], "wages": wages, "net": net,
+		"text": "grant +$%d (%d rooms, %d anomalies, %d documented)   wages -$%d   net %s$%d" % [
+			g["total"], g["rooms"], g["held"], g["documented"], wages, "+" if net >= 0 else "-", absi(net)]}
+	hud.flash("END OF DAY %d  //  Foundation grant +%s, wages -%s  =  %s%s" % [day, UiStyle.format_money(int(g["total"])),
+		UiStyle.format_money(wages), "+" if net >= 0 else "-", UiStyle.format_money(absi(net))],
+		UiStyle.GOOD if net >= 0 else UiStyle.DANGER)
+	if money < 0:
+		hud.flash("FUNDS NEGATIVE. The O5 Council is watching. Dismiss staff or document anomalies.", UiStyle.DANGER)
+		hud.glitch(0.4)
+	_dirty = true
+	_refresh_staff_panel()
+
+
+func _refresh_staff_panel() -> void:
+	if staff_panel and staff_panel.visible:
+		staff_panel.refresh(staff, {"grant": grant_per_day()["total"], "wages": wages_per_day()}, last_report)
+
+
+## Where new hires walk in: the surface personnel lift, else any surface floor near the middle.
+func arrival_point(role: int) -> Dictionary:
+	if role == Defs.Role.DCLASS:
+		# Delivered straight to a containment cell, preferring one with a cot
+		var best := {}
+		for li in levels.size():
+			var f := levels[li]
+			for room: Dictionary in f.rooms:
+				if int(room["zone"]) != Defs.Zone.CONTAINMENT:
+					continue
+				var cells: Array = room["cells"]
+				var has_bed := false
+				for c: Vector2i in cells:
+					var fv := int(f.furniture[f.idx(c)])
+					if fv != 0 and fv != Defs.FURN_PART and Defs.furn_id(fv) == Defs.Furn.BED:
+						has_bed = true
+				for c: Vector2i in cells:
+					if staff.walkable(f, c, role):
+						if has_bed or best.is_empty():
+							best = {"level": li, "cell": c}
+						break
+				if has_bed and not best.is_empty():
+					return best
+		return best
+	var f0 := levels[0]
+	var mid := Vector2i(f0.width / 2, f0.height / 2)
+	var bestd := 1e9
+	var out := {}
+	for i in f0.lifts.size():
+		if f0.is_lift_anchor_value(int(f0.lifts[i])) and int(f0.lifts[i]) == Defs.LIFT_PERSONNEL:
+			var c := Vector2i(i % f0.width, i / f0.width)
+			for li in levels.size():
+				if staff.walkable(levels[li], c, role):
+					return {"level": li, "cell": c}
+	for i in f0.floors.size():
+		if f0.floors[i] == 0:
+			continue
+		var c := Vector2i(i % f0.width, i / f0.width)
+		var d := Vector2(c - mid).length_squared()
+		if d < bestd and staff.walkable(f0, c, role):
+			bestd = d
+			out = {"level": 0, "cell": c}
+	return out
+
+
+func hire(role: int) -> Person:
+	var d: Dictionary = Defs.ROLES[role]
+	var cost := int(d["hire"])
+	if cost > money:
+		hud.flash("Insufficient funds to hire a %s ($%d)" % [d["name"], cost], UiStyle.DANGER)
+		return null
+	var at := arrival_point(role)
+	if at.is_empty():
+		hud.flash("D-Class need a containment cell to be delivered to." if role == Defs.Role.DCLASS \
+			else "Build some floor (or a personnel lift) for new staff to arrive on.", UiStyle.DANGER)
+		return null
+	var p := staff.spawn(role, int(at["level"]), at["cell"])
+	if p == null:
+		hud.flash("No room for new arrivals there", UiStyle.DANGER)
+		return null
+	money -= cost
+	hud.set_money(money)
+	_dirty = true
+	hud.flash("%s %s hired (-$%d, $%d/day)" % [d["name"], p.name, cost, d["salary"]], UiStyle.GOOD)
+	return p
+
+
+func dismiss(role: int) -> void:
+	var p: Person = staff.random_of(role)
+	if p == null:
+		return
+	staff.remove(p)
+	_dirty = true
+	hud.flash("%s %s dismissed" % [Defs.ROLES[role]["name"], p.name], UiStyle.ACCENT)

@@ -274,21 +274,31 @@ enum Role { DCLASS, RESEARCHER, JANITOR, GUARD, EMPLOYEE }
 ## doors: door types this role can open (powered doors only; unpowered doors stay shut).
 ## sprite: assets/people/<sprite>_<variant>.png
 const ROLES := {
-	Role.DCLASS: {"name": "D-Class", "sprite": "dclass", "speed": 1.5, "color": Color(0.9, 0.5, 0.15),
+	Role.DCLASS: {"hire": 150, "salary": 15, "name": "D-Class", "sprite": "dclass", "speed": 1.5, "color": Color(0.9, 0.5, 0.15),
 		"doors": [], "desc": "Expendable test subjects. Stay in their cell and cannot open any door."},
-	Role.RESEARCHER: {"name": "Researcher", "sprite": "researcher", "speed": 1.7, "color": Color(0.9, 0.9, 0.88),
+	Role.RESEARCHER: {"hire": 900, "salary": 140, "name": "Researcher", "sprite": "researcher", "speed": 1.7, "color": Color(0.9, 0.9, 0.88),
 		"doors": [Door.STANDARD, Door.KEYCARD, Door.CONTAINMENT],
 		"desc": "Works at lab benches and computers in labs and offices. Takes coffee breaks."},
-	Role.JANITOR: {"name": "Janitor", "sprite": "janitor", "speed": 1.4, "color": Color(0.35, 0.5, 0.65),
+	Role.JANITOR: {"hire": 300, "salary": 45, "name": "Janitor", "sprite": "janitor", "speed": 1.4, "color": Color(0.35, 0.5, 0.65),
 		"doors": [Door.STANDARD, Door.KEYCARD],
 		"desc": "Wanders the facility mopping floors."},
-	Role.EMPLOYEE: {"name": "Employee", "sprite": "employee", "speed": 1.6, "color": Color(0.55, 0.68, 0.85),
+	Role.EMPLOYEE: {"hire": 500, "salary": 80, "name": "Employee", "sprite": "employee", "speed": 1.6, "color": Color(0.55, 0.68, 0.85),
 		"doors": [Door.STANDARD, Door.KEYCARD],
 		"desc": "Administrative staff. Does paperwork at desks, computers and filing cabinets in offices, takes breaks on sofas and at the vending machine."},
-	Role.GUARD: {"name": "Security Guard", "sprite": "guard", "speed": 2.0, "color": Color(0.3, 0.32, 0.34),
+	Role.GUARD: {"hire": 700, "salary": 110, "name": "Security Guard", "sprite": "guard", "speed": 2.0, "color": Color(0.3, 0.32, 0.34),
 		"doors": [Door.STANDARD, Door.KEYCARD, Door.SECURITY, Door.CONTAINMENT],
 		"desc": "Patrols corridors and doors, mans security consoles. Opens every door."},
 }
+## Economy. A game day lasts DAY_SECONDS of real time at normal speed; at the end of each
+## day the Foundation pays its grant and the site pays its staff (role "salary").
+const DAY_SECONDS := 180.0
+const DAY_START_HOUR := 6.0
+const DAILY_GRANT := 1500
+const GRANT_PER_ROOM := 120          ## per operational room
+const GRANT_PER_DOCUMENTED := 900    ## per fully documented anomaly
+const GRANT_PER_HELD := 250          ## per anomaly held on site
+const SIM_SPEEDS := [0.0, 1.0, 2.0, 4.0]
+
 const ROLE_ORDER := [Role.DCLASS, Role.RESEARCHER, Role.JANITOR, Role.GUARD, Role.EMPLOYEE]
 const PERSON_VARIANTS := 4
 

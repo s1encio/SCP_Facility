@@ -11,6 +11,9 @@ func _initialize() -> void:
 	await process_frame
 	await process_frame
 	_run(game)
+	game.queue_free()
+	await process_frame
+	await _example_site()
 	print("\n%s (%d failure(s))" % ["SMOKE TEST PASSED" if _failures == 0 else "SMOKE TEST FAILED", _failures])
 	quit(1 if _failures > 0 else 0)
 
@@ -515,9 +518,80 @@ func _run(game: Node2D) -> void:
 	check(game.view.zones_visible, "zones view toggled on")
 	game.set_zones_view(false)
 
+	print("Build preview card:")
+	game.select_tool(T.WALL)
+	check(game.hud.preview_visible(), "wall tool shows the preview card")
+	game.select_tool(T.FURNITURE)
+	check(game.hud.preview_visible(), "furniture tool shows the preview card")
+	game.select_tool(T.ERASE)
+	check(not game.hud.preview_visible(), "erase tool has no preview")
+	game.select_tool(T.INSPECT)
+	var pvf := BuildPreview._build("furniture", Defs.Furn.COMPUTER, 1)
+	var pc := 0
+	for i in pvf.furniture.size():
+		if pvf.furniture[i] != 0 and pvf.furniture[i] != Defs.FURN_PART:
+			pc += 1
+			check(pvf.power_state[i] == 1, "preview computer is powered")
+	check(pc == 1, "preview has exactly one item")
+	check(BuildPreview._build("door", Defs.Door.CONTAINMENT, 0).doors.count(Defs.Door.CONTAINMENT) == 3, "preview gate is 3 wide")
+
+	print("Clock, speed and economy:")
+	game.set_sim_speed(0.0)
+	var t0: float = game.day_time
+	game._process(1.0)
+	check(game.day_time == t0, "paused clock does not move")
+	game.toggle_pause()
+	check(game.sim_speed == 1.0, "unpause restores speed")
+	game._step_speed(1)
+	check(game.sim_speed == 2.0, "speed up")
+	game.set_sim_speed(1.0)
+	var d0: int = game.day
+	game.day_time = 0.999
+	var m_before: int = game.money
+	game._advance_clock(Defs.DAY_SECONDS * 0.01)
+	check(game.day == d0 + 1, "a new day starts at midnight")
+	check(game.money == m_before + int(game.last_report["net"]), "daily grant minus wages applied")
+	st.reset()
+	game.money = 100000
+	var hired: Person = game.hire(Defs.Role.JANITOR)
+	check(hired != null and st.count(Defs.Role.JANITOR) == 1, "hire a janitor")
+	check(game.money == 100000 - int(Defs.ROLES[Defs.Role.JANITOR]["hire"]), "hire cost charged")
+	check(game.wages_per_day() == int(Defs.ROLES[Defs.Role.JANITOR]["salary"]), "wages counted")
+	game.dismiss(Defs.Role.JANITOR)
+	check(st.count() == 0, "dismiss")
+	game.money = 0
+	check(game.hire(Defs.Role.GUARD) == null, "can't hire without funds")
+	st.reset()
+
 	print("Menus instantiate:")
 	for scene_path in ["res://scenes/main_menu.tscn", "res://scenes/new_game.tscn", "res://scenes/boot.tscn"]:
 		var sc: Node = load(scene_path).instantiate()
 		root.add_child(sc)
 		check(sc.is_inside_tree(), scene_path)
 		sc.queue_free()
+
+
+func _example_site() -> void:
+	print("Example site:")
+	var gs: Node = root.get_node("GameState")
+	gs.pending_new = {"location": ExampleSite.LOCATION, "name": ExampleSite.NAME, "seed": ExampleSite.SEED, "example": true}
+	var g: Node2D = load("res://scenes/game.tscn").instantiate()
+	root.add_child(g)
+	await process_frame
+	check(g.site_name == ExampleSite.NAME, "example site named")
+	check(g.money == ExampleSite.START_FUNDS, "example site funds")
+	check(g.staff.count() >= 10, "example site staffed (%d)" % g.staff.count())
+	check(g.staff.count(Defs.Role.DCLASS) == 2, "two D-Class delivered below")
+	check(g.research.held.size() >= 1, "anomalies on site (%d)" % g.research.held.size())
+	var rooms_ok: int = g.operational_rooms()
+	check(rooms_ok >= 6, "example rooms operational (%d)" % rooms_ok)
+	var furn := 0
+	for f: Facility in g.levels:
+		for v in f.furniture:
+			if v != 0 and v != Defs.FURN_PART:
+				furn += 1
+	check(furn >= 30, "example site furnished (%d)" % furn)
+	check(int(PowerGrid.last_summary.get("unpowered", 1)) == 0, "everything powered")
+	check(g.grant_per_day()["total"] > g.wages_per_day(), "example site turns a profit")
+	g.queue_free()
+	await process_frame

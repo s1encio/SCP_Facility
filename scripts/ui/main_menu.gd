@@ -120,12 +120,14 @@ func _show_main() -> void:
 	_right.add_child(gap)
 
 	_entry("01", "New Facility", GameState.go_to_new_game)
-	var load_b := _entry("02", "Load Save", _show_load)
+	var ex := _entry("02", "Example Site", GameState.start_example)
+	ex.tooltip_text = "A furnished, powered, staffed two-level site in the Swiss Alps to explore and expand."
+	var load_b := _entry("03", "Load Save", _show_load)
 	load_b.disabled = GameState.list_saves().is_empty()
 	if load_b.disabled:
 		load_b.tooltip_text = "No archived facilities"
-	_entry("03", "Settings", _show_settings)
-	_entry("04", "Exit", GameState.quit_game)
+	_entry("04", "Settings", _show_settings)
+	_entry("05", "Exit", GameState.quit_game)
 
 
 func _entry(num: String, text: String, action: Callable) -> Button:

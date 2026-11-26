@@ -457,6 +457,7 @@ func _goal_wander(p: Person, radius: int = 6) -> Dictionary:
 func _process(delta: float) -> void:
 	if game == null:
 		return
+	delta *= float(game.get("sim_speed")) if game.get("sim_speed") != null else 1.0
 	_door_want.clear()
 	for p in people:
 		_update_person(p, delta)

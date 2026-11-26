@@ -16,6 +16,13 @@ func start_new(location_id: String, site_name: String, seed_value: int) -> void:
 	_change(GAME_SCENE)
 
 
+## Starts the ready-made example facility (see scripts/example_site.gd).
+func start_example() -> void:
+	pending_new = {"location": ExampleSite.LOCATION, "name": ExampleSite.NAME, "seed": ExampleSite.SEED, "example": true}
+	pending_load = ""
+	_change(GAME_SCENE)
+
+
 func load_save(path: String) -> void:
 	pending_load = path
 	pending_new = {}
