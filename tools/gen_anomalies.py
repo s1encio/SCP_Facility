@@ -115,103 +115,100 @@ def skin_tex(base_var=0.12, blotch=None, seed=0):
 
 # ---------------------------------------------------------------- SCP-173
 
-def _legs_block():
-    """SCP-173's legs: one rough block with a shallow groove between them at the front."""
-    blk = box((0, 0.24, 0.004), (0.088, 0.2, 0.068), 0.05)
-    groove = box((0, 0.2, 0.075), (0.007, 0.17, 0.03), 0.004)
-    return lambda p: np.maximum(blk(p), -groove(p))
-
-
 def scp173():
-    """A crude cast-concrete figure: oversized rounded head on a short thick neck, narrow
-    shoulders, arms fused to its sides, legs cast as one block on a rough base. Grey concrete
-    with gravel showing, mould seams down the sides, chipped spots exposing rusty rebar.
-    Crude spray-painted eyes and mouth, paint streaks with runs, a grimy stain under it."""
+    """Our own SCP-173: a slender figure cast in concrete around a rebar skeleton. Half of its
+    chest has broken away, showing the rusty rebar cage inside; its right arm is mostly bare
+    rebar with lumps of concrete still clinging to it; the left arm hangs long, almost to the
+    knee. The small round head is tipped to one side. Someone has sprayed a crude red ring
+    where its face would be, with runs dripping down; a faded green tag on one thigh."""
     m = Model()
     H = 1.0
-    hc = (0.0, 0.88, 0.01)
 
     def concrete(p, n, a):
         g = fbm(p * 8, 4, 173)
-        grav = smoothstep(0.72, 0.8, vnoise(p * 110, 174))               # gravel aggregate
-        grav_col = 0.55 + 0.6 * vnoise(p * 55, 175)
-        a = a * (0.86 + 0.22 * g)[:, None]
-        a = mix(a, a * grav_col[:, None], (grav * 0.7)[:, None])
-        streak = smoothstep(0.55, 0.8, fbm(p * V(36, 3, 36), 3, 176))      # water streaks
-        a = a * (1 - 0.3 * streak)[:, None]
-        low = smoothstep(0.3, 0.0, p[:, 1])                                # grime toward the base
-        a = mix(a, a * np.asarray([0.55, 0.47, 0.4], np.float32), (low * 0.7)[:, None])
-        seam = smoothstep(0.006, 0.0, np.abs(np.abs(p[:, 0]) - 0.115 - 0.02 * (p[:, 1] > 0.7)) ) \
-            * smoothstep(0.1, 0.4, np.abs(n[:, 0]))
-        return a * (1 - 0.35 * seam)[:, None]
+        grav = smoothstep(0.8, 0.86, vnoise(p * 70, 174))
+        a = a * (0.86 + 0.24 * g)[:, None]
+        a = mix(a, a * (0.55 + 0.6 * vnoise(p * 60, 175))[:, None], (grav * 0.6)[:, None])
+        streak = smoothstep(0.55, 0.8, fbm(p * V(36, 3, 36), 3, 176))
+        a = a * (1 - 0.32 * streak)[:, None]
+        low = smoothstep(0.25, 0.0, p[:, 1])
+        a = mix(a, a * np.asarray([0.5, 0.42, 0.36], np.float32), (low * 0.7)[:, None])
+        # Rust bleeding out of the broken edges onto the concrete
+        rust = smoothstep(0.1, 0.0, np.abs(p[:, 0] - 0.035)) * smoothstep(0.55, 0.62, p[:, 1]) * smoothstep(0.9, 0.84, p[:, 1])
+        return mix(a, np.asarray([0.42, 0.22, 0.12], np.float32), (rust * 0.5)[:, None])
 
     def paint(p, n, a):
         a = concrete(p, n, a)
         front = smoothstep(0.2, 0.6, n[:, 2])
+        # Red ring sprayed over the face, uneven and with overspray
+        hc = V(0.05, 0.965, 0.072)
+        r = length((p - hc) / V(1.0, 1.15, 1.0))
+        edge = (fbm(p * 50, 2, 177) - 0.5) * 0.012
+        ring = smoothstep(0.012, 0.004, np.abs(r - 0.036 + edge)) * front
+        over = smoothstep(0.03, 0.0, np.abs(r - 0.036)) * 0.25 * front
+        # Runs dripping down from the bottom of the ring
+        run = np.zeros(len(p), np.float32)
+        for x, y1, w in [(0.03, 0.88, 0.0035), (0.055, 0.9, 0.003), (0.072, 0.91, 0.0025)]:
+            inside = (np.abs(p[:, 0] - x) < w * (1 - 0.5 * clamp((0.94 - p[:, 1]) / (0.94 - y1)))) \
+                & (p[:, 1] < 0.94) & (p[:, 1] > y1)
+            run = np.maximum(run, inside.astype(np.float32) * front)
+        red = V(0.62, 0.07, 0.06) * (0.85 + 0.3 * fbm(p * 30, 2, 178))[:, None]
+        a = mix(a, red, (np.clip(ring + over + run, 0, 1) * 0.95)[:, None])
+        # Faded green tag on the left thigh
+        tag = smoothstep(0.012, 0.004, np.abs(length((p - V(-0.06, 0.34, 0.05)) / V(1.0, 1.8, 1.0)) - 0.03)) * front
+        return mix(a, V(0.22, 0.42, 0.26), (tag * 0.6)[:, None])
+    cast = mat((70, 68, 64), spec=0.12, rough=0.85, tex=paint, bump=(0.1, 34, 179))
+    rust = mat((52, 30, 20), spec=0.3, rough=0.5, tex=skin_tex(0.55, blotch=((34, 20, 14), 0.6, 30), seed=7),
+               bump=(0.3, 160, 8))
 
-        def blob(c, r, st):
-            q = (p - V(*c)) / V(*st)
-            edge = fbm(p * 45, 2, 177) * 0.35
-            return smoothstep(1.0 + edge, 0.65 + edge, length(q) / r) * front
-
-        def run(x, y0, y1, w):                     # drip running down from a paint mark
-            t = clamp((y0 - p[:, 1]) / (y0 - y1))
-            wob = (fbm(p * V(0, 30, 0), 2, int(x * 1000) % 97) - 0.5) * 0.01
-            inside = (np.abs(p[:, 0] - x - wob) < w * (1 - 0.6 * t)) & (p[:, 1] < y0) & (p[:, 1] > y1)
-            return inside.astype(np.float32) * front
-        green, red = V(0.16, 0.46, 0.22), V(0.55, 0.07, 0.06)
-        g_m = np.maximum.reduce([blob((hc[0] - 0.036, hc[1] + 0.038, hc[2] + 0.08), 0.024, (1.4, 0.75, 1)),
-                                 blob((hc[0] + 0.036, hc[1] + 0.038, hc[2] + 0.08), 0.024, (1.4, 0.75, 1)),
-                                 blob((0.07, 0.38, 0.08), 0.035, (0.45, 1.7, 1)),
-                                 blob((-0.08, 0.2, 0.07), 0.03, (0.45, 1.5, 1)),
-                                 run(hc[0] - 0.04, hc[1], hc[1] - 0.04, 0.004),
-                                 run(0.072, 0.36, 0.28, 0.005)])
-        r_m = np.maximum.reduce([blob((hc[0], hc[1] - 0.045, hc[2] + 0.088), 0.028, (1.9, 0.5, 1)),
-                                 blob((-0.035, 0.65, 0.09), 0.05, (0.35, 1.9, 1)),
-                                 blob((0.045, 0.56, 0.09), 0.04, (1.9, 0.35, 1)),
-                                 blob((0.01, 0.78, 0.07), 0.02, (0.5, 1.4, 1)),
-                                 run(hc[0] + 0.01, hc[1] - 0.05, hc[1] - 0.1, 0.004),
-                                 run(-0.036, 0.6, 0.5, 0.005), run(0.06, 0.55, 0.48, 0.004)])
-        tone = (0.8 + 0.35 * fbm(p * 30, 2, 178))[:, None]
-        a = mix(a, green * tone, (g_m * 0.92)[:, None])
-        return mix(a, red * tone, (r_m * 0.92)[:, None])
-    cast = mat((104, 102, 97), spec=0.08, rough=0.92, tex=paint, bump=(0.45, 70, 179))
-
-    def chipped(f, seed):
+    def rough(f, seed):
         d0 = displaced(f, 0.006, 16, seed)
-        return lambda p: np.maximum(d0(p), -(0.012 - 0.03 * smoothstep(0.8, 0.88, fbm(p * 7, 2, seed + 1))))
-    parts = [
-        box((0, 0.035, 0.008), (0.13, 0.035, 0.1), 0.03),                       # rough base slab
-        _legs_block(),                                                          # legs cast as one block
-        ellipsoid((0, 0.47, 0), (0.1, 0.075, 0.075)),                          # hips
-        ellipsoid((0, 0.55, 0), (0.08, 0.07, 0.065)),                          # waist
-        ellipsoid((0, 0.64, 0), (0.105, 0.1, 0.076)),                          # chest
-        ellipsoid((0, 0.715, 0), (0.125, 0.045, 0.072)),                       # narrow shoulders
-        cone((-0.118, 0.71, 0.0), (-0.122, 0.43, 0.028), 0.032, 0.028),        # arms fused to the sides
-        cone((0.118, 0.71, 0.0), (0.122, 0.43, 0.028), 0.032, 0.028),
-        ellipsoid((-0.121, 0.405, 0.032), (0.026, 0.04, 0.03)),                # lumpy hands
-        ellipsoid((0.121, 0.405, 0.032), (0.026, 0.04, 0.03)),
-        cone((0, 0.74, 0), (0, 0.8, 0.005), 0.04, 0.037),                      # short thick neck
-        ellipsoid(hc, (0.09, 0.098, 0.088)),                                   # oversized head
-    ]
+        return lambda p: np.maximum(d0(p), -(0.012 - 0.03 * smoothstep(0.82, 0.9, fbm(p * 7, 2, seed + 1))))
+    # Legs, hips, base
+    parts = [box((0, 0.025, 0.01), (0.1, 0.025, 0.08), 0.02),
+             cone((-0.05, 0.04, 0.01), (-0.058, 0.47, 0), 0.034, 0.052),
+             cone((0.05, 0.04, 0.01), (0.058, 0.47, 0), 0.034, 0.052),
+             ellipsoid((0, 0.53, 0), (0.1, 0.075, 0.07))]
     for k, part in enumerate(parts):
-        m.add(chipped(part, 180 + k), cast, 0.0 if k == 0 else 0.028)
-    # Rebar: rusty rods sticking out of the base and a chipped shoulder
-    rust = mat((112, 56, 32), spec=0.4, rough=0.45, tex=skin_tex(0.5, seed=7), bump=(0.35, 140, 8))
-    for a, b in [((0.08, 0.025, 0.07), (0.18, 0.012, 0.16)), ((-0.07, 0.03, 0.06), (-0.17, 0.05, 0.14)),
-                 ((0.1, 0.05, -0.04), (0.21, 0.09, -0.07)), ((0.11, 0.7, 0.03), (0.15, 0.74, 0.07)),
-                 ((-0.05, 0.12, 0.075), (-0.06, 0.06, 0.11))]:
-        m.add(cone(a, b, 0.0055, 0.0045), rust, 0)
+        m.add(rough(part, 190 + k), cast, 0.0 if k == 0 else 0.028)
+    # Torso: the right side of the chest has broken away (jagged edge), the cage shows inside
+    chest = ellipsoid((-0.01, 0.72, 0), (0.095, 0.15, 0.07))
+    gone = displaced(ellipsoid((0.085, 0.75, 0.01), (0.075, 0.12, 0.09)), 0.03, 14, 195)
+    m.add(rough(lambda p: np.maximum(chest(p), -gone(p)), 196), cast, 0.03)
+    m.add(rough(ellipsoid((-0.06, 0.845, 0), (0.05, 0.03, 0.05)), 197), cast, 0.02)         # left shoulder
+    # Rebar cage: rings and uprights where the chest is missing, a few snapped ends
+    for y in (0.64, 0.69, 0.74, 0.79, 0.84):
+        m.add(torus((0.035, y, 0.0), 0.05, 0.0042, axis=1), rust, 0)
+    for ang in (0.3, 1.2, 2.2, -0.6):
+        x, z = 0.035 + np.cos(ang) * 0.05, np.sin(ang) * 0.05
+        m.add(cone((x, 0.6, z), (x, 0.88, z), 0.0042, 0.004), rust, 0)
+    for a_, b_ in [((0.08, 0.86, 0.02), (0.13, 0.93, 0.05)), ((0.085, 0.64, 0.03), (0.13, 0.6, 0.07))]:
+        m.add(cone(a_, b_, 0.004, 0.0035), rust, 0)
+    # Neck and the small round head, tipped to the right
+    m.add(rough(cone((0.0, 0.86, 0), (0.03, 0.915, 0.01), 0.03, 0.026), 198), cast, 0.02)
+    m.add(rough(ellipsoid((0.05, 0.97, 0.02), (0.064, 0.07, 0.06)), 199), cast, 0.02)
+    # Left arm: long, hanging almost to the knee, a lumpy hand
+    m.add(rough(cone((-0.1, 0.84, 0), (-0.125, 0.56, 0.02), 0.03, 0.026), 200), cast, 0.02)
+    m.add(rough(cone((-0.125, 0.56, 0.02), (-0.13, 0.3, 0.04), 0.026, 0.022), 201), cast, 0.015)
+    m.add(rough(ellipsoid((-0.13, 0.27, 0.045), (0.024, 0.038, 0.028)), 202), cast, 0.012)
+    # Right arm: bare rebar with lumps of concrete clinging to it
+    m.add(cone((0.085, 0.84, 0.0), (0.12, 0.62, 0.02), 0.0055, 0.005), rust, 0)
+    m.add(cone((0.12, 0.62, 0.02), (0.13, 0.46, 0.04), 0.005, 0.0045), rust, 0)
+    m.add(cone((0.13, 0.46, 0.04), (0.145, 0.43, 0.06), 0.0045, 0.004), rust, 0)        # bent end
+    for c, r in [((0.1, 0.76, 0.01), (0.022, 0.034, 0.02)), ((0.124, 0.56, 0.026), (0.016, 0.026, 0.016))]:
+        m.add(displaced(ellipsoid(c, r), 0.01, 40, 203), cast, 0.006)
 
     def ground(pg):
         d = length(pg[:, [0, 2]] / V(1.0, 0.8))
         g = fbm(pg * 9, 3, 77)
         a = smoothstep(0.3, 0.12, d + (g - 0.5) * 0.2) * 0.85
         col = mix(V(0.3, 0.16, 0.09), V(0.15, 0.07, 0.04), g[:, None])
-        # Concrete dust and a few chips on the floor
         dust = smoothstep(0.7, 0.85, vnoise(pg * 90, 181)) * smoothstep(0.38, 0.2, d)
         col = mix(col, V(0.45, 0.44, 0.42), dust[:, None])
-        return col, np.maximum(a, dust * 0.8), a * 0.3
+        # Chunks of the broken chest lying at its feet
+        chunk = smoothstep(0.78, 0.86, vnoise(pg * 22, 182)) * smoothstep(0.3, 0.15, length(pg[:, [0, 2]] - V(0.12, 0.08)))
+        col = mix(col, V(0.4, 0.39, 0.37), chunk[:, None])
+        return col, np.maximum(a, np.maximum(dust * 0.8, chunk)), a * 0.3
     m.ground = ground
     return m
 
