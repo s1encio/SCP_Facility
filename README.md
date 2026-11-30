@@ -17,6 +17,10 @@ You lay floors, raise walls, install doors and zone rooms, then keep the site ru
 
 ![Personnel office: hiring, wages and the daily budget](docs/staff_office.png)
 
+![Containment breach: SCP-049 loose, lockdown engaged, guards responding](docs/breach.png)
+
+![An anomaly in its containment cell](docs/anomaly_cell.png)
+
 ![Close-up of rooms](docs/closeup.png)
 
 ![Furnished lab and office](docs/furniture.png)
@@ -74,10 +78,26 @@ You lay floors, raise walls, install doors and zone rooms, then keep the site ru
 | `P` | Open/close the Personnel office (hire / dismiss staff) |
 | `Space` | Pause / resume the simulation (building still works while paused) |
 | `+` / `-` | Simulation speed: normal, fast, fastest |
+| `L` | Lockdown: seal every door for everyone but security |
 | `F3` | Show/hide the debug panel (when Debug mode is on in Settings) |
 | `F5` | Save (in game) |
 
-## Current features (v0.3)
+## Current features (v0.4)
+
+**New in v0.4: anomalies on the map and containment breaches**
+- Every anomaly the site receives now sits in its own operational Containment Cell, drawn in the same simple style as the staff (hover it with Inspect for its class, status and how secure its cell is)
+- Euclid and Keter anomalies can **breach**. The odds go up sharply when the cell door has no power or there is no door, and when the cell is dark; a guard nearby calms things down. Exposure tests can also set them off
+- A breached anomaly hunts the nearest person on its level. Everyone except guards runs away; guards move in, keep their distance and open fire
+  - **SCP-173** only moves while nobody can see it, and then very fast. Bullets do nothing
+  - **SCP-106** is slow but walks straight through walls. Enough fire drives it back. A cell with the SCP-106 Containment Box (Facility Research) never breaches
+  - **SCP-096** stays calm until someone sees its face (the exposure test), then goes through any door to reach that one person
+  - **SCP-049** is slow and can be shot down
+- **Mobile Task Force Epsilon-11** arrives about 70 seconds into a breach and recontains whatever is still loose, for $4,000
+- **Lockdown** (`L` or the LOCKDOWN button) seals every door for everyone but security. Most anomalies can't get through a sealed door (106 and 096 don't care), but neither can your staff
+- Alarm: a red banner, a pulsing red edge on the screen and a siren in the ambience
+- Anomaly sprites are original simplified designs based on the written descriptions (`tools/gen_anomalies.py`)
+
+**v0.3**
 
 **New in v0.3**
 - **Build preview card** (bottom right): pick or hover any floor, wall, door, lift, power item, zone or furniture and a live picture of it appears, rendered by the real game renderer on a small sample room, with its cost, size, strength, power use and a description. Furniture previews follow `R` rotation
@@ -236,6 +256,8 @@ scripts/facility_camera.gd  pan/zoom camera
 scripts/hud.gd            UI, built in code (toolbar, preview card, clock and speed controls)
 scripts/ui/build_preview.gd  live preview of a build option (a WorldView on a tiny sample facility)
 scripts/ui/staff_panel.gd    Personnel office window
+scripts/containment.gd    anomalies on the map: placement in cells, breach odds, hunting, MTF, lockdown
+tools/gen_anomalies.py    regenerates the anomaly sprites in assets/anomalies/
 scripts/example_site.gd   the ready-made Example Site (also used by tests/screenshot.gd)
 tests/smoke_test.gd       headless gameplay test
 tests/screenshot.gd       renders a demo facility to a PNG
@@ -259,7 +281,7 @@ godot --headless --path . --script res://tests/smoke_test.gd
 - [x] Hiring, wages, daily Foundation grant, day clock and simulation speed
 - [x] Example site, build preview cards
 - [ ] Needs and schedules (sleep, food, shifts)
-- [ ] First SCP: containment requirements, breach conditions, breach events
+- [x] SCPs on the map: containment requirements, breach conditions, breach events, MTF, lockdown
 - [x] Furniture/objects (containment equipment, desks, beds)
 - [x] Funding from O5 Council based on research output and containment record
 - [x] Procedural shader graphics: natural terrain, animated water, lit rocks/trees/ice, textured floors, walls with shadows

@@ -203,12 +203,33 @@ func _initialize() -> void:
 	root.add_child(ex)
 	await process_frame
 	ex.staff.random_events = false
+	var ids := ["049", "106"]
+	ex.research.held = []
+	for id in ids:
+		for i in Research.ANOMALIES.size():
+			if Research.ANOMALIES[i]["id"] == id:
+				ex.research.held.append({"idx": i, "known": [0, 1]})
+	ex.containment.entities.clear()
+	ex.containment.sync()
 	await create_timer(5.0).timeout
 	await _shot("game_example.png")
+	ex.camera.position = Vector2(ExampleSite.center(ex) + Vector2i(-4, -1)) * Defs.TILE
+	ex.camera.zoom = Vector2(1.6, 1.6)
+	await create_timer(0.5).timeout
+	await _shot("game_anomaly_cell.png")
 	ex.set_level(1)
 	ex.camera.position = Vector2(ExampleSite.center(ex) + Vector2i(3, 1)) * Defs.TILE
+	ex.camera.zoom = Vector2(0.9, 0.9)
 	await create_timer(1.0).timeout
 	await _shot("game_example_b1.png")
+	ex.set_level(0)
+	ex.containment.start_breach(0)
+	ex.containment.set_lockdown(true)
+	ex.hud.set_lockdown(true)
+	ex.camera.position = Vector2(ExampleSite.center(ex) + Vector2i(0, 1)) * Defs.TILE
+	ex.camera.zoom = Vector2(1.15, 1.15)
+	await create_timer(2.2).timeout
+	await _shot("game_breach.png")
 	ex.queue_free()
 
 	# Overviews of other locations

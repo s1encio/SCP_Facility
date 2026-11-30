@@ -78,6 +78,8 @@ func walkable(f: Facility, c: Vector2i, role: int, rogue: bool = false) -> bool:
 		if a.x >= 0 and not Defs.WALKABLE_FURNITURE.has(Defs.furn_id(int(f.furniture[f.idx(a)]))):
 			return false
 	var d := int(f.doors[i])
+	if d != 0 and role != Defs.Role.GUARD and game and game.get("containment") and game.containment.lockdown:
+		return false
 	if d != 0:
 		var allowed: Array = ROGUE_DOORS if rogue else Defs.ROLES[role]["doors"]
 		return allowed.has(d) and f.power_state[i] == 1
@@ -85,7 +87,7 @@ func walkable(f: Facility, c: Vector2i, role: int, rogue: bool = false) -> bool:
 
 
 func _grid(level: int, role: int, rogue: bool = false) -> AStarGrid2D:
-	var key := "%d:%d:%s" % [level, role, rogue]
+	var key := "%d:%d:%s:%s" % [level, role, rogue, game.containment.lockdown if game and game.get("containment") else false]
 	if _grids.has(key):
 		return _grids[key]
 	var f: Facility = _levels()[level]
@@ -477,6 +479,8 @@ func _update_person(p: Person, delta: float) -> void:
 		go_rogue(p)
 	if p.role == Defs.Role.GUARD and _guard_combat(p, delta):
 		return
+	if p.role != Defs.Role.GUARD and _flee(p, delta):
+		pass
 	# Floors get dirty where people walk (and in D-Class cells)
 	var ci0 := f.idx(p.cell()) if f.in_bounds(p.cell()) else -1
 	if ci0 >= 0 and f.floors[ci0] != 0:
@@ -523,6 +527,8 @@ func _update_person(p: Person, delta: float) -> void:
 	var speed: float = Defs.ROLES[p.role]["speed"]
 	if p.rogue:
 		speed *= 1.3
+	elif p.activity == "Fleeing":
+		speed *= 1.5
 	elif p.role == Defs.Role.GUARD and p.activity.begins_with("Pursuing"):
 		speed *= 1.6      # sprinting after an escapee
 	var step := speed * delta
@@ -544,6 +550,45 @@ func _guard_combat(p: Person, delta: float) -> bool:
 	p.shoot_cd -= delta
 	p.scan_t -= delta
 	var sight := SIGHT * (1.5 if game.research and game.research.is_done("cameras") else 1.0)
+	# Loose anomalies first
+	var cont: Containment = game.get("containment")
+	if cont and cont.breach_active():
+		var th := cont.visible_threat(p, sight)
+		if not th.is_empty():
+			p.moving = false
+			p.path.clear()
+			_goal.erase(p.id)
+			# Too close: back off while shooting
+			var away := p.pos - Vector2(th["pos"])
+			if away.length() < 2.5 and away.length() > 0.001:
+				var np := p.pos + away.normalized() * float(Defs.ROLES[p.role]["speed"]) * delta
+				var fl2: Facility = _levels()[p.level]
+				var nc := Vector2i(np.floor())
+				if walkable(fl2, nc, p.role) and fl2.doors[fl2.idx(nc)] == 0:
+					p.pos = np
+					p.moving = true
+					p.walk_phase += delta * 7.0
+			_turn(p, Vector2(th["pos"]) - p.pos, delta * 2.0)
+			p.activity = "Engaging %s" % game.research.display_name(int(th["slot"]))
+			if p.shoot_cd <= 0.0:
+				p.shoot_cd = 0.45
+				_shots.append({"level": p.level, "from": p.pos, "to": th["pos"], "t": 0.12})
+				if _rng.randf() < 0.7:
+					cont.damage(th, 2)
+			return true
+		var near := cont.nearest_threat(p.level, p.pos)
+		if not near.is_empty() and p.scan_t <= 0.0:
+			p.scan_t = 1.0
+			var tc := Vector2i(floori(near["pos"].x), floori(near["pos"].y))
+			var fl: Facility = _levels()[p.level]
+			var q := nearest_walkable(fl, tc, p.role, 4)
+			if q.x >= 0:
+				var path := find_path(p, q)
+				if not path.is_empty():
+					p.path = path
+					_goal[p.id] = {"activity": "Holding position", "duration": 1.0}
+					p.activity = "Responding to breach"
+			return false
 	var target: Person = null
 	var nearest: Person = null
 	var nd := INF
@@ -578,6 +623,32 @@ func _guard_combat(p: Person, delta: float) -> bool:
 			p.path = path
 			_goal[p.id] = {"activity": "Searching for %s" % nearest.name, "duration": 1.0}
 			p.activity = "Pursuing %s" % nearest.name
+	return false
+
+
+## Everyone but guards runs from a loose anomaly that comes close.
+func _flee(p: Person, _delta: float) -> bool:
+	var cont: Containment = game.get("containment")
+	if cont == null or not cont.breach_active() or p.activity == "Fleeing" and not p.path.is_empty():
+		return false
+	var th := cont.nearest_threat(p.level, p.pos)
+	if th.is_empty() or p.pos.distance_to(th["pos"]) > 7.0:
+		return false
+	var f: Facility = _levels()[p.level]
+	var away := (p.pos - Vector2(th["pos"])).normalized()
+	if away == Vector2.ZERO:
+		away = Vector2.RIGHT
+	for k in 8:
+		var dir := away.rotated(_rng.randf_range(-1.0, 1.0))
+		var c := Vector2i((p.pos + dir * _rng.randf_range(6.0, 12.0)).floor())
+		if walkable(f, c, p.role, p.rogue) and f.doors[f.idx(c)] == 0:
+			var path := find_path(p, c)
+			if not path.is_empty():
+				p.path = path
+				p.wait = 0.0
+				_goal[p.id] = {"activity": "Hiding", "duration": 4.0}
+				p.activity = "Fleeing"
+				return true
 	return false
 
 

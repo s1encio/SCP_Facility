@@ -15,6 +15,10 @@ var _thud_t := -1.0
 var _next_thud := 8.0
 var _thud_pitch := 70.0
 var _time := 0.0
+## Containment breach siren (two-tone wail mixed into the ambience)
+var _alarm := false
+var _alarm_level := 0.0
+var _siren_phase := 0.0
 
 var _blip_hover: AudioStreamWAV
 var _blip_press: AudioStreamWAV
@@ -80,7 +84,18 @@ func _process(_delta: float) -> void:
 			if env < 0.001:
 				_thud_t = -1.0
 		var s := hum + air + thud
+		_alarm_level = move_toward(_alarm_level, 1.0 if _alarm else 0.0, dt * 2.0)
+		if _alarm_level > 0.0:
+			# Slow up-and-down wail between ~520 and ~880 Hz, slightly squared off
+			var sweep := 0.5 - 0.5 * cos(TAU * fmod(_time, 2.4) / 2.4)
+			_siren_phase = fmod(_siren_phase + (520.0 + 360.0 * sweep) * dt, 1.0)
+			var tone := clampf(sin(TAU * _siren_phase) * 1.6, -1.0, 1.0)
+			s += tone * 0.07 * _alarm_level
 		_playback.push_frame(Vector2(s, s))
+
+
+func set_alarm(on: bool) -> void:
+	_alarm = on
 
 
 func _on_node_added(node: Node) -> void:

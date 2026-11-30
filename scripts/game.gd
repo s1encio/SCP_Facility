@@ -60,6 +60,10 @@ var research: Research
 var research_panel: ResearchPanel
 var _pending_research := {}
 var staff_panel: StaffPanel
+var containment: Containment
+var _pending_lockdown := false
+## Anomaly under the mouse (inspect)
+var _hover_anomaly := {}
 
 ## Simulation clock. sim_speed scales people, research and the day clock (0 = paused;
 ## building still works while paused). day_time is the fraction of the current day.
@@ -88,6 +92,11 @@ func _ready() -> void:
 	research.game = self
 	add_child(research)
 	research.load_dict(_pending_research)
+	containment = Containment.new()
+	containment.game = self
+	add_child(containment)
+	containment.lockdown = _pending_lockdown
+	research.changed.connect(func() -> void: containment.sync())
 
 	overlay = Overlay.new()
 	overlay.draw_callback = _draw_overlay
@@ -154,6 +163,9 @@ func _ready() -> void:
 	staff.changed.connect(_refresh_staff_panel)
 	_load_clock(_pending_clock)
 	set_sim_speed(1.0)
+	hud.set_lockdown(containment.lockdown)
+	containment.breach_started.connect(func(_id: String) -> void: _update_alarm())
+	containment.breach_ended.connect(func(_id: String) -> void: _update_alarm())
 
 	pause_menu = PauseMenu.new()
 	pause_menu.is_dirty = func() -> bool: return _dirty
@@ -188,6 +200,7 @@ func _init_from_game_state() -> String:
 			_pending_people = data.get("personnel", [])
 			_pending_research = data.get("research", {})
 			_pending_clock = data.get("clock", {})
+			_pending_lockdown = bool(data.get("lockdown", false))
 			return "%s loaded. Welcome back, Site Director." % site_name
 	var opts := gs.pending_new
 	gs.pending_new = {}
@@ -859,6 +872,9 @@ func _after_change() -> void:
 				ready_cells += 1
 	if research:
 		research.check_deliveries(ready_cells)
+	if containment:
+		containment.invalidate()
+		containment.sync()
 	_refresh_all()
 
 
@@ -882,6 +898,11 @@ func _process(delta: float) -> void:
 		_update_plan()
 	# Personnel under the mouse (inspect)
 	var who: Person = staff.person_at(mp, level) if not over_ui and tool == Tool.INSPECT else null
+	var an: Dictionary = containment.hovered_entity(level, mp / Defs.TILE) if who == null and not over_ui \
+		and tool == Tool.INSPECT else {}
+	if an != _hover_anomaly:
+		_hover_anomaly = an
+		_update_info()
 	if who != staff.hovered:
 		staff.hovered = who
 		_update_info()
@@ -960,6 +981,9 @@ func _unhandled_input(event: InputEvent) -> void:
 			save_game()
 		elif k.keycode == KEY_T:
 			research_panel.toggle()
+		elif k.keycode == KEY_L:
+			containment.set_lockdown(not containment.lockdown)
+			hud.set_lockdown(containment.lockdown)
 		elif k.keycode == KEY_P:
 			staff_panel.toggle()
 			_refresh_staff_panel()
@@ -999,6 +1023,9 @@ func _on_action(action: String) -> void:
 			pause_menu.open(site_name)
 		"research":
 			research_panel.toggle()
+		"lockdown":
+			containment.set_lockdown(not containment.lockdown)
+			hud.set_lockdown(containment.lockdown)
 		"staff":
 			staff_panel.toggle()
 			_refresh_staff_panel()
@@ -1166,7 +1193,24 @@ func _update_info() -> void:
 		lines.append(_kv("PERSONNEL", str(staff.count())))
 
 	var who: Person = staff.hovered if staff else null
-	if who != null:
+	if who == null and not _hover_anomaly.is_empty():
+		var e := _hover_anomaly
+		var slot := int(e["slot"])
+		lines.append("")
+		lines.append("[color=#7d7e79]// ANOMALY[/color]")
+		lines.append("[b]%s[/b]" % research.display_name(slot).to_upper())
+		lines.append(_kv("CLASS", research.object_class(slot).to_upper(), "#d9a620"))
+		if e["state"] == "breach":
+			lines.append(_kv("STATUS", "BREACHED", "#d64541"))
+			lines.append(_kv("MTF ETA", "%ds" % int(ceilf(float(e["mtf"]))), "#d9a620"))
+		else:
+			var risk := containment.cell_risk(e) if containment.behaviour(e["id"]).get("hostile", false) else 0.0
+			lines.append(_kv("STATUS", "CONTAINED", "#8cd98c"))
+			lines.append(_kv("CELL SECURITY", "SAFE" if risk == 0.0 else ("GOOD" if risk <= 1.0 else ("POOR" if risk < 4.0 else "CRITICAL")),
+				"#8cd98c" if risk <= 1.0 else ("#d9a620" if risk < 4.0 else "#d64541")))
+			if risk > 1.0:
+				lines.append("[color=#7d7e79]Power the cell door, light the cell and keep a guard near it.[/color]")
+	elif who != null:
 		var rd: Dictionary = Defs.ROLES[who.role]
 		lines.append("")
 		lines.append("[color=#7d7e79]// PERSONNEL FILE[/color]")
@@ -1257,6 +1301,7 @@ func save_game() -> void:
 		"personnel": staff.to_list(),
 		"research": research.to_dict(),
 		"clock": {"day": day, "time": day_time, "report": last_report},
+		"lockdown": containment.lockdown,
 	}
 	var err := GameState.write_save(GameState.slot_path(site_name), data)
 	if err != OK:
@@ -1466,3 +1511,17 @@ func dismiss(role: int) -> void:
 	staff.remove(p)
 	_dirty = true
 	hud.flash("%s %s dismissed" % [Defs.ROLES[role]["name"], p.name], UiStyle.ACCENT)
+
+
+## Alarm, banner and siren follow the breach state.
+func _update_alarm() -> void:
+	var b := containment.breaches()
+	var names: PackedStringArray = []
+	for e: Dictionary in b:
+		names.append(research.display_name(int(e["slot"])).to_upper())
+	hud.set_breach(", ".join(names))
+	Audio.set_alarm(not b.is_empty())
+
+
+func _exit_tree() -> void:
+	Audio.set_alarm(false)

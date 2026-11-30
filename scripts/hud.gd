@@ -44,6 +44,11 @@ var _power_meter: Meter
 var _rooms_meter: Meter
 var _glitch_time := 0.0
 var _speed_buttons: Array[Button] = []
+var _lockdown_button: Button
+## Containment breach: red banner + pulsing red edge
+var _breach_banner: Label
+var _breach_edge: ColorRect
+var _breach_t := 0.0
 var _day_label: Label
 ## Build preview card (bottom right): live picture + stats of the hovered/selected option
 var _card: PanelContainer
@@ -123,6 +128,7 @@ func _ready() -> void:
 	_build_info_panel()
 	_build_message()
 	_build_preview_card()
+	_build_breach()
 	_cursor_label = Label.new()
 	_cursor_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_cursor_label.add_theme_font_override("font", UiStyle.FONT_TYPE)
@@ -179,6 +185,11 @@ func _process(delta: float) -> void:
 	if _next_glitch <= 0.0:
 		_next_glitch = randf_range(30.0, 75.0)
 		glitch(randf_range(0.15, 0.4))
+	if _breach_banner.visible:
+		_breach_t += delta
+		var pulse := 0.5 + 0.5 * sin(_breach_t * 5.0)
+		_breach_banner.modulate.a = 0.6 + 0.4 * pulse
+		(_breach_edge.material as ShaderMaterial).set_shader_parameter("strength", 0.25 + 0.3 * pulse)
 	if _glitch_time > 0.0:
 		_glitch_time -= delta
 		_root.position = Vector2(randf_range(-4, 4), randf_range(-1, 1)) if randf() < 0.6 else Vector2.ZERO
@@ -273,8 +284,13 @@ func _build_top_bar() -> void:
 		_speed_buttons.append(sb)
 	row.add_child(speeds)
 
-	for pair: Array in [["Staff", "staff"], ["Research", "research"], ["Undo", "undo"], ["Save", "save"], ["Menu", "menu"]]:
+	for pair: Array in [["Lockdown", "lockdown"], ["Staff", "staff"], ["Research", "research"], ["Undo", "undo"],
+			["Save", "save"], ["Menu", "menu"]]:
 		var b := Button.new()
+		if pair[1] == "lockdown":
+			_lockdown_button = b
+			b.toggle_mode = true
+			b.tooltip_text = "SEAL EVERY DOOR FOR ALL BUT SECURITY  [L]"
 		b.text = String(pair[0]).to_upper()
 		b.focus_mode = Control.FOCUS_NONE
 		b.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
@@ -676,6 +692,58 @@ func select_card(id: int) -> void:
 		if int(opt["id"]) == id:
 			_card_selected = opt
 	_show_card(_card_selected)
+
+
+func _build_breach() -> void:
+	_breach_edge = ColorRect.new()
+	_breach_edge.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_breach_edge.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var sh := Shader.new()
+	sh.code = """shader_type canvas_item;
+uniform float strength = 0.4;
+void fragment() {
+	vec2 d = abs(UV - 0.5) * 2.0;
+	float e = smoothstep(0.55, 1.0, max(d.x, d.y));
+	COLOR = vec4(0.75, 0.02, 0.02, e * strength);
+}"""
+	var mat := ShaderMaterial.new()
+	mat.shader = sh
+	_breach_edge.material = mat
+	_breach_edge.visible = false
+	_root.add_child(_breach_edge)
+	_root.move_child(_breach_edge, 0)
+	_breach_banner = UiStyle.label("", 22, Color.WHITE, UiStyle.FONT_TYPE_BOLD)
+	var bs := UiStyle.box(Color(0.45, 0.02, 0.02, 0.9), Color(1, 0.3, 0.25, 0.9), 2, 10)
+	_breach_banner.add_theme_stylebox_override("normal", bs)
+	_breach_banner.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_breach_banner.set_anchors_preset(Control.PRESET_CENTER_TOP)
+	_breach_banner.offset_left = -360
+	_breach_banner.offset_right = 360
+	_breach_banner.offset_top = 64
+	_breach_banner.offset_bottom = 104
+	_breach_banner.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_breach_banner.visible = false
+	_root.add_child(_breach_banner)
+
+
+## names: breached anomalies ("" = none).
+func set_breach(names: String) -> void:
+	var on := names != ""
+	_breach_banner.visible = on
+	_breach_edge.visible = on
+	if on:
+		_breach_banner.text = "CONTAINMENT BREACH  //  %s  //  LOCKDOWN [L]" % names
+
+
+func breach_visible() -> bool:
+	return _breach_banner.visible
+
+
+func set_lockdown(on: bool) -> void:
+	if _lockdown_button:
+		_lockdown_button.set_pressed_no_signal(on)
+		_lockdown_button.add_theme_color_override("font_color", DANGER_DIM if on else WHITE)
+		_lockdown_button.add_theme_color_override("font_pressed_color", Color(1, 0.4, 0.35))
 
 
 func set_preview_rot(rot: int) -> void:

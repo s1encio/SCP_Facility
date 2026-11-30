@@ -258,6 +258,10 @@ func _finish_test() -> void:
 		Color(0.55, 0.85, 0.5))
 	if test == Test.EXPOSURE and game and game.staff:
 		var victim: Person = game.staff.random_of(Defs.Role.DCLASS)
+		if game.get("containment"):
+			game.containment.on_exposure(slot, victim if String(a["id"]) == "096" else null)
+			if String(a["id"]) == "096":
+				victim = null     # 096 comes for them itself
 		if victim:
 			if a["lethal"]:
 				game.staff.kill(victim, "%s died during the exposure test" % victim.name)

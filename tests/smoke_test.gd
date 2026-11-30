@@ -593,5 +593,46 @@ func _example_site() -> void:
 	check(furn >= 30, "example site furnished (%d)" % furn)
 	check(int(PowerGrid.last_summary.get("unpowered", 1)) == 0, "everything powered")
 	check(g.grant_per_day()["total"] > g.wages_per_day(), "example site turns a profit")
+
+	print("Containment and breaches:")
+	var cont: Containment = g.containment
+	var idx_of := func(id: String) -> int:
+		for i in Research.ANOMALIES.size():
+			if Research.ANOMALIES[i]["id"] == id:
+				return i
+		return -1
+	g.staff.random_events = false
+	g.research.held = [{"idx": idx_of.call("049"), "known": []}, {"idx": idx_of.call("173"), "known": []}]
+	cont.entities.clear()
+	cont.sync()
+	check(cont.entities.size() == 2 and cont.entities[0]["state"] == "contained" and cont.entities[1]["state"] == "contained",
+		"anomalies placed in their cells")
+	check(cont.cell_risk(cont.entities[0]) > 0.0, "cell risk computed")
+	check(cont.start_breach(0), "049 breaches")
+	check(cont.breach_active() and g.hud.breach_visible(), "breach alarm shown")
+	var before: int = g.staff.count()
+	var steps := 0
+	while cont.entities[0]["state"] == "breach" and steps < 1500:
+		g.staff._process(0.05)
+		cont._process(0.05)
+		steps += 1
+	check(cont.entities[0]["state"] == "contained", "049 put back (guards or MTF) after %d steps, %d dead" % [steps, before - g.staff.count()])
+	check(not g.hud.breach_visible(), "alarm cleared")
+	var m0: int = g.money
+	cont.start_breach(1)
+	cont.entities[1]["mtf"] = 0.2
+	cont._process(0.5)
+	check(cont.entities[1]["state"] == "contained" and g.money == m0 - Containment.MTF_COST, "MTF recontains 173 for a fee")
+	check(not cont.damage(cont.entities[1], 5), "bullets do nothing to 173")
+	cont.set_lockdown(true)
+	var f0: Facility = g.levels[0]
+	var door_i := f0.doors.find(Defs.Door.STANDARD)
+	if door_i < 0:
+		door_i = f0.doors.find(Defs.Door.KEYCARD)
+	var dc := Vector2i(door_i % f0.width, door_i / f0.width)
+	check(not g.staff.walkable(f0, dc, Defs.Role.RESEARCHER) and g.staff.walkable(f0, dc, Defs.Role.GUARD),
+		"lockdown seals doors for everyone but guards")
+	cont.set_lockdown(false)
+	check(g.staff.walkable(f0, dc, Defs.Role.RESEARCHER), "lockdown lifted")
 	g.queue_free()
 	await process_frame
