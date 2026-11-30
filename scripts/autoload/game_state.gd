@@ -13,20 +13,20 @@ var pending_load: String = ""     ## path of a save file
 func start_new(location_id: String, site_name: String, seed_value: int) -> void:
 	pending_new = {"location": location_id, "name": site_name, "seed": seed_value}
 	pending_load = ""
-	_change(GAME_SCENE)
+	_load_game()
 
 
 ## Starts the ready-made example facility (see scripts/example_site.gd).
 func start_example() -> void:
 	pending_new = {"location": ExampleSite.LOCATION, "name": ExampleSite.NAME, "seed": ExampleSite.SEED, "example": true}
 	pending_load = ""
-	_change(GAME_SCENE)
+	_load_game()
 
 
 func load_save(path: String) -> void:
 	pending_load = path
 	pending_new = {}
-	_change(GAME_SCENE)
+	_load_game()
 
 
 func go_to_menu() -> void:
@@ -39,6 +39,23 @@ func go_to_new_game() -> void:
 
 func quit_game() -> void:
 	get_tree().quit()
+
+
+## Shows the loading screen, which loads the game scene in the background and switches to it.
+func _load_game() -> void:
+	get_tree().paused = false
+	var go := func() -> void:
+		var ls := LoadingScreen.new()
+		var old := get_tree().current_scene
+		get_tree().root.add_child(ls)
+		get_tree().current_scene = ls
+		if old:
+			old.queue_free()
+	var fx := get_node_or_null("/root/ScreenFX")
+	if fx and is_inside_tree():
+		fx.transition(go)
+	else:
+		go.call()
 
 
 func _change(scene: String) -> void:

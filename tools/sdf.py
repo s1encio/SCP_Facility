@@ -248,7 +248,7 @@ def bump_normal(p, n, amp, freq, seed):
 # ---------------------------------------------------------------- renderer
 
 def render(model, out_path, width=1.1, size=192, ss=2, tilt=36.0, feet=0.93, outline=0.55,
-           shadow_alpha=0.45, steps=140):
+           shadow_alpha=0.45, steps=140, floor_reach=None):
     """Renders the model to an RGBA sprite. width: world units across the sprite."""
     N = size * ss
     a = np.radians(tilt)
@@ -367,7 +367,7 @@ def render(model, out_path, width=1.1, size=192, ss=2, tilt=36.0, feet=0.93, out
     # ---- floor: contact shadow, sun shadow and stains
     gi = np.nonzero(~obj)[0]
     pg = ro[gi] + rd[gi] * t_ground[gi, None]
-    near = model.dist(pg) < 0.6 * width
+    near = model.dist(pg) < (floor_reach if floor_reach is not None else 0.6 * width)
     gi, pg = gi[near], pg[near]
     if len(gi):
         ao_g = ambient_occ(pg, np.broadcast_to(V(0, 1, 0), pg.shape).copy())

@@ -9,6 +9,10 @@ You lay floors, raise walls, install doors and zone rooms, then keep the site ru
 
 ![Choosing a site location](docs/menu_new_game.png)
 
+![Main menu](docs/menu_main.png)
+
+![Loading screen](docs/menu_loading.png)
+
 ![Building in the Swiss Alps](docs/screenshot.png)
 
 ![The Example Site (main menu > Example Site): the walled Entrance Zone compound](docs/example_site.png)
@@ -94,7 +98,15 @@ You lay floors, raise walls, install doors and zone rooms, then keep the site ru
 | `F3` | Show/hide the debug panel (when Debug mode is on in Settings) |
 | `F5` | Save (in game) |
 
-## Current features (v0.7)
+## Current features (v0.8)
+
+**New in v0.8: old-school menus**
+- Main menu, New Game and startup screens restyled after classic indie horror menus: plain black, grey worn-metal buttons with a bevelled frame, white typewriter text, and a dark, grainy, flickering picture of an anomaly standing in a pool of light
+- A **loading screen** when a game starts: a picture of an SCP and a few lines about it, "LOADING - xx %" over a bar of white blocks, then "PRESS ANY KEY TO CONTINUE". The game loads in the background
+- Startup shows the Foundation logo, a content note and a loading bar, then the menu
+- Menu art and buttons are rendered by `tools/gen_menu_art.py` from the anomaly models
+
+**v0.7**
 
 **New in v0.7**
 - **Build menu as a list**: choosing a build tool opens a tidy list on the left, sorted into categories (Basic / Light Containment / Heavy Containment / Entrance Zone walls; Office / Research / Security / Cells / Staff furniture; D-Class / Containment / Research & Admin / Staff / Utility modules ...). Each row has a thumbnail (the item's picture, a floor plan for modules, or its colour), name and price; hover a row to see it on the preview card

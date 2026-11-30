@@ -15,6 +15,7 @@ func _initialize() -> void:
 	await process_frame
 	await _example_site()
 	await _modules()
+	await _loading()
 	print("\n%s (%d failure(s))" % ["SMOKE TEST PASSED" if _failures == 0 else "SMOKE TEST FAILED", _failures])
 	quit(1 if _failures > 0 else 0)
 
@@ -753,4 +754,22 @@ func _modules() -> void:
 	g.undo()
 	check(g.facility.room_for_cell(lab_o + Vector2i(2, 2)).is_empty(), "undo removes a whole module")
 	g.queue_free()
+	await process_frame
+
+
+func _loading() -> void:
+	print("Loading screen:")
+	var ls := LoadingScreen.new()
+	ls.target = "res://scenes/main_menu.tscn"
+	ls.screen_id = "096"
+	root.add_child(ls)
+	for k in 40:
+		await create_timer(0.1).timeout
+		if ls._ready_to_go:
+			break
+	check(ls._ready_to_go and ls._progress == 1.0 and ls._percent.text == "LOADING - 100 %", "loads, shows 100 percent and waits for a key")
+	check(ls._packed != null, "scene ready to switch to")
+	ls.set_process(false)
+	ls.set_process_input(false)
+	ls.queue_free()
 	await process_frame

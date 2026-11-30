@@ -33,9 +33,12 @@ class Stamp extends Control:
 
 
 func _ready() -> void:
-	theme = UiStyle.theme()
+	theme = CbStyle.theme()
 	set_anchors_preset(Control.PRESET_FULL_RECT)
-	add_child(MenuBackground.new(0.2, Vector2(0.5, -0.2)))
+	var black := ColorRect.new()
+	black.color = Color.BLACK
+	black.set_anchors_preset(Control.PRESET_FULL_RECT)
+	add_child(black)
 	ScreenFX.set_intensity(1.0)
 	_seed = randi()
 
@@ -51,19 +54,12 @@ func _ready() -> void:
 
 	var header := HBoxContainer.new()
 	header.add_theme_constant_override("separation", 14)
-	var dot := ColorRect.new()
-	dot.color = UiStyle.RED
-	dot.custom_minimum_size = Vector2(12, 12)
-	dot.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	header.add_child(dot)
-	header.add_child(UiStyle.heading("Site selection"))
-	header.add_child(UiStyle.label("//  GLOBAL SURVEY NETWORK", 16, UiStyle.MUTED))
+	header.add_child(CbStyle.label("NEW GAME", 44, CbStyle.WHITE, true))
+	header.add_child(CbStyle.label("Choose a location for your site", 18, CbStyle.GREY))
 	var spacer := Control.new()
 	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	header.add_child(spacer)
-	header.add_child(UiStyle.label("SELECT A CANDIDATE SITE ON THE MAP", 14, UiStyle.MUTED))
 	root.add_child(header)
-	root.add_child(HazardStripe.new(5, 8))
 
 	var body := HBoxContainer.new()
 	body.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -101,11 +97,11 @@ func _ready() -> void:
 	_name_warning.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	side_box.add_child(_name_warning)
 
-	_start = UiStyle.menu_button("Establish facility  >", 0)
+	_start = CbStyle.button("Start", 0)
 	_start.alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_start.pressed.connect(_on_start)
 	side_box.add_child(_start)
-	var back := UiStyle.menu_button("<  Back", 0)
+	var back := CbStyle.button("Back", 0)
 	back.alignment = HORIZONTAL_ALIGNMENT_CENTER
 	back.custom_minimum_size.y = 40
 	back.add_theme_font_size_override("font_size", 17)

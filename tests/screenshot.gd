@@ -14,14 +14,29 @@ func _initialize() -> void:
 	# Boot sequence (captured mid-way, then stopped before it switches scenes)
 	var boot: Node = load("res://scenes/boot.tscn").instantiate()
 	root.add_child(boot)
-	await create_timer(3.0).timeout
+	await create_timer(2.6).timeout
 	await _shot("menu_boot.png")
 	boot.set("_done", true)
+	boot.set_process(false)
 	boot.queue_free()
+
+	# Loading screen (loads the menu so it stays light)
+	var ls := LoadingScreen.new()
+	ls.target = "res://scenes/main_menu.tscn"
+	ls.screen_id = "173"
+	root.add_child(ls)
+	await create_timer(3.4).timeout
+	await _shot("menu_loading.png")
+	ls.set_process(false)
+	ls.set_process_input(false)
+	ls.queue_free()
 
 	# Main menu
 	var menu: Node = load("res://scenes/main_menu.tscn").instantiate()
 	root.add_child(menu)
+	await create_timer(0.3).timeout
+	menu._art.modulate = Color.WHITE
+	menu.set_process(false)
 	await _shot("menu_main.png")
 	menu._show_settings()
 	await _shot("menu_settings.png")

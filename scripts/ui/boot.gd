@@ -1,91 +1,71 @@
 extends Control
-## Startup sequence: a secure terminal "boots", then hands over to the main menu.
-## Any key or click skips it.
+## Startup: the Foundation logo and a warning fade in on a black screen, a segmented bar
+## fills, then the main menu. Any key or click skips it.
 
-const LINES := [
-	["SECURE FACILITY MANAGEMENT TERMINAL  //  BUILD 0.3", 0.0, ""],
-	["", 0.1, ""],
-	["> ESTABLISHING ENCRYPTED UPLINK", 0.25, "OK"],
-	["> VERIFYING OPERATOR CREDENTIALS", 0.35, "CLEARANCE LEVEL 4"],
-	["> LOADING SITE MANAGEMENT MODULE", 0.3, "OK"],
-	["> SYNCHRONISING CONTAINMENT REGISTRY", 0.4, "OK"],
-	["> CHECKING ANOMALOUS ACTIVITY", 0.45, "NOMINAL"],
-	["", 0.1, ""],
-	["  WARNING: UNAUTHORISED ACCESS IS PUNISHABLE UNDER FOUNDATION PROTOCOL.", 0.2, ""],
-	["", 0.3, ""],
-	["ACCESS GRANTED", 0.5, ""],
-]
-const DOTS_TO := 52
-const CHARS_PER_SEC := 170.0
+const DURATION := 3.2
 
-var _text: RichTextLabel
+var _t := 0.0
 var _done := false
+var _logo: TextureRect
+var _texts: Array[Label] = []
+var _blocks: Array[ColorRect] = []
 
 
 func _ready() -> void:
-	theme = UiStyle.theme()
+	theme = CbStyle.theme()
 	set_anchors_preset(Control.PRESET_FULL_RECT)
 	var bg := ColorRect.new()
-	bg.color = Color(0.01, 0.012, 0.012)
+	bg.color = Color.BLACK
 	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
 	add_child(bg)
-
-	var margin := MarginContainer.new()
-	margin.set_anchors_preset(Control.PRESET_FULL_RECT)
-	margin.add_theme_constant_override("margin_left", 90)
-	margin.add_theme_constant_override("margin_top", 110)
-	add_child(margin)
-	_text = RichTextLabel.new()
-	_text.bbcode_enabled = true
-	_text.scroll_active = false
-	_text.add_theme_font_size_override("normal_font_size", 20)
-	_text.add_theme_color_override("default_color", UiStyle.TEXT)
-	margin.add_child(_text)
-
-	var skip := UiStyle.label("PRESS ANY KEY TO SKIP", 13, UiStyle.MUTED)
-	skip.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT, Control.PRESET_MODE_MINSIZE, 24)
-	skip.grow_horizontal = Control.GROW_DIRECTION_BEGIN
-	add_child(skip)
-	_run()
-
-
-func _run() -> void:
-	var shown := ""
-	for entry: Array in LINES:
-		if _done:
-			return
-		var line: String = entry[0]
-		var wait: float = entry[1]
-		var result: String = entry[2]
-		var shown_chars := 0
-		var t := 0.0
-		while shown_chars < line.length():
-			await get_tree().process_frame
-			if _done:
-				return
-			t += get_process_delta_time()
-			shown_chars = mini(line.length(), int(t * CHARS_PER_SEC) + 1)
-			_text.text = shown + _style(line.substr(0, shown_chars)) + "[color=#c81c1f]█[/color]"
-		await get_tree().create_timer(wait).timeout
-		if _done:
-			return
-		var full := line
-		if result != "":
-			full += " " + ".".repeat(maxi(DOTS_TO - line.length(), 3)) + " " + result
-		shown += _style(full) + "\n"
-		_text.text = shown
-	await get_tree().create_timer(0.6).timeout
-	_finish()
+	var v := VBoxContainer.new()
+	v.set_anchors_preset(Control.PRESET_CENTER)
+	v.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	v.grow_vertical = Control.GROW_DIRECTION_BOTH
+	v.alignment = BoxContainer.ALIGNMENT_CENTER
+	v.add_theme_constant_override("separation", 14)
+	add_child(v)
+	_logo = TextureRect.new()
+	_logo.texture = load("res://assets/logo.png")
+	_logo.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_logo.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	_logo.custom_minimum_size = Vector2(220, 220)
+	_logo.modulate = Color(0.85, 0.85, 0.82, 0.0)
+	v.add_child(_logo)
+	for t: Array in [["SCP FACILITY", 40, CbStyle.WHITE, true],
+			["Based on the SCP Foundation (scp-wiki.wikidot.com), CC BY-SA 3.0.", 16, CbStyle.GREY, false],
+			["This game contains disturbing themes.", 16, CbStyle.DIM, false]]:
+		var l := CbStyle.label(t[0], t[1], t[2], t[3])
+		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		l.modulate.a = 0.0
+		v.add_child(l)
+		_texts.append(l)
+	var gap := Control.new()
+	gap.custom_minimum_size.y = 20
+	v.add_child(gap)
+	var row := HBoxContainer.new()
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.add_theme_constant_override("separation", 3)
+	v.add_child(row)
+	for i in 20:
+		var b := ColorRect.new()
+		b.custom_minimum_size = Vector2(12, 14)
+		b.color = Color(0.85, 0.85, 0.82)
+		b.modulate.a = 0.0
+		row.add_child(b)
+		_blocks.append(b)
 
 
-func _style(line: String) -> String:
-	if line.begins_with("ACCESS GRANTED"):
-		return "[color=#dcd9c9][font_size=34]%s[/font_size][/color]" % line
-	if line.contains("WARNING"):
-		return "[color=#d64541]%s[/color]" % line
-	if line.contains("CLEARANCE"):
-		return line.replace("CLEARANCE LEVEL 4", "[color=#d9a620]CLEARANCE LEVEL 4[/color]")
-	return line
+func _process(delta: float) -> void:
+	_t += delta
+	_logo.modulate.a = clampf(_t / 0.9, 0.0, 1.0)
+	for i in _texts.size():
+		_texts[i].modulate.a = clampf((_t - 0.5 - i * 0.35) / 0.6, 0.0, 1.0)
+	var n := int(clampf((_t - 0.6) / (DURATION - 1.0), 0.0, 1.0) * _blocks.size())
+	for i in _blocks.size():
+		_blocks[i].modulate.a = 1.0 if i < n else 0.0
+	if _t >= DURATION:
+		_finish()
 
 
 func _unhandled_input(event: InputEvent) -> void:
