@@ -240,28 +240,31 @@ func load_list(list: Array) -> void:
 ## Picks what to do next and sets a path to it.
 func _plan(p: Person) -> void:
 	var goal := {}
-	match p.role:
-		Defs.Role.DCLASS:
-			goal = _goal_escape(p) if p.rogue else _goal_dclass(p)
-		Defs.Role.RESEARCHER:
-			goal = _goal_furniture(p, {
-				Defs.Furn.LAB_BENCH: "Running experiments", Defs.Furn.COMPUTER: "Analysing data",
-				Defs.Furn.DESK: "Writing reports", Defs.Furn.SERVER: "Checking the database"},
-				[Defs.Zone.LAB, Defs.Zone.OFFICE], 0.25)
-		Defs.Role.JANITOR:
-			goal = _goal_janitor(p)
-		Defs.Role.EMPLOYEE:
-			if _rng.randf() < 0.15:
-				goal = _goal_furniture(p, {Defs.Furn.SOFA: "Taking a break"}, [], 0.0, true)
-			if goal.is_empty():
+	if not p.rogue:
+		goal = _goal_needs(p)
+	if goal.is_empty():
+		match p.role:
+			Defs.Role.DCLASS:
+				goal = _goal_escape(p) if p.rogue else _goal_dclass(p)
+			Defs.Role.RESEARCHER:
 				goal = _goal_furniture(p, {
-					Defs.Furn.DESK: "Doing paperwork", Defs.Furn.COMPUTER: "Typing up memos",
-					Defs.Furn.CABINET: "Filing documents"}, [Defs.Zone.OFFICE], 0.25)
-		Defs.Role.GUARD:
-			if _rng.randf() < 0.4:
-				goal = _goal_furniture(p, {Defs.Furn.CONSOLE: "Watching the cameras"}, [Defs.Zone.SECURITY], 0.0)
-			if goal.is_empty():
-				goal = _goal_patrol(p)
+					Defs.Furn.LAB_BENCH: "Running experiments", Defs.Furn.COMPUTER: "Analysing data",
+					Defs.Furn.DESK: "Writing reports", Defs.Furn.SERVER: "Checking the database"},
+					[Defs.Zone.LAB, Defs.Zone.OFFICE], 0.25)
+			Defs.Role.JANITOR:
+				goal = _goal_janitor(p)
+			Defs.Role.EMPLOYEE:
+				if _rng.randf() < 0.15:
+					goal = _goal_furniture(p, {Defs.Furn.SOFA: "Taking a break"}, [], 0.0, true)
+				if goal.is_empty():
+					goal = _goal_furniture(p, {
+						Defs.Furn.DESK: "Doing paperwork", Defs.Furn.COMPUTER: "Typing up memos",
+						Defs.Furn.CABINET: "Filing documents"}, [Defs.Zone.OFFICE], 0.25)
+			Defs.Role.GUARD:
+				if _rng.randf() < 0.4:
+					goal = _goal_furniture(p, {Defs.Furn.CONSOLE: "Watching the cameras"}, [Defs.Zone.SECURITY], 0.0)
+				if goal.is_empty():
+					goal = _goal_patrol(p)
 	if goal.is_empty():
 		goal = _goal_wander(p)
 	if goal.is_empty():
@@ -475,6 +478,7 @@ func _process(delta: float) -> void:
 
 func _update_person(p: Person, delta: float) -> void:
 	var f: Facility = _levels()[p.level]
+	_update_needs(p, delta)
 	if random_events and p.role == Defs.Role.DCLASS and not p.rogue and _rng.randf() < delta * ROGUE_CHANCE:
 		go_rogue(p)
 	if p.role == Defs.Role.GUARD and _guard_combat(p, delta):
@@ -524,7 +528,7 @@ func _update_person(p: Person, delta: float) -> void:
 	var target := Vector2(next) + Vector2(0.5, 0.5)
 	var to := target - p.pos
 	var dist := to.length()
-	var speed: float = Defs.ROLES[p.role]["speed"]
+	var speed: float = Defs.ROLES[p.role]["speed"] * sqrt(p.efficiency())
 	if p.rogue:
 		speed *= 1.3
 	elif p.activity == "Fleeing":
@@ -624,6 +628,102 @@ func _guard_combat(p: Person, delta: float) -> bool:
 			_goal[p.id] = {"activity": "Searching for %s" % nearest.name, "duration": 1.0}
 			p.activity = "Pursuing %s" % nearest.name
 	return false
+
+
+## Hunger and energy run down over the day; eating and sleeping fill them up again.
+## D-Class get their meals brought to the cell, so only their energy matters.
+func _update_needs(p: Person, delta: float) -> void:
+	var night: bool = game.has_method("is_night") and game.is_night()
+	if p.role != Defs.Role.DCLASS:
+		p.hunger = maxf(0.0, p.hunger - Defs.HUNGER_RATE * delta)
+	var resting := p.is_resting() and not p.moving and p.path.is_empty()
+	if not resting:
+		p.energy = maxf(0.0, p.energy - Defs.ENERGY_RATE * delta * (1.4 if night else 1.0))
+	if p.moving or not p.path.is_empty():
+		return
+	match p.activity:
+		"Sleeping", "Sleeping on the cot":
+			p.energy = minf(1.0, p.energy + Defs.SLEEP_RATE * delta)
+			# Up again when rested (staff at night sleep until morning if they can)
+			if p.energy >= 1.0 and not (night and p.role == Defs.Role.DCLASS):
+				p.wait = 0.0
+		"Napping on the sofa":
+			p.energy = minf(1.0, p.energy + Defs.NAP_RATE * delta)
+			if p.energy >= 0.9:
+				p.wait = 0.0
+		"Eating a snack", "Having a meal":
+			p.hunger = minf(1.0, p.hunger + Defs.EAT_RATE * delta)
+			if p.hunger >= 1.0:
+				p.wait = 0.0
+		"Getting a snack":
+			p.hunger = minf(1.0, p.hunger + Defs.EAT_RATE * 0.5 * delta)
+
+
+## Food first, then sleep. Empty when nothing is pressing.
+func _goal_needs(p: Person) -> Dictionary:
+	var night: bool = game.has_method("is_night") and game.is_night()
+	if p.role == Defs.Role.DCLASS:
+		if night or p.energy < Defs.TIRED:
+			var f: Facility = _levels()[p.level]
+			var room := f.room_for_cell(p.cell())
+			if not room.is_empty() and int(room["zone"]) == Defs.Zone.DCLASS:
+				for c: Vector2i in room["cells"]:
+					var fa := f.furniture_anchor(c)
+					if fa.x >= 0 and Defs.furn_id(int(f.furniture[f.idx(fa)])) == Defs.Furn.BED:
+						return _try_target(p, fa, {"activity": "Sleeping on the cot", "duration": 40.0,
+							"walk": "Going to bed"})
+		return {}
+	if p.hunger < Defs.HUNGRY:
+		var g := _goal_furniture(p, {Defs.Furn.VENDING: "Eating a snack", Defs.Furn.TABLE: "Having a meal"},
+			[], 0.0, true)
+		if not g.is_empty():
+			g["duration"] = 30.0
+			g["walk"] = "Going to eat"
+			return g
+		if p.hunger < 0.12 and _rng.randf() < 0.05:
+			alert.emit("%s is starving: build vending machines or a break room on this level" % p.name)
+	var tired := Defs.NIGHT_TIRED if night else Defs.TIRED
+	if p.energy < tired and not (p.role == Defs.Role.GUARD and game.get("containment") and game.containment.breach_active()):
+		var bed := _goal_bed(p)
+		if not bed.is_empty():
+			return bed
+		if p.energy < Defs.TIRED:
+			var g := _goal_furniture(p, {Defs.Furn.SOFA: "Napping on the sofa"}, [], 0.0, true)
+			if not g.is_empty():
+				g["duration"] = 60.0
+				g["walk"] = "Looking for somewhere to lie down"
+				return g
+	return {}
+
+
+## A free cot in Staff Quarters on this level.
+func _goal_bed(p: Person) -> Dictionary:
+	var f: Facility = _levels()[p.level]
+	var taken := {}
+	for q in people:
+		if q != p and q.level == p.level:
+			var gq: Dictionary = _goal.get(q.id, {})
+			if gq.has("bed"):
+				taken[gq["bed"]] = true
+			if q.is_resting():
+				taken[q.cell()] = true
+	var best := {}
+	var bd := INF
+	for room: Dictionary in f.rooms:
+		if int(room["zone"]) != Defs.Zone.QUARTERS:
+			continue
+		for c: Vector2i in room["cells"]:
+			var fv := int(f.furniture[f.idx(c)])
+			if fv == 0 or fv == Defs.FURN_PART or Defs.furn_id(fv) != Defs.Furn.BED or taken.has(c):
+				continue
+			var d := p.pos.distance_squared_to(Vector2(c))
+			if d < bd:
+				bd = d
+				best = {"cell": c}
+	if best.is_empty():
+		return {}
+	return _try_target(p, best["cell"], {"activity": "Sleeping", "duration": 90.0, "walk": "Heading to bed",
+		"bed": best["cell"]})
 
 
 ## Everyone but guards runs from a loose anomaly that comes close.
@@ -806,6 +906,20 @@ func _draw() -> void:
 		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 		var view := view_of(p.facing)
 		var flip := view == "e" and p.facing.x < 0.0
+		if p.is_resting() and not p.moving and p.path.is_empty():
+			# Lying down, with a slow Z drifting up
+			var lie := ground + Vector2(t * 0.38, -t * 0.12)
+			draw_set_transform(lie, -PI / 2.0, Vector2.ONE)
+			var tex0 := _sprite(p, "s")
+			if tex0:
+				var sz0 := t * 0.95
+				draw_texture_rect(tex0, Rect2(-sz0 / 2.0, -sz0 * 0.93, sz0, sz0), false, tint)
+			draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+			var zt := fmod(float(Time.get_ticks_msec()) / 1000.0 + float(p.id) * 0.37, 2.0) / 2.0
+			var zp := c + Vector2(t * 0.1 + zt * t * 0.2, -t * (0.5 + zt * 0.5))
+			draw_string(ThemeDB.fallback_font, zp, "z", HORIZONTAL_ALIGNMENT_LEFT, -1, int(t * 0.3),
+				Color(0.85, 0.9, 1.0, 0.85 * (1.0 - zt)))
+			continue
 		# Walk: a bouncy bob and a slight waddle, like the colony sims
 		var bob := absf(sin(p.walk_phase)) * t * 0.06 if p.moving else 0.0
 		var tilt := sin(p.walk_phase) * 0.05 if p.moving else 0.0

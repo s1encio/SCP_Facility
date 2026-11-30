@@ -19,6 +19,10 @@ You lay floors, raise walls, install doors and zone rooms, then keep the site ru
 
 ![Modules: ready-made rooms placed with one click](docs/modules.png)
 
+![Night on the surface: lamps keep their areas lit, staff asleep](docs/night.png)
+
+![Staff Quarters and Break Room below the sublevel corridor](docs/quarters.png)
+
 ![Containment breach: SCP-049 loose, lockdown engaged, guards responding](docs/breach.png)
 
 ![An anomaly in its containment cell](docs/anomaly_cell.png)
@@ -84,7 +88,17 @@ You lay floors, raise walls, install doors and zone rooms, then keep the site ru
 | `F3` | Show/hide the debug panel (when Debug mode is on in Settings) |
 | `F5` | Save (in game) |
 
-## Current features (v0.5)
+## Current features (v0.6)
+
+**New in v0.6: needs, sleep and night**
+- Staff get **hungry** and **tired** over the day. Hungry staff go to a vending machine or a table to eat; tired staff go to bed in **Staff Quarters** (new room: needs cots), or nap on a sofa if there is none. D-Class have their meals brought to the cell and sleep on their cot at night
+- Hungry or exhausted staff work slower and walk slower; sleeping researchers don't run tests and sleeping employees don't research. Hover someone for their hunger, energy and work rate; Site Status shows how many are resting, hungry or exhausted
+- **Day and night** on the surface: it gets dark and blue from dusk (about 21:00) to dawn (about 06:00); lamps keep their areas lit. At night staff turn in earlier
+- People lie down to sleep, with a little Z
+- New modules: **Staff Quarters** (four cots, lockers); the Break Room is where staff eat
+- The Example Site now has a Generator Room, a Break Room and Staff Quarters on Sublevel 1, built from modules
+
+**v0.5**
 
 **New in v0.5: Modules** (tool `0`)
 - Ready-made rooms, Prison Architect style: pick one, see it on the preview card, and click once to build the whole thing: floor, walls, door, zone, lamps, furniture and an internal cable

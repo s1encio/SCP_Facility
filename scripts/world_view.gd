@@ -214,7 +214,23 @@ func _furniture_tint(i: int) -> Color:
 	var l := float(facility.light[i]) / 255.0
 	var lo := 0.3 if facility.depth > 0 else 0.5
 	var v := clampf(lo + (1.0 - lo) * l * 1.3, lo, 1.0)
+	if facility.depth == 0 and daylight < 0.999:
+		var k := lerpf(daylight, 1.0, clampf(l * 1.6, 0.0, 1.0))
+		return Color(v * k * lerpf(0.75, 1.0, k), v * k * lerpf(0.85, 1.0, k), v * k * 0.97)
 	return Color(v, v, v * 0.97)
+
+
+## Surface light level from the time of day (1 = full daylight).
+var daylight := 1.0
+
+
+func set_daylight(v: float) -> void:
+	if absf(v - daylight) < 0.004:
+		return
+	daylight = v
+	if _material:
+		_material.set_shader_parameter("daylight", v if facility.depth == 0 else 1.0)
+	_decor.queue_redraw()
 
 
 ## Uses assets/textures/custom/<file> if you put your own image there, else the built-in one.
@@ -293,6 +309,7 @@ func refresh() -> void:
 		_material.set_shader_parameter("rock_snow", 0.0)
 		_material.set_shader_parameter("obstacle_style", 0)
 		_material.set_shader_parameter("outdoor", false)
+		_material.set_shader_parameter("daylight", 1.0)
 		_material.set_shader_parameter("ambient", 1.0)
 		_material.set_shader_parameter("indoor_dark", 0.22)
 		_material.set_shader_parameter("light_boost", 0.95)
@@ -307,6 +324,7 @@ func refresh() -> void:
 		_material.set_shader_parameter("tree_kind", TREE_KINDS.get(loc.get("trees", "broadleaf"), 0))
 		_material.set_shader_parameter("obstacle_style", OBSTACLE_STYLES.get(loc.get("style", "rock"), 0))
 		_material.set_shader_parameter("outdoor", true)
+		_material.set_shader_parameter("daylight", daylight)
 		_material.set_shader_parameter("ambient", 1.0)
 		_material.set_shader_parameter("indoor_dark", 0.55)
 		_material.set_shader_parameter("light_boost", 0.6)

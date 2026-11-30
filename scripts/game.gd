@@ -1246,6 +1246,22 @@ func _update_info() -> void:
 	lines.append(_kv("ROOMS WITH ISSUES", str(problems), "#d64541" if problems > 0 else "#7d7e79"))
 	if staff and staff.count() > 0:
 		lines.append(_kv("PERSONNEL", str(staff.count())))
+		var hungry := 0
+		var tired := 0
+		var asleep := 0
+		for p: Person in staff.people:
+			if p.role != Defs.Role.DCLASS and p.hunger < Defs.HUNGRY:
+				hungry += 1
+			if p.energy < Defs.TIRED:
+				tired += 1
+			if p.is_resting():
+				asleep += 1
+		if asleep > 0:
+			lines.append(_kv("RESTING", str(asleep), "#9fb4e0"))
+		if hungry > 0:
+			lines.append(_kv("HUNGRY", str(hungry), "#d64541"))
+		if tired > 0:
+			lines.append(_kv("EXHAUSTED", str(tired), "#d64541"))
 
 	var who: Person = staff.hovered if staff else null
 	if who == null and not _hover_anomaly.is_empty():
@@ -1272,6 +1288,11 @@ func _update_info() -> void:
 		lines.append("[b]%s[/b]" % who.name.to_upper())
 		lines.append(_kv("ROLE", String(rd["name"]).to_upper(), "#%s" % Color(rd["color"]).lightened(0.2).to_html(false)))
 		lines.append(_kv("ACTIVITY", who.activity.to_upper(), "#d9a620"))
+		if who.role != Defs.Role.DCLASS:
+			lines.append(_kv("HUNGER", _need_bar(who.hunger), "#8cd98c" if who.hunger >= Defs.HUNGRY else "#d64541"))
+		lines.append(_kv("ENERGY", _need_bar(who.energy), "#8cd98c" if who.energy >= Defs.TIRED else "#d64541"))
+		if who.efficiency() < 0.99:
+			lines.append(_kv("WORK RATE", "%d%%" % int(who.efficiency() * 100), "#d9a620"))
 		var doors: Array = rd["doors"]
 		var names: PackedStringArray = []
 		for d: int in doors:
@@ -1418,6 +1439,7 @@ func _load_clock(d: Dictionary) -> void:
 
 
 func _advance_clock(sim_delta: float) -> void:
+	view.set_daylight(daylight())
 	if sim_delta <= 0.0:
 		return
 	var before := int(day_time * 24.0 * 6.0)
@@ -1428,6 +1450,26 @@ func _advance_clock(sim_delta: float) -> void:
 		day += 1
 	if int(day_time * 24.0 * 6.0) != before:
 		_update_clock_display()
+
+
+## Ten-block text meter for the personnel file.
+static func _need_bar(v: float) -> String:
+	var n := clampi(int(roundf(v * 10.0)), 0, 10)
+	return "■".repeat(n) + "□".repeat(10 - n)
+
+
+## 22:00 to 06:00.
+func is_night() -> bool:
+	var h := day_time * 24.0
+	return h >= 22.0 or h < 6.0
+
+
+## Surface light from the time of day: full by day, dim at night, dawn and dusk in between.
+func daylight() -> float:
+	var h := day_time * 24.0
+	var dawn := smoothstep(5.0, 7.5, h)
+	var dusk := 1.0 - smoothstep(19.0, 21.5, h)
+	return lerpf(0.32, 1.0, minf(dawn, dusk))
 
 
 func _update_clock_display() -> void:

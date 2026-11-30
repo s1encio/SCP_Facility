@@ -20,7 +20,7 @@ extends RefCounted
 ##   ["furn", x, y, Furn, rot]
 
 enum { DCLASS, DCLASS_BLOCK, CONTAINMENT, KETER, HUMANOID, BOX106, LAB, OFFICE, SECURITY, GENERATOR, MEDICAL,
-	BREAK_ROOM }
+	BREAK_ROOM, QUARTERS }
 
 const F := Defs.Floor
 const W := Defs.Wall
@@ -79,7 +79,7 @@ const MODULES := {
 			["furn", 1, 1, U.LAB_BENCH, 0], ["furn", 1, 3, U.LAB_BENCH, 2], ["furn", 6, 1, U.COMPUTER, 0],
 			["furn", 6, 2, U.CHAIR, 2], ["furn", 5, 1, U.SERVER, 0], ["furn", 1, 5, U.CABINET, 0],
 			["furn", 6, 5, U.PLANT, 0],
-			["cable", 3, 7, 3, 3], ["cable", 3, 3, 5, 2]]},
+			["cable", 3, 7, 3, 3], ["cable", 3, 3, 5, 2], ["cable", 5, 2, 6, 2]]},
 	OFFICE: {"name": "Office", "size": Vector2i(7, 6),
 		"desc": "5x4 office: carpet, EZ walls, desks, computer, filing cabinet, sofa, water cooler.",
 		"steps": [
@@ -111,17 +111,25 @@ const MODULES := {
 			["furn", 1, 1, U.MED_BED, 0], ["furn", 5, 1, U.MED_BED, 0], ["furn", 1, 4, U.CABINET, 0],
 			["furn", 5, 4, U.COOLER, 0],
 			["cable", 3, 6, 3, 2]]},
+	QUARTERS: {"name": "Staff Quarters", "size": Vector2i(7, 6),
+		"desc": "Bunk room for four: cots and lockers. Tired staff sleep here instead of dozing on sofas.",
+		"steps": [
+			["floor", 1, 1, 5, 4, F.CARPET], ["walls", 0, 0, 6, 5, W.OFFICE], ["zone", 1, 1, 5, 4, Z.QUARTERS],
+			["door", 3, 5, D.STANDARD], ["lamp", 3, 3],
+			["furn", 1, 1, U.BED, 0], ["furn", 2, 1, U.BED, 0], ["furn", 4, 1, U.BED, 0], ["furn", 5, 1, U.BED, 0],
+			["furn", 1, 4, U.LOCKER, 0], ["furn", 5, 4, U.LOCKER, 0],
+			["cable", 3, 6, 3, 3]]},
 	BREAK_ROOM: {"name": "Break Room", "size": Vector2i(7, 6),
-		"desc": "Staff break room (storage zone): sofa, table, vending machine and water cooler.",
+		"desc": "Staff break room: staff eat here. Sofa, table, vending machine and water cooler.",
 		"steps": [
 			["floor", 1, 1, 5, 4, F.TERRAZZO], ["walls", 0, 0, 6, 5, W.ENTRANCE], ["zone", 1, 1, 5, 4, Z.STORAGE],
 			["door", 3, 5, D.STANDARD], ["lamp", 3, 2],
 			["furn", 1, 1, U.SOFA, 0], ["furn", 1, 2, U.TABLE, 0], ["furn", 5, 1, U.VENDING, 0],
 			["furn", 5, 2, U.COOLER, 0], ["furn", 4, 1, U.CRATE, 0], ["furn", 5, 4, U.PLANT, 0],
-			["cable", 3, 6, 3, 2], ["cable", 3, 2, 4, 2]]},
+			["cable", 3, 6, 3, 2], ["cable", 3, 2, 4, 1]]},
 }
 const ORDER := [DCLASS, DCLASS_BLOCK, CONTAINMENT, HUMANOID, KETER, BOX106, LAB, OFFICE, SECURITY, MEDICAL,
-	BREAK_ROOM, GENERATOR]
+	BREAK_ROOM, QUARTERS, GENERATOR]
 
 
 static func size(id: int, rot: int) -> Vector2i:

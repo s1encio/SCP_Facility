@@ -26,6 +26,26 @@ var rogue := false                ## D-Class trying to escape; guards shoot on s
 var hp := 2
 var shoot_cd := 0.0
 var scan_t := 0.0
+var hunger := 1.0                 ## 1 = fed, 0 = starving
+var energy := 1.0                 ## 1 = rested, 0 = exhausted
+
+
+## How well they work: hungry or exhausted staff are slower at everything.
+func efficiency() -> float:
+	var e := 1.0
+	if hunger < 0.12:
+		e *= 0.5
+	elif hunger < Defs.HUNGRY:
+		e *= 0.85
+	if energy < 0.1:
+		e *= 0.45
+	elif energy < Defs.TIRED:
+		e *= 0.8
+	return e
+
+
+func is_resting() -> bool:
+	return activity in ["Sleeping", "Napping on the sofa", "Sleeping on the cot"]
 
 
 func cell() -> Vector2i:
@@ -41,6 +61,8 @@ static func make(p_id: int, p_role: int, p_level: int, at: Vector2i, rng: Random
 	p.pos = Vector2(at) + Vector2(0.5, 0.5)
 	p.facing = Vector2.DOWN.rotated(rng.randf() * TAU)
 	p.wait = rng.randf_range(0.2, 1.5)
+	p.hunger = rng.randf_range(0.6, 1.0)
+	p.energy = rng.randf_range(0.65, 1.0)
 	var last: String = LAST[rng.randi() % LAST.size()]
 	match p_role:
 		Defs.Role.DCLASS:
@@ -58,7 +80,8 @@ static func make(p_id: int, p_role: int, p_level: int, at: Vector2i, rng: Random
 
 func to_dict() -> Dictionary:
 	return {"id": id, "role": role, "variant": variant, "name": name, "level": level,
-		"x": pos.x, "y": pos.y, "fx": facing.x, "fy": facing.y, "rogue": rogue}
+		"x": pos.x, "y": pos.y, "fx": facing.x, "fy": facing.y, "rogue": rogue,
+		"hunger": hunger, "energy": energy}
 
 
 static func from_dict(d: Dictionary) -> Person:
@@ -71,6 +94,8 @@ static func from_dict(d: Dictionary) -> Person:
 	p.pos = Vector2(float(d.get("x", 0.5)), float(d.get("y", 0.5)))
 	p.facing = Vector2(float(d.get("fx", 0.0)), float(d.get("fy", 1.0))).normalized()
 	p.rogue = bool(d.get("rogue", false))
+	p.hunger = float(d.get("hunger", 1.0))
+	p.energy = float(d.get("energy", 1.0))
 	if p.facing == Vector2.ZERO:
 		p.facing = Vector2.DOWN
 	return p

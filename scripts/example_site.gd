@@ -134,6 +134,16 @@ static func build_underground(game: Node2D) -> void:
 	for lp in [Vector2i(-6, 0), Vector2i(2, 1), Vector2i(9, 1), Vector2i(-9, 6), Vector2i(-2, 6), Vector2i(5, 6),
 			Vector2i(12, 6), Vector2i(18, 6)]:
 		_b(game, T.POWER, P.LAMP, c + lp, c + lp)
+	# Staff Quarters and a Break Room below the corridor, built from modules (doors facing up)
+	game.furn_rot = 2
+	for mod in [[Modules.GENERATOR, Vector2i(-6, 8)], [Modules.BREAK_ROOM, Vector2i(3, 8)],
+			[Modules.QUARTERS, Vector2i(12, 8)]]:
+		var origin: Vector2i = c + mod[1]
+		game.select_tool(T.MODULE)
+		game.select_subtype(mod[0])
+		var cur: Vector2i = origin + Modules.size(mod[0], 2) / 2
+		game.build(cur, cur)
+	game.furn_rot = 0
 	for seg in [[Vector2i(20, 3), Vector2i(20, 7)], [Vector2i(20, 7), Vector2i(-12, 7)],
 			[Vector2i(-12, 7), Vector2i(-12, 4)], [Vector2i(-6, 7), Vector2i(-6, 0)],
 			[Vector2i(1, 7), Vector2i(1, 1)], [Vector2i(9, 7), Vector2i(9, 1)]]:

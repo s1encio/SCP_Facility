@@ -564,6 +564,32 @@ func _run(game: Node2D) -> void:
 	check(game.hire(Defs.Role.GUARD) == null, "can't hire without funds")
 	st.reset()
 
+	print("Needs: hunger, sleep, night:")
+	st.reset()
+	var np: Person = Person.make(900, Defs.Role.EMPLOYEE, 0, Vector2i(1, 1), RandomNumberGenerator.new())
+	np.hunger = 1.0
+	np.energy = 1.0
+	st._update_needs(np, Defs.DAY_SECONDS / 3.0)
+	check(np.hunger < 0.5 and np.hunger > 0.0, "hunger drops over the day (%.2f)" % np.hunger)
+	check(np.energy < 1.0 and np.energy > 0.5, "energy drops over the day (%.2f)" % np.energy)
+	np.hunger = 0.05
+	np.energy = 0.05
+	check(np.efficiency() < 0.3, "starving, exhausted staff work slowly")
+	np.activity = "Having a meal"
+	st._update_needs(np, 20.0)
+	check(np.hunger > 0.9, "eating fills them up")
+	np.activity = "Sleeping"
+	st._update_needs(np, 40.0)
+	check(np.energy > 0.9, "sleeping restores energy")
+	var ndc: Person = Person.make(901, Defs.Role.DCLASS, 0, Vector2i(1, 1), RandomNumberGenerator.new())
+	ndc.hunger = 0.5
+	st._update_needs(ndc, 100.0)
+	check(ndc.hunger == 0.5, "D-Class are fed by the Foundation")
+	game.day_time = 23.0 / 24.0
+	check(game.is_night() and game.daylight() < 0.5, "night time")
+	game.day_time = 12.0 / 24.0
+	check(not game.is_night() and game.daylight() == 1.0, "midday")
+
 	print("Menus instantiate:")
 	for scene_path in ["res://scenes/main_menu.tscn", "res://scenes/new_game.tscn", "res://scenes/boot.tscn"]:
 		var sc: Node = load(scene_path).instantiate()
@@ -693,6 +719,29 @@ func _modules() -> void:
 	var lab_issues: Array = lab["issues"]
 	check(not lab_issues.has("Door has no power (connect a cable to a generator)") and not lab_issues.has("Too dark: needs powered lamps"),
 		"lab powered and lit through the module stubs %s" % [lab_issues])
+	# Every module with powered furniture reaches all of it from its own stub
+	var mods_ok := true
+	for id: int in Modules.ORDER:
+		var tf := Facility.new(24, 24)
+		tf.depth = 1
+		tf.terrain.fill(Defs.Terrain.OPEN)
+		var stub := Modules.apply_raw(tf, id, Vector2i(4, 4))
+		if stub.x < 0:
+			continue
+		var gen := stub + Vector2i(1, 1)
+		var objs := tf.objects
+		objs[tf.idx(gen)] = Defs.Obj.GENERATOR
+		for d in [Vector2i(1, 0), Vector2i(0, 1), Vector2i(1, 1)]:
+			objs[tf.idx(gen + d)] = Defs.Obj.GEN_PART
+		tf.objects = objs
+		var cab := tf.cables
+		cab[tf.idx(stub + Vector2i(1, 0))] = 1
+		tf.cables = cab
+		PowerGrid.compute([tf])
+		if int(PowerGrid.last_summary.get("unpowered", 0)) != 0:
+			mods_ok = false
+			print("    unpowered devices in ", Modules.MODULES[id]["name"])
+	check(mods_ok, "module cables reach every lamp, door and device")
 	g.undo()
 	g.undo()
 	check(g.facility.room_for_cell(lab_o + Vector2i(2, 2)).is_empty(), "undo removes a whole module")

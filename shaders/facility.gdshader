@@ -44,6 +44,7 @@ const float WALL_TYPES = 12.0;     // rows in tex_wall_faces
 uniform float power_view = 0.0;   // 0..1, Power map mode
 uniform float indoor_dark = 0.55; // brightness of built floors with no lamp light
 uniform float light_boost = 0.6;  // how much lamp light adds
+uniform float daylight = 1.0;     // surface only: 1 at noon, low at night (lamps still light their area)
 
 const vec3 SUN_DIR = vec3(-0.48, -0.58, 0.66);   // from the top-left
 const vec2 SHADOW_DIR = vec2(0.55, 0.75);       // shadows fall bottom-right
@@ -667,6 +668,13 @@ void fragment() {
 		col *= 1.0 - cloud * 0.2;
 	}
 	col *= ambient;
+	if (outdoor && daylight < 0.999) {
+		// Night: unlit ground goes dark and blue; lamp light keeps its area lit
+		float lit = clamp(light_at(p) * 1.6, 0.0, 1.0);
+		float k = mix(daylight, 1.0, lit);
+		col *= k;
+		col = mix(col, col * vec3(0.62, 0.74, 1.0), (1.0 - daylight) * (1.0 - lit) * 0.9);
+	}
 	// Colour grade: slightly desaturated, cooler in the shadows, a touch more contrast
 	float lum = dot(col, vec3(0.299, 0.587, 0.114));
 	col = mix(vec3(lum), col, 0.8);

@@ -49,7 +49,7 @@ enum Floor { GROUND, CONCRETE, TILE, REINFORCED, GRATING, CARPET, TERRAZZO, VINY
 enum Wall { NONE, CONCRETE, REINFORCED, BRICK, TILED, STEEL, GLASS, PANEL, HEAVY, OFFICE, LAB, BLAST, ENTRANCE }
 enum Door { NONE, STANDARD, SECURITY, CONTAINMENT, KEYCARD }
 enum Terrain { OPEN, OBSTACLE, WATER }
-enum Zone { NONE, CORRIDOR, CONTAINMENT, DCLASS, OFFICE, LAB, SECURITY, MEDICAL, STORAGE }
+enum Zone { NONE, CORRIDOR, CONTAINMENT, DCLASS, OFFICE, LAB, SECURITY, MEDICAL, STORAGE, QUARTERS }
 
 
 const FLOORS := {
@@ -147,6 +147,9 @@ const ZONES := {
 	Zone.MEDICAL: {"name": "Medical Bay", "color": Color(0.2, 0.85, 0.5, 0.22), "enclosed": true,
 		"min_area": 12, "min_wall": Wall.BRICK, "min_door": Door.STANDARD, "floor": Floor.TILE,
 		"desc": "Treats injured staff. Clean tile, 12 tiles or larger."},
+	Zone.QUARTERS: {"name": "Staff Quarters", "color": Color(0.55, 0.4, 0.85, 0.22), "enclosed": true,
+		"min_area": 6, "min_wall": Wall.BRICK, "min_door": Door.STANDARD, "floor": -1,
+		"desc": "Where off-duty staff sleep. Needs cots. Without it, tired staff nap on sofas."},
 	Zone.STORAGE: {"name": "Storage", "color": Color(0.7, 0.6, 0.4, 0.20), "enclosed": true,
 		"min_area": 4, "min_wall": Wall.BRICK, "min_door": Door.STANDARD, "floor": -1,
 		"desc": "Keeps supplies. 2x2 or larger."},
@@ -251,6 +254,7 @@ const ROOM_FURNITURE := {
 	Zone.SECURITY: [[Furn.CONSOLE]],
 	Zone.MEDICAL: [[Furn.MED_BED]],
 	Zone.STORAGE: [[Furn.SHELF, Furn.CRATE]],
+	Zone.QUARTERS: [[Furn.BED]],
 }
 
 
@@ -298,6 +302,16 @@ const GRANT_PER_ROOM := 120          ## per operational room
 const GRANT_PER_DOCUMENTED := 900    ## per fully documented anomaly
 const GRANT_PER_HELD := 250          ## per anomaly held on site
 const SIM_SPEEDS := [0.0, 1.0, 2.0, 4.0]
+
+## Needs (0 = empty, 1 = full), per simulated second. A day is DAY_SECONDS long.
+const HUNGER_RATE := 0.75 / DAY_SECONDS * 2.5      ## about three meals a day
+const ENERGY_RATE := 0.8 / DAY_SECONDS             ## a night's sleep a day (faster at night)
+const EAT_RATE := 0.12
+const SLEEP_RATE := 0.035        ## in a cot in Staff Quarters
+const NAP_RATE := 0.015          ## on a sofa
+const HUNGRY := 0.3
+const TIRED := 0.25
+const NIGHT_TIRED := 0.55        ## at night staff turn in earlier
 
 const ROLE_ORDER := [Role.DCLASS, Role.RESEARCHER, Role.JANITOR, Role.GUARD, Role.EMPLOYEE]
 const PERSON_VARIANTS := 4

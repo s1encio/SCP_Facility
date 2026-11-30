@@ -243,8 +243,14 @@ func test_time_left() -> float:
 	return (1.0 - float(current["progress"])) * t / _test_speed()
 
 
+## More researchers work faster; hungry or tired ones count for less, sleeping ones not at all.
 func _test_speed() -> float:
-	return 1.0 + 0.5 * float(maxi(researchers() - 1, 0))
+	var n := 0.0
+	if game and game.staff:
+		for p: Person in game.staff.people:
+			if p.role == Defs.Role.RESEARCHER and not p.is_resting():
+				n += p.efficiency()
+	return 1.0 + 0.5 * maxf(n - 1.0, 0.0) if n >= 1.0 else maxf(n, 0.2)
 
 
 func _finish_test() -> void:
@@ -307,7 +313,9 @@ func project_rate() -> float:
 		if p.role != Defs.Role.EMPLOYEE:
 			continue
 		var working := p.activity in ["Doing paperwork", "Typing up memos", "Filing documents"]
-		r += 1.0 if working else 0.25
+		if p.is_resting():
+			continue
+		r += (1.0 if working else 0.25) * p.efficiency()
 	return r
 
 

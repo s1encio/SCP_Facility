@@ -222,6 +222,27 @@ func _initialize() -> void:
 	ex.camera.zoom = Vector2(0.9, 0.9)
 	await create_timer(1.0).timeout
 	await _shot("game_example_b1.png")
+	# Night: dark surface, lamps on, staff asleep
+	ex.set_level(0)
+	ex.day_time = 23.0 / 24.0
+	for p: Person in ex.staff.people:
+		p.energy = 0.2
+		p.path.clear()
+		p.wait = 0.0
+	for k in 300:
+		ex.staff._process(0.1)
+	ex._advance_clock(0.01)
+	ex.camera.position = Vector2(ExampleSite.center(ex) + Vector2i(3, -1)) * Defs.TILE
+	ex.camera.zoom = Vector2(0.9, 0.9)
+	await create_timer(0.6).timeout
+	await _shot("game_night.png")
+	ex.set_level(1)
+	ex.camera.position = Vector2(ExampleSite.center(ex) + Vector2i(10, 8)) * Defs.TILE
+	ex.camera.zoom = Vector2(1.3, 1.3)
+	await create_timer(0.6).timeout
+	await _shot("game_quarters.png")
+	ex.day_time = 7.0 / 24.0
+	ex._advance_clock(0.01)
 	# Modules tool: ghost of a containment cell module on open ground, preview card up
 	ex.set_level(0)
 	ex.camera.position = Vector2(ExampleSite.center(ex) + Vector2i(4, 12)) * Defs.TILE
