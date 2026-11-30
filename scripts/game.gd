@@ -2,14 +2,14 @@ extends Node2D
 ## Main controller: owns the facility, handles build tools, money, undo and save/load.
 ## Starts from GameState.pending_new / pending_load (set by the menus).
 
-enum Tool { INSPECT, FLOOR, WALL, DOOR, ZONE, ERASE, LIFT, POWER, FURNITURE }
+enum Tool { INSPECT, FLOOR, WALL, DOOR, ZONE, ERASE, LIFT, POWER, FURNITURE, MODULE }
 enum MapMode { BUILD, ZONES, POWER }
 enum Erase { STRUCTURES, ZONES, FLOORS, ALL, TERRAIN, POWER, FURNITURE }
 
 const TOOL_INFO := [
 	["Inspect", "1", "inspect"], ["Floor", "2", "floor"], ["Wall", "3", "wall"], ["Door", "4", "door"],
 	["Zones", "5", "zones"], ["Erase", "6", "erase"], ["Lift", "7", "lift"], ["Power", "8", "power"],
-	["Furniture", "9", "furniture"],
+	["Furniture", "9", "furniture"], ["Modules", "0", "module"],
 ]
 const DEFAULT_SUBTYPE := {
 	Tool.INSPECT: 0,
@@ -21,6 +21,7 @@ const DEFAULT_SUBTYPE := {
 	Tool.LIFT: Defs.LIFT_PERSONNEL,
 	Tool.POWER: Defs.PowerTool.CABLE,
 	Tool.FURNITURE: Defs.Furn.DESK,
+	Tool.MODULE: Modules.DCLASS,
 }
 const MAX_UNDO := 100
 
@@ -429,6 +430,18 @@ func _subtype_options(t: int) -> Array:
 				out.append({"id": k, "label": d["name"], "icon": WorldView.furn_tex(k), "tooltip": tip,
 					"color": Color(0.6, 0.45, 0.3), "preview": ["furniture", k], "stats": st,
 					"desc": "%s  R to rotate." % d["desc"]})
+		Tool.MODULE:
+			for k: int in Modules.ORDER:
+				var md: Dictionary = Modules.MODULES[k]
+				if md.has("research") and not (research and research.is_done(String(md["research"]))):
+					continue
+				var ms: Vector2i = md["size"]
+				var price := Modules.list_cost(k)
+				out.append({"id": k, "label": "%s  $%d" % [md["name"], price], "color": Color(0.55, 0.85, 0.65),
+					"tooltip": "%s\n%dx%d, about $%d. Click to build, R to rotate." % [md["desc"], ms.x, ms.y, price],
+					"preview": ["module", k], "title": md["name"],
+					"stats": [["Cost", "about $%d" % price], ["Size", "%dx%d" % [ms.x, ms.y]]],
+					"desc": "%s Link the cable stub at the door to your power network. R to rotate." % md["desc"]})
 	return out
 
 
@@ -505,6 +518,8 @@ func plan_action(a: Vector2i, b: Vector2i) -> Dictionary:
 		return _plan_generator(b)
 	if tool == Tool.FURNITURE:
 		return _plan_furniture(b, subtype, furn_rot)
+	if tool == Tool.MODULE:
+		return Modules.plan(self, subtype, module_origin(b), furn_rot)
 	var changes: Array[Dictionary] = []
 	var blocked: Array[Vector2i] = []
 	var cost := 0
@@ -815,6 +830,8 @@ func _blocked_reason(c: Vector2i) -> String:
 		return "A lift needs a clear %dx%d area on every level (no walls, doors, objects, water or surface obstacles)." % [size, size]
 	if tool == Tool.FURNITURE:
 		return "Furniture goes on built floor, clear of walls, doors, lifts, generators and other furniture."
+	if tool == Tool.MODULE:
+		return "Modules need clear ground: no rocks, water, lifts or generators in the way."
 	if tool == Tool.POWER:
 		match subtype:
 			Defs.PowerTool.LAMP:
@@ -852,9 +869,15 @@ func set_debug_spawn(role: int) -> void:
 		hud.set_cursor_text("", Vector2.ZERO)
 
 
+## Top-left of the module footprint so the cursor sits at its centre.
+func module_origin(cursor: Vector2i) -> Vector2i:
+	var sz := Modules.size(subtype, furn_rot)
+	return cursor - sz / 2
+
+
 func rotate_furniture() -> void:
 	furn_rot = (furn_rot + 1) % 4
-	if tool == Tool.FURNITURE:
+	if tool == Tool.FURNITURE or tool == Tool.MODULE:
 		hud.flash("Rotated %d°" % (furn_rot * 90))
 	hud.set_preview_rot(furn_rot)
 	_update_plan()
@@ -953,6 +976,8 @@ func _unhandled_input(event: InputEvent) -> void:
 			set_level(level + 1)
 		elif k.keycode >= KEY_1 and k.keycode <= KEY_9:
 			select_tool(k.keycode - KEY_1)
+		elif k.keycode == KEY_0:
+			select_tool(Tool.MODULE)
 		elif k.keycode == KEY_R:
 			rotate_furniture()
 		elif k.keycode == KEY_Q:
@@ -1068,7 +1093,7 @@ func _update_cursor_text() -> void:
 			if tool == Tool.LIFT:
 				var size := Defs.lift_size(subtype)
 				text = "Needs clear %dx%d on all levels" % [size, size]
-			elif tool == Tool.POWER or tool == Tool.FURNITURE:
+			elif tool == Tool.POWER or tool == Tool.FURNITURE or tool == Tool.MODULE:
 				text = "Can't place here"
 			elif facility.is_lift(blocked[0]):
 				text = "Lift shaft"
@@ -1106,9 +1131,37 @@ func _draw_overlay(ci: CanvasItem) -> void:
 			if ch["level"] != level:
 				continue
 			var c: Vector2i = ch["cell"]
-			ci.draw_rect(Rect2(Vector2(c) * t, Vector2(t, t)), fill)
+			if tool == Tool.MODULE:
+				# Blueprint: walls solid, doors in their colour, floors faint
+				var af: Dictionary = ch["after"]
+				var col := fill
+				if int(af["door"]) != 0:
+					col = Defs.DOORS[int(af["door"])]["color"]
+					col.a = 0.85
+				elif int(af["wall"]) != 0:
+					col = Color(0.1, 0.16, 0.14, 0.85)
+				else:
+					col.a = 0.3
+				ci.draw_rect(Rect2(Vector2(c) * t, Vector2(t, t)), col)
+				if int(af["wall"]) != 0 or int(af["door"]) != 0:
+					ci.draw_rect(Rect2(Vector2(c) * t, Vector2(t, t)), Color(0.55, 0.95, 0.7, 0.7), false, 1.5)
+			else:
+				ci.draw_rect(Rect2(Vector2(c) * t, Vector2(t, t)), fill)
+		if tool == Tool.MODULE:
+			for ch: Dictionary in _plan["changes"]:
+				var fv := int(ch["after"]["furniture"])
+				if ch["level"] == level and fv != 0 and fv != Defs.FURN_PART:
+					view.draw_furniture(ci, ch["cell"], Defs.furn_id(fv), Defs.furn_rot(fv), Color(1, 1, 1, 0.7), true)
+				var ob := int(ch["after"]["object"])
+				if ch["level"] == level and (ob == Defs.Obj.LAMP or ob == Defs.Obj.WALL_LAMP):
+					ci.draw_circle((Vector2(ch["cell"]) + Vector2(0.5, 0.5)) * t, t * 0.14, Color(1, 0.9, 0.5, 0.9))
 		for c: Vector2i in _plan["blocked"]:
 			ci.draw_rect(Rect2(Vector2(c) * t, Vector2(t, t)), Color(1, 0.2, 0.2, 0.35))
+		if tool == Tool.MODULE and not (_plan["blocked"] as Array).is_empty():
+			var o := module_origin(_clamped_hover())
+			var ms := Modules.size(subtype, furn_rot)
+			ci.draw_rect(Rect2(Vector2(o) * t, Vector2(ms) * t), Color(1, 0.3, 0.25, 0.15))
+			ci.draw_rect(Rect2(Vector2(o) * t, Vector2(ms) * t), Color(1, 0.35, 0.3, 0.8), false, 2.0)
 		if tool == Tool.FURNITURE and _hover_valid:
 			# Ghost of the item, rotated, so you can see which way it faces
 			var ok: bool = not (_plan["changes"] as Array).is_empty()
@@ -1157,6 +1210,8 @@ func _tool_color() -> Color:
 			return Color(1.0, 0.85, 0.3)
 		Tool.FURNITURE:
 			return Color(0.75, 0.6, 0.4)
+		Tool.MODULE:
+			return Color(0.55, 0.85, 0.65)
 	return Color.WHITE
 
 

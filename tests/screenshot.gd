@@ -222,7 +222,30 @@ func _initialize() -> void:
 	ex.camera.zoom = Vector2(0.9, 0.9)
 	await create_timer(1.0).timeout
 	await _shot("game_example_b1.png")
+	# Modules tool: ghost of a containment cell module on open ground, preview card up
 	ex.set_level(0)
+	ex.camera.position = Vector2(ExampleSite.center(ex) + Vector2i(4, 12)) * Defs.TILE
+	ex.camera.zoom = Vector2(0.85, 0.85)
+	ex.select_tool(ex.Tool.ERASE)
+	ex.select_subtype(ex.Erase.TERRAIN)
+	ex.money = 1000000
+	ex.build(ExampleSite.center(ex) + Vector2i(-4, 8), ExampleSite.center(ex) + Vector2i(30, 18))
+	ex.select_tool(ex.Tool.MODULE)
+	ex.furn_rot = 0
+	var mc: Vector2i = ExampleSite.center(ex) + Vector2i(1, 13)
+	ex.select_subtype(Modules.LAB)
+	ex.build(mc, mc)
+	ex.select_subtype(Modules.DCLASS_BLOCK)
+	ex.build(mc + Vector2i(9, 0), mc + Vector2i(9, 0))
+	ex.select_subtype(Modules.CONTAINMENT)
+	# The ghost follows the mouse, which sits in the middle of the window: centre the camera there
+	root.get_viewport().warp_mouse(Vector2(800, 450))
+	ex.camera.position = (Vector2(mc + Vector2i(19, 0)) + Vector2(0.5, 0.5)) * Defs.TILE
+	await create_timer(0.6).timeout
+	await _shot("game_modules.png")
+	ex._hover_valid = false
+	ex.select_tool(ex.Tool.INSPECT)
+	ex.camera.position = Vector2(ExampleSite.center(ex) + Vector2i(0, 1)) * Defs.TILE
 	ex.containment.start_breach(0)
 	ex.containment.set_lockdown(true)
 	ex.hud.set_lockdown(true)

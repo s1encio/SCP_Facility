@@ -14,6 +14,7 @@ func _initialize() -> void:
 	game.queue_free()
 	await process_frame
 	await _example_site()
+	await _modules()
 	print("\n%s (%d failure(s))" % ["SMOKE TEST PASSED" if _failures == 0 else "SMOKE TEST FAILED", _failures])
 	quit(1 if _failures > 0 else 0)
 
@@ -634,5 +635,66 @@ func _example_site() -> void:
 		"lockdown seals doors for everyone but guards")
 	cont.set_lockdown(false)
 	check(g.staff.walkable(f0, dc, Defs.Role.RESEARCHER), "lockdown lifted")
+	g.queue_free()
+	await process_frame
+
+
+func _modules() -> void:
+	print("Modules:")
+	var gs: Node = root.get_node("GameState")
+	gs.pending_new = {"location": "nevada", "name": "Mod", "seed": 7}
+	var g: Node2D = load("res://scenes/game.tscn").instantiate()
+	root.add_child(g)
+	await process_frame
+	g.money = 10000000
+	g.set_level(1)
+	var allowed := ["No powered personnel lift to the surface", "Needs a powered freight lift to bring anomalies down",
+		"Door has no power (connect a cable to a generator)", "Too dark: needs powered lamps"]
+	var x := 3
+	var y := 4
+	var all_ok := true
+	for id: int in Modules.ORDER:
+		for rot in 4:
+			g.select_tool(g.Tool.MODULE)
+			g.select_subtype(id)
+			g.furn_rot = rot
+			var sz := Modules.size(id, rot)
+			if x + sz.x + 2 >= g.facility.width:
+				x = 3
+				y += 12
+			var cur := Vector2i(x, y) + sz / 2
+			var m0: int = g.money
+			var built: bool = g.build(cur, cur)
+			var room: Dictionary = g.facility.room_for_cell(Vector2i(x, y) + Vector2i(1, 1))
+			var bad: Array = (room.get("issues", ["no room"]) as Array).filter(func(i: String) -> bool: return not allowed.has(i))
+			if not built or room.is_empty() or not bad.is_empty() or g.money >= m0:
+				all_ok = false
+				print("    %s rot %d: built %s issues %s" % [Modules.MODULES[id]["name"], rot, built, bad])
+			x += sz.x + 3
+	check(all_ok, "every module builds a valid room at every rotation")
+	# Power: a Generator Room's stub cabled to a Lab's stub powers the lab
+	g.set_level(0)
+	var base := Vector2i(20, 20)
+	g.select_tool(g.Tool.ERASE)
+	g.select_subtype(g.Erase.TERRAIN)
+	g.build(base - Vector2i(2, 2), base + Vector2i(24, 14))
+	g.select_tool(g.Tool.MODULE)
+	g.furn_rot = 0
+	g.select_subtype(Modules.GENERATOR)
+	check(g.build(base + Vector2i(3, 3), base + Vector2i(3, 3)), "generator room placed")
+	g.select_subtype(Modules.LAB)
+	check(g.build(base + Vector2i(14, 3), base + Vector2i(14, 3)), "lab placed")
+	var gen_o: Vector2i = base + Vector2i(3, 3) - Modules.size(Modules.GENERATOR, 0) / 2
+	var lab_o: Vector2i = base + Vector2i(14, 3) - Modules.size(Modules.LAB, 0) / 2
+	g.select_tool(g.Tool.POWER)
+	g.select_subtype(Defs.PowerTool.CABLE)
+	g.build(gen_o + Vector2i(2, 6), lab_o + Vector2i(3, 7))
+	var lab: Dictionary = g.facility.room_for_cell(lab_o + Vector2i(2, 2))
+	var lab_issues: Array = lab["issues"]
+	check(not lab_issues.has("Door has no power (connect a cable to a generator)") and not lab_issues.has("Too dark: needs powered lamps"),
+		"lab powered and lit through the module stubs %s" % [lab_issues])
+	g.undo()
+	g.undo()
+	check(g.facility.room_for_cell(lab_o + Vector2i(2, 2)).is_empty(), "undo removes a whole module")
 	g.queue_free()
 	await process_frame

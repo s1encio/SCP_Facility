@@ -38,7 +38,14 @@ func show_item(kind: String, id: int, rot: int = 0) -> void:
 	if key == _key:
 		return
 	_key = key
-	var f := _build(kind, id, rot)
+	var region := REGION
+	var f: Facility
+	if kind == "module":
+		var ms: Vector2i = Modules.MODULES[id]["size"]
+		f = _build_module(id)
+		region = Rect2i(2, 2, ms.x, ms.y + 1)
+	else:
+		f = _build(kind, id, rot)
 	if _view:
 		_view.queue_free()
 	_view = WorldView.new()
@@ -49,10 +56,10 @@ func show_item(kind: String, id: int, rot: int = 0) -> void:
 	_view.zones_visible = kind == "zone"
 	_view.power_visible = kind == "cable"
 	var t := float(Defs.TILE)
-	var region_px := Vector2(REGION.size) * t
+	var region_px := Vector2(region.size) * t
 	var z := minf(VIEW_SIZE.x / region_px.x, VIEW_SIZE.y / region_px.y)
 	_cam.zoom = Vector2(z, z)
-	_cam.position = (Vector2(REGION.position) + Vector2(REGION.size) / 2.0) * t
+	_cam.position = (Vector2(region.position) + Vector2(region.size) / 2.0) * t
 
 
 static func _build(kind: String, id: int, rot: int) -> Facility:
@@ -145,6 +152,37 @@ static func _build(kind: String, id: int, rot: int) -> Facility:
 	if lit:
 		for i in f.light.size():
 			f.light[i] = maxi(int(f.light[i]), 215)
+	f.recompute_rooms()
+	return f
+
+
+## A module at (2, 2) on a dark underground map, powered through its cable stub.
+static func _build_module(id: int) -> Facility:
+	var ms: Vector2i = Modules.MODULES[id]["size"]
+	var f := Facility.new(ms.x + 4, ms.y + 5)
+	f.depth = 1
+	f.location_id = "alps"
+	f.terrain.fill(Defs.Terrain.OBSTACLE)
+	for y in range(1, ms.y + 4):
+		for x in range(1, ms.x + 3):
+			_put(f, Vector2i(x, y), "terrain", Defs.Terrain.OPEN)
+			_put(f, Vector2i(x, y), "floor", Defs.Floor.CONCRETE)
+	var stub := Modules.apply_raw(f, id, Vector2i(2, 2))
+	if stub.x >= 0:
+		_put(f, Vector2i(0, 0), "object", Defs.Obj.GENERATOR)
+		for c in [Vector2i(1, 0), Vector2i(0, 1), Vector2i(1, 1)]:
+			_put(f, c, "object", Defs.Obj.GEN_PART)
+		for y in range(0, f.height):
+			_put(f, Vector2i(0, y), "cable", 1)
+		for x in range(0, stub.x + 1):
+			_put(f, Vector2i(x, f.height - 1), "cable", 1)
+		for y in range(stub.y, f.height):
+			_put(f, Vector2i(stub.x, y), "cable", 1)
+	var saved: Dictionary = PowerGrid.last_summary
+	PowerGrid.compute([f])
+	PowerGrid.last_summary = saved
+	for i in f.light.size():
+		f.light[i] = maxi(int(f.light[i]), 150)
 	f.recompute_rooms()
 	return f
 

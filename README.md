@@ -17,6 +17,8 @@ You lay floors, raise walls, install doors and zone rooms, then keep the site ru
 
 ![Personnel office: hiring, wages and the daily budget](docs/staff_office.png)
 
+![Modules: ready-made rooms placed with one click](docs/modules.png)
+
 ![Containment breach: SCP-049 loose, lockdown engaged, guards responding](docs/breach.png)
 
 ![An anomaly in its containment cell](docs/anomaly_cell.png)
@@ -60,7 +62,7 @@ You lay floors, raise walls, install doors and zone rooms, then keep the site ru
 
 | Input | Action |
 |---|---|
-| `1`–`9` | Tools: Inspect, Floor, Wall, Door, Zones, Erase, Lift, Power, Furniture (also the pictogram buttons, hover for names) |
+| `1`–`9`, `0` | Tools: Inspect, Floor, Wall, Door, Zones, Erase, Lift, Power, Furniture, Modules (also the pictogram buttons, hover for names) |
 | `Q` / `E` | Cycle material / room type |
 | Left drag | Build (floors and zones fill a rectangle; walls draw an outline or a line) |
 | Right click / `Esc` | Cancel drag, back to Inspect (`Esc` again opens the pause menu) |
@@ -72,7 +74,7 @@ You lay floors, raise walls, install doors and zone rooms, then keep the site ru
 | `7` | Lift tool (personnel / freight) |
 | `8` | Power tool (cable / lamp / generator) |
 | `9` | Furniture tool (pick an item from the picture buttons) |
-| `R` | Rotate furniture a quarter turn |
+| `R` | Rotate furniture or a module a quarter turn |
 | `G` | Toggle grid |
 | `T` | Open/close the Research window |
 | `P` | Open/close the Personnel office (hire / dismiss staff) |
@@ -82,7 +84,16 @@ You lay floors, raise walls, install doors and zone rooms, then keep the site ru
 | `F3` | Show/hide the debug panel (when Debug mode is on in Settings) |
 | `F5` | Save (in game) |
 
-## Current features (v0.4)
+## Current features (v0.5)
+
+**New in v0.5: Modules** (tool `0`)
+- Ready-made rooms, Prison Architect style: pick one, see it on the preview card, and click once to build the whole thing: floor, walls, door, zone, lamps, furniture and an internal cable
+- D-Class Cell, D-Class Cell Block (two cells), Containment Cell, Humanoid Containment, Heavy Containment Cell, SCP-106 Containment (after the box is researched), Research Lab, Office, Security Post, Medical Bay, Break Room, Generator Room
+- Every module meets its room requirements out of the box; it only needs power. Its cable runs from a stub just outside the door to the door and every lamp and device inside, so one cable from your network to the stub powers the room. The Generator Room powers whatever you link to its stub
+- `R` rotates a module; the ghost on the map is drawn as a blueprint (walls, doors, lamps, furniture). If anything is in the way (rock, water, a lift, a generator) the whole footprint turns red and nothing is built
+- A module is one undo step
+
+**v0.4**
 
 **New in v0.4: anomalies on the map and containment breaches**
 - Every anomaly the site receives now sits in its own operational Containment Cell, drawn in the same simple style as the staff (hover it with Inspect for its class, status and how secure its cell is)
@@ -256,6 +267,7 @@ scripts/facility_camera.gd  pan/zoom camera
 scripts/hud.gd            UI, built in code (toolbar, preview card, clock and speed controls)
 scripts/ui/build_preview.gd  live preview of a build option (a WorldView on a tiny sample facility)
 scripts/ui/staff_panel.gd    Personnel office window
+scripts/modules.gd        ready-made rooms (Modules tool): layouts, rotation, planning through the normal build tools
 scripts/containment.gd    anomalies on the map: placement in cells, breach odds, hunting, MTF, lockdown
 tools/gen_anomalies.py    renders the anomaly sprites in assets/anomalies/ (3D SDF models, tools/sdf.py)
 scripts/example_site.gd   the ready-made Example Site (also used by tests/screenshot.gd)

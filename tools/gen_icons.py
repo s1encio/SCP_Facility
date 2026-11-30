@@ -221,8 +221,19 @@ def icon_furniture():
     save("furniture", img, 14)
 
 
+def icon_module():
+    img, d = canvas()
+    # A ready-made room: outline with a door gap, a cot inside, and a plus badge
+    line(d, [(26, 54), (6, 54), (6, 10), (50, 10), (50, 30)])
+    line(d, [(38, 54), (42, 54)])
+    rect(d, 12, 16, 22, 34, width=8)
+    line(d, [(51, 38), (51, 62)])
+    line(d, [(39, 50), (63, 50)])
+    save("module", img, 15)
+
+
 if __name__ == "__main__":
     os.makedirs(OUT, exist_ok=True)
     for fn in [icon_inspect, icon_floor, icon_wall, icon_door, icon_zones, icon_erase, icon_lift,
-               icon_power, icon_map_build, icon_map_zones, icon_map_power, icon_level_surface, icon_level_down, icon_furniture]:
+               icon_power, icon_map_build, icon_map_zones, icon_map_power, icon_level_surface, icon_level_down, icon_furniture, icon_module]:
         fn()
