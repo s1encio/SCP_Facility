@@ -248,19 +248,19 @@ def scp096():
     parts = []
     # Legs: long and thin, bony knees, flat narrow feet
     for sx in (-1, 1):
-        ank, knee, hip = P_(sx * 0.045, 0.03, 0.0), P_(sx * 0.05, 0.33, 0.015), P_(sx * 0.055, 0.62, 0)
-        parts += [ellipsoid(P_(sx * 0.047, 0.008, 0.035), (0.016 * H, 0.008 * H, 0.05 * H)),
-                  cone(ank, knee, 0.009 * H, 0.012 * H), sphere(knee, 0.0135 * H),
-                  cone(knee, hip, 0.012 * H, 0.02 * H)]
+        ank, knee, hip = P_(sx * 0.054, 0.03, 0.0), P_(sx * 0.06, 0.33, 0.015), P_(sx * 0.066, 0.62, 0)
+        parts += [ellipsoid(P_(sx * 0.056, 0.008, 0.035), (0.018 * H, 0.009 * H, 0.05 * H)),
+                  cone(ank, knee, 0.011 * H, 0.0145 * H), sphere(knee, 0.016 * H),
+                  cone(knee, hip, 0.0145 * H, 0.024 * H)]
     # Upper body leans forward a little (a hunch), head pushed forward
     lean = 0.065
-    parts += [ellipsoid(P_(0, 0.645, 0), (0.06 * H, 0.04 * H, 0.035 * H)),                 # small pelvis
-              ellipsoid(P_(0, 0.72, -0.005), (0.032 * H, 0.06 * H, 0.024 * H)),            # starved waist
-              ellipsoid(P_(0, 0.83, lean * 0.5), (0.07 * H, 0.085 * H, 0.045 * H)),         # rib cage
-              ellipsoid(P_(0, 0.895, lean * 0.7), (0.07 * H, 0.026 * H, 0.036 * H)),        # bony, drooping shoulders
+    parts += [ellipsoid(P_(0, 0.645, 0), (0.073 * H, 0.042 * H, 0.037 * H)),                 # small pelvis
+              ellipsoid(P_(0, 0.72, -0.005), (0.04 * H, 0.06 * H, 0.027 * H)),            # starved waist
+              ellipsoid(P_(0, 0.83, lean * 0.5), (0.085 * H, 0.085 * H, 0.048 * H)),         # rib cage
+              ellipsoid(P_(0, 0.895, lean * 0.7), (0.088 * H, 0.028 * H, 0.038 * H)),       # bony, drooping shoulders
               cone(P_(0, 0.9, lean), P_(0, 0.96, lean + 0.02), 0.014 * H, 0.012 * H)]       # thin neck
     hc = P_(0, 1.0, lean + 0.035)
-    parts += [ellipsoid(hc, (0.034 * H, 0.046 * H, 0.038 * H))]                               # small skull
+    parts += [ellipsoid(hc, (0.038 * H, 0.047 * H, 0.04 * H))]                               # small skull
     # The jaw: hanging open, long and narrow
     jaw = P_(0, 0.952, lean + 0.05)
     parts += [ellipsoid(jaw, (0.024 * H, 0.04 * H, 0.022 * H))]
@@ -269,7 +269,7 @@ def scp096():
 
     # Ribs: ridges over the cage, stomach caved in under it
     cage_c = V(*P_(0, 0.83, lean * 0.5))
-    cage_r = V(0.071 * H, 0.086 * H, 0.046 * H)
+    cage_r = V(0.086 * H, 0.086 * H, 0.049 * H)
 
     def ribs(p):
         q = (p - cage_c) / cage_r
@@ -279,13 +279,13 @@ def scp096():
     m.add(ribs, pale, 0.01)
     # Arms: shoulder, elbow at the hips, wrist below the knees; huge hands, long fingers
     for sx in (-1, 1):
-        sh = P_(sx * 0.072, 0.885, lean * 0.6)
-        el = P_(sx * 0.12, 0.63, 0.02)
-        wr = P_(sx * 0.15, 0.32, 0.03)
-        m.add(cone(sh, el, 0.011 * H, 0.008 * H), pale, 0.015)
-        m.add(sphere(el, 0.0095 * H), pale, 0.008)
-        m.add(cone(el, wr, 0.008 * H, 0.0065 * H), pale, 0.01)
-        palm = P_(sx * 0.16, 0.28, 0.035)
+        sh = P_(sx * 0.09, 0.885, lean * 0.6)
+        el = P_(sx * 0.14, 0.63, 0.02)
+        wr = P_(sx * 0.172, 0.32, 0.03)
+        m.add(cone(sh, el, 0.013 * H, 0.0095 * H), pale, 0.015)
+        m.add(sphere(el, 0.011 * H), pale, 0.008)
+        m.add(cone(el, wr, 0.0095 * H, 0.0078 * H), pale, 0.01)
+        palm = P_(sx * 0.182, 0.28, 0.035)
         m.add(ellipsoid(palm, (0.014 * H, 0.034 * H, 0.022 * H)), pale, 0.012)
         for f_ in range(4):
             spread = (f_ - 1.5) * 0.016
