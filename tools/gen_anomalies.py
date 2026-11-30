@@ -349,38 +349,84 @@ def scp096():
 # ---------------------------------------------------------------- SCP-049
 
 def scp049():
-    """Tall figure in heavy black robes and hood, a long pale beaked mask with glass eyes, holding a bag."""
+    """A tall figure in the dress of a plague doctor: a heavy coarse black robe flaring into
+    deep folds and a ragged hem, a draped shoulder cape, a deep hood, a long pale porcelain beak
+    mask with brass-rimmed glass eyes, black leather gloves, a belt, a doctor's bag at its side."""
     m = Model()
+    H = 1.14
+
+    def P_(x, y, z=0.0):
+        return (x * H, y * H, z * H)
+
+    def ang(p):
+        return np.arctan2(p[:, 0], p[:, 2] + 1e-4)
 
     def robe_tex(p, n, a):
-        return a * (0.8 + 0.4 * fbm(p * 22, 3, 31))[:, None] \
-            * (0.85 + 0.15 * np.cos(np.arctan2(p[:, 0], p[:, 2] + 0.001) * 11))[:, None]
-    robe = mat((30, 28, 30), spec=0.12, rough=0.7, tex=robe_tex)
+        g = fbm(p * 14, 3, 491)
+        fold = 0.5 + 0.5 * np.cos(ang(p) * 9 + fbm(p * 3, 2, 492) * 3)
+        dust = smoothstep(0.25 * H, 0.0, p[:, 1])
+        a = a * (0.88 + 0.2 * g)[:, None] * (0.75 + 0.4 * fold)[:, None]
+        return mix(a, np.asarray([0.2, 0.18, 0.16], np.float32), (dust * 0.5)[:, None])
+    robe = mat((19, 18, 19), spec=0.3, rough=0.55, tex=robe_tex, bump=(0.1, 50, 493))
+    leather = mat((22, 20, 20), spec=0.8, rough=0.28, tex=skin_tex(0.2, seed=494), bump=(0.2, 90, 495))
+    bag_leather = mat((74, 44, 28), spec=0.55, rough=0.35, tex=skin_tex(0.35, seed=496), bump=(0.25, 70, 497))
+    brass = mat((196, 156, 76), spec=1.1, rough=0.22, tex=skin_tex(0.2, seed=498))
+    glass = mat((26, 34, 38), spec=1.6, rough=0.06)
 
-    def folds(f):
-        return lambda p: f(p) + 0.01 * np.cos(np.arctan2(p[:, 0], p[:, 2] + 0.001) * 11) * smoothstep(0.7, 0.1, p[:, 1])
-    m.add(folds(cone((0, 0.05, 0), (0, 0.72, 0), 0.2, 0.13)), robe)
-    m.add(ellipsoid((0, 0.76, 0), (0.19, 0.08, 0.13)), robe, 0.04)                 # shoulder cape
-    m.add(ellipsoid((0, 0.9, 0.0), (0.095, 0.105, 0.1)), robe, 0.04)               # hood
+    def porcelain_tex(p, n, a):
+        crack = smoothstep(0.03, 0.0, np.abs(fbm(p * 60, 3, 499) - 0.5))
+        aged = smoothstep(0.4, 0.8, fbm(p * 12, 3, 500))
+        a = mix(a, a * np.asarray([0.92, 0.86, 0.74], np.float32), (aged * 0.6)[:, None])
+        return mix(a, a * 0.55, (crack * 0.7)[:, None])
+    porcelain = mat((226, 218, 200), spec=0.75, rough=0.22, tex=porcelain_tex)
+
+    # Robe: a flared cone with deep vertical folds, longer at the back, ragged hem
+    body = cone(P_(0, 0.02, -0.005), P_(0, 0.74, 0), 0.21 * H, 0.105 * H)
+
+    def robe_sdf(p):
+        d = body(p)
+        low = smoothstep(0.72 * H, 0.05 * H, p[:, 1])
+        d = d + 0.024 * H * low * np.cos(ang(p) * 9 + fbm(p * 3, 2, 492) * 3)
+        hem = p[:, 1] - (0.02 + 0.025 * fbm(p * 9, 2, 501)) * H        # ragged bottom edge
+        return np.maximum(d, -hem)
+    m.add(robe_sdf, robe)
+    m.add(ellipsoid(P_(0, 0.62, 0.0), (0.12 * H, 0.04 * H, 0.08 * H)), leather, 0.004)          # belt
+    m.add(box(P_(0, 0.62, 0.083), (0.016 * H, 0.014 * H, 0.004 * H), 0.002 * H), brass, 0)      # buckle
+    # Cape over the shoulders, falling to mid-back
+    cape = ellipsoid(P_(0, 0.76, -0.005), (0.17 * H, 0.09 * H, 0.105 * H))
+    m.add(lambda p: np.maximum(cape(p) + 0.006 * H * np.cos(ang(p) * 12), P_(0, 0.66, 0)[1] - p[:, 1]),
+          robe, 0.02)
+    # Hood with a deep shadowed opening, head tipped forward a little
+    hc = P_(0, 0.9, 0.012)
+    hood = ellipsoid(hc, (0.075 * H, 0.085 * H, 0.08 * H))
+    opening = ellipsoid(P_(0, 0.885, 0.07), (0.05 * H, 0.06 * H, 0.05 * H))
+    m.add(lambda p: np.maximum(hood(p), -opening(p)), robe, 0.03)
+    m.add(ellipsoid(P_(0, 0.885, 0.035), (0.05 * H, 0.06 * H, 0.04 * H)), mat((10, 9, 9), spec=0.1, rough=0.9), 0)
+    # The mask: face plate and a long beak curving downward
+    m.add(ellipsoid(P_(0, 0.895, 0.06), (0.048 * H, 0.055 * H, 0.032 * H)), porcelain, 0)
+    beak_a, beak_b, beak_c = P_(0, 0.872, 0.08), P_(0, 0.82, 0.18), P_(0, 0.76, 0.23)
+    m.add(cone(beak_a, beak_b, 0.028 * H, 0.013 * H), porcelain, 0.01)
+    m.add(cone(beak_b, beak_c, 0.012 * H, 0.003 * H), porcelain, 0.008)
     for sx in (-1, 1):
-        m.add(cone((sx * 0.15, 0.74, 0.02), (sx * 0.09, 0.52, 0.13), 0.05, 0.045), robe, 0.03)
-    glove = mat((22, 20, 20), spec=0.5, rough=0.3)
-    m.add(ellipsoid((0.0, 0.48, 0.16), (0.07, 0.035, 0.035)), glove, 0.02)
-    leather = mat((70, 42, 28), spec=0.45, rough=0.35, tex=skin_tex(0.25, seed=12))
-    m.add(box((0.0, 0.36, 0.17), (0.085, 0.06, 0.045), 0.02), leather, 0)
-    brass = mat((200, 160, 80), spec=0.9, rough=0.25)
-    m.add(box((0.0, 0.405, 0.215), (0.015, 0.012, 0.006), 0.003), brass, 0)
-    m.add(torus((0.0, 0.44, 0.17), 0.04, 0.006, axis=2), leather, 0)
-    # The mask: a smooth pale face plate and a long beak curving down
-    porcelain = mat((222, 214, 196), spec=0.6, rough=0.3, tex=skin_tex(0.06, seed=13))
-    m.add(ellipsoid((0, 0.905, 0.06), (0.06, 0.07, 0.05)), porcelain, 0)
-    m.add(cone((0, 0.88, 0.09), (0, 0.79, 0.24), 0.035, 0.006), porcelain, 0.015)
-    glass = mat((40, 52, 56), spec=1.2, rough=0.08)
+        lens = P_(sx * 0.023, 0.907, 0.089)
+        m.add(torus(lens, 0.014 * H, 0.004 * H, axis=2), brass, 0)
+        m.add(sphere(lens, 0.012 * H), glass, 0)
+    # Arms in wide sleeves; left hand at the belt, right hand holding the bag down at the side
     for sx in (-1, 1):
-        m.add(torus((sx * 0.027, 0.915, 0.1), 0.016, 0.005, axis=2), brass, 0)
-        m.add(sphere((sx * 0.027, 0.915, 0.098), 0.014), glass, 0)
+        sh = P_(sx * 0.13, 0.75, 0)
+        if sx < 0:
+            el, hand = P_(-0.16, 0.6, 0.06), P_(-0.06, 0.62, 0.1)
+        else:
+            el, hand = P_(0.17, 0.55, 0.02), P_(0.19, 0.4, 0.03)
+        m.add(cone(sh, el, 0.042 * H, 0.04 * H), robe, 0.02)
+        m.add(cone(el, hand, 0.04 * H, 0.05 * H), robe, 0.01)                  # flared sleeve
+        m.add(ellipsoid(hand, (0.022 * H, 0.03 * H, 0.022 * H)), leather, 0.006)
+    # The bag, hanging from the right hand
+    bag = P_(0.2, 0.3, 0.035)
+    m.add(box(bag, (0.06 * H, 0.05 * H, 0.03 * H), 0.012 * H), bag_leather, 0)
+    m.add(torus(P_(0.2, 0.36, 0.035), 0.028 * H, 0.004 * H, axis=2), bag_leather, 0)
+    m.add(box(P_(0.2, 0.33, 0.066), (0.012 * H, 0.008 * H, 0.003 * H), 0.002 * H), brass, 0)
     return m
-
 
 # ---------------------------------------------------------------- SCP-914
 
@@ -634,7 +680,7 @@ def unknown():
 
 
 MODELS = {
-    "173": (scp173, 1.1), "106": (scp106, 1.25), "096": (scp096, 1.55), "049": (scp049, 1.1),
+    "173": (scp173, 1.1), "106": (scp106, 1.25), "096": (scp096, 1.55), "049": (scp049, 1.3),
     "914": (scp914, 5.6), "131": (scp131, 1.1), "999": (scp999, 1.1), "500": (scp500, 1.1),
     "unknown": (unknown, 1.1),
 }
