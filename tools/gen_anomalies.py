@@ -226,53 +226,81 @@ def scp106():
 # ---------------------------------------------------------------- SCP-096
 
 def scp096():
-    """Very tall, emaciated, greyish-pale humanoid. Long bony arms raised, long-fingered
-    hands pressed over its face; ribs and joints showing."""
+    """About 2.4 m tall and starved: long thin legs, a narrow caved-in torso with every rib
+    showing, grossly overlong arms hanging past the knees, huge long-fingered hands reddened
+    at the tips, and a small head whose jaw hangs open far too wide."""
     m = Model()
-    H = 1.24
-    pale = mat((206, 194, 186), spec=0.35, rough=0.38, sss=0.7,
-               tex=skin_tex(0.16, blotch=((170, 146, 142), 0.55, 9), seed=8), bump=(0.25, 80, 33))
-    s_ = H
+    H = 1.45
+
     def P_(x, y, z=0.0):
-        return (x * s_, y * s_, z * s_)
+        return (x * H, y * H, z * H)
+
+    def skin_tex(p, n, a):
+        g = fbm(p * 22, 3, 96)
+        blot = smoothstep(0.55, 0.78, fbm(p * 7, 3, 97))
+        a = a * (0.9 + 0.16 * g)[:, None]
+        a = mix(a, a * np.asarray([0.88, 0.8, 0.8], np.float32), (blot * 0.6)[:, None])
+        # Raw, reddened hands and fingertips
+        red = smoothstep(0.34 * H, 0.2 * H, p[:, 1]) * smoothstep(0.08, 0.16, np.abs(p[:, 0]))
+        return mix(a, np.asarray([0.72, 0.42, 0.42], np.float32) * (0.8 + 0.3 * g)[:, None], (red * 0.8)[:, None])
+    pale = mat((222, 216, 210), spec=0.4, rough=0.36, sss=0.75, tex=skin_tex, bump=(0.2, 70, 98))
+    mouth = mat((36, 18, 20), spec=0.7, rough=0.25)
     parts = []
+    # Legs: long and thin, bony knees, flat narrow feet
     for sx in (-1, 1):
-        ank, knee, hip = P_(sx * 0.055, 0.035, 0.0), P_(sx * 0.06, 0.27, 0.012), P_(sx * 0.065, 0.49, 0)
-        parts += [ellipsoid(P_(sx * 0.055, 0.016, 0.03), (0.026 * s_, 0.016 * s_, 0.06 * s_)),   # long feet
-                  cone(ank, knee, 0.018 * s_, 0.024 * s_), sphere(knee, 0.026 * s_),               # bony knee
-                  cone(knee, hip, 0.024 * s_, 0.034 * s_)]
-    parts += [ellipsoid(P_(0, 0.5, 0), (0.085 * s_, 0.055 * s_, 0.05 * s_)),                     # narrow hips
-              ellipsoid(P_(0, 0.6, 0.0), (0.065 * s_, 0.08 * s_, 0.045 * s_)),                   # sunken belly
-              ellipsoid(P_(0, 0.71, 0.005), (0.095 * s_, 0.095 * s_, 0.055 * s_)),               # rib cage
-              cone(P_(0, 0.79, 0), P_(0, 0.86, 0.02), 0.025 * s_, 0.022 * s_)]                  # thin neck
-    hc = P_(0, 0.93, 0.03)
-    parts.append(ellipsoid(hc, (0.06 * s_, 0.085 * s_, 0.065 * s_)))                              # long head
+        ank, knee, hip = P_(sx * 0.045, 0.03, 0.0), P_(sx * 0.05, 0.33, 0.015), P_(sx * 0.055, 0.62, 0)
+        parts += [ellipsoid(P_(sx * 0.047, 0.008, 0.035), (0.016 * H, 0.008 * H, 0.05 * H)),
+                  cone(ank, knee, 0.009 * H, 0.012 * H), sphere(knee, 0.0135 * H),
+                  cone(knee, hip, 0.012 * H, 0.02 * H)]
+    # Upper body leans forward a little (a hunch), head pushed forward
+    lean = 0.065
+    parts += [ellipsoid(P_(0, 0.645, 0), (0.06 * H, 0.04 * H, 0.035 * H)),                 # small pelvis
+              ellipsoid(P_(0, 0.72, -0.005), (0.032 * H, 0.06 * H, 0.024 * H)),            # starved waist
+              ellipsoid(P_(0, 0.83, lean * 0.5), (0.07 * H, 0.085 * H, 0.045 * H)),         # rib cage
+              ellipsoid(P_(0, 0.895, lean * 0.7), (0.07 * H, 0.026 * H, 0.036 * H)),        # bony, drooping shoulders
+              cone(P_(0, 0.9, lean), P_(0, 0.96, lean + 0.02), 0.014 * H, 0.012 * H)]       # thin neck
+    hc = P_(0, 1.0, lean + 0.035)
+    parts += [ellipsoid(hc, (0.034 * H, 0.046 * H, 0.038 * H))]                               # small skull
+    # The jaw: hanging open, long and narrow
+    jaw = P_(0, 0.952, lean + 0.05)
+    parts += [ellipsoid(jaw, (0.024 * H, 0.04 * H, 0.022 * H))]
     for k, part in enumerate(parts):
         m.add(part, pale, 0.0 if k == 0 else 0.02)
 
-    # Ribs: shallow ridges across the front of the chest
-    def ribs(p):
-        q = p - V(*P_(0, 0.71, 0.005))
-        base = length(q / V(0.096 * s_, 0.096 * s_, 0.056 * s_)) - 1.0
-        band = 0.5 + 0.5 * np.cos(q[:, 1] * 120)
-        return base * 0.05 * s_ - 0.003 * band * smoothstep(0.0, 0.04, q[:, 2])
-    m.add(ribs, pale, 0.02)
-    sh = {sx: P_(sx * 0.085, 0.77, 0) for sx in (-1, 1)}
-    for sx in (-1, 1):
-        el = (sh[sx][0] + sx * 0.12, sh[sx][1] - 0.12, sh[sx][2] + 0.06)
-        wr = (hc[0] + sx * 0.05, hc[1] - 0.03, hc[2] + 0.085)
-        m.add(cone(sh[sx], el, 0.022, 0.017), pale, 0.02)
-        m.add(sphere(el, 0.02), pale, 0.01)                                                       # elbow
-        m.add(cone(el, wr, 0.017, 0.014), pale, 0.015)
-        m.add(ellipsoid((hc[0] + sx * 0.03, hc[1] + 0.0, hc[2] + 0.075), (0.03, 0.042, 0.014)), pale, 0.01)
-        for f_ in range(4):
-            fx = hc[0] + sx * (0.007 + f_ * 0.013)
-            m.add(cone((fx, hc[1] + 0.025, hc[2] + 0.08), (fx - sx * 0.004, hc[1] + 0.105, hc[2] + 0.06),
-                       0.0062, 0.0048), pale, 0.004)
-    # The long jaw hanging open below the hands
-    m.add(ellipsoid((hc[0], hc[1] - 0.085, hc[2] + 0.045), (0.03, 0.035, 0.03)), pale, 0.02)
-    return m
+    # Ribs: ridges over the cage, stomach caved in under it
+    cage_c = V(*P_(0, 0.83, lean * 0.5))
+    cage_r = V(0.071 * H, 0.086 * H, 0.046 * H)
 
+    def ribs(p):
+        q = (p - cage_c) / cage_r
+        base = (length(q) - 1.0) * 0.045 * H
+        band = 0.5 + 0.5 * np.cos(q[:, 1] * 15.0)
+        return base - 0.0055 * band * smoothstep(-0.2, 0.4, q[:, 2]) * smoothstep(-0.9, -0.3, q[:, 1])
+    m.add(ribs, pale, 0.01)
+    # Arms: shoulder, elbow at the hips, wrist below the knees; huge hands, long fingers
+    for sx in (-1, 1):
+        sh = P_(sx * 0.072, 0.885, lean * 0.6)
+        el = P_(sx * 0.12, 0.63, 0.02)
+        wr = P_(sx * 0.15, 0.32, 0.03)
+        m.add(cone(sh, el, 0.011 * H, 0.008 * H), pale, 0.015)
+        m.add(sphere(el, 0.0095 * H), pale, 0.008)
+        m.add(cone(el, wr, 0.008 * H, 0.0065 * H), pale, 0.01)
+        palm = P_(sx * 0.16, 0.28, 0.035)
+        m.add(ellipsoid(palm, (0.014 * H, 0.034 * H, 0.022 * H)), pale, 0.012)
+        for f_ in range(4):
+            spread = (f_ - 1.5) * 0.016
+            base = (palm[0] + sx * 0.002 * H, palm[1] - 0.028 * H, palm[2] + spread * H)
+            mid = (base[0] + sx * (0.008 + abs(spread) * 0.5) * H, base[1] - 0.06 * H, base[2] + spread * 1.2 * H)
+            tip = (mid[0] - sx * 0.002 * H, mid[1] - 0.055 * H, mid[2] + spread * 0.6 * H + 0.014 * H)
+            m.add(cone(base, mid, 0.0052 * H, 0.0042 * H), pale, 0.004)
+            m.add(cone(mid, tip, 0.0042 * H, 0.003 * H), pale, 0.003)
+        th_tip = (palm[0] - sx * 0.008 * H, palm[1] - 0.06 * H, palm[2] + 0.03 * H)
+        m.add(cone((palm[0], palm[1] - 0.01 * H, palm[2] + 0.015 * H), th_tip, 0.0045 * H, 0.003 * H), pale, 0.003)
+    # Open mouth cavity and small dark eye sockets
+    m.add(ellipsoid(P_(0, 0.948, lean + 0.07), (0.011 * H, 0.03 * H, 0.008 * H)), mouth, 0)
+    for sx in (-1, 1):
+        m.add(ellipsoid(P_(sx * 0.013, 1.006, lean + 0.068), (0.0055 * H, 0.004 * H, 0.003 * H)), mouth, 0)
+    return m
 
 # ---------------------------------------------------------------- SCP-049
 
@@ -562,7 +590,7 @@ def unknown():
 
 
 MODELS = {
-    "173": (scp173, 1.1), "106": (scp106, 1.1), "096": (scp096, 1.1), "049": (scp049, 1.1),
+    "173": (scp173, 1.1), "106": (scp106, 1.1), "096": (scp096, 1.55), "049": (scp049, 1.1),
     "914": (scp914, 5.6), "131": (scp131, 1.1), "999": (scp999, 1.1), "500": (scp500, 1.1),
     "unknown": (unknown, 1.1),
 }
