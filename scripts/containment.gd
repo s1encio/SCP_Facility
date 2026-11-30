@@ -26,7 +26,7 @@ const BEHAVIOUR := {
 	"106": {"hostile": true, "speed": 1.3, "hp": 30, "rate": 1.0 / 500.0, "walls": true},
 	"096": {"hostile": true, "speed": 5.5, "hp": 0, "rate": 1.0 / 2400.0, "doors": true},
 	"049": {"hostile": true, "speed": 1.6, "hp": 14, "rate": 1.0 / 1100.0},
-	"914": {"hostile": false, "big": true},
+	"914": {"hostile": false, "big": true, "draw": 5.6, "hover": 2.4, "fill_room": true},
 	"131": {"hostile": false, "speed": 0.8, "wander": true},
 	"999": {"hostile": false, "speed": 0.5, "wander": true},
 	"500": {"hostile": false},
@@ -460,12 +460,23 @@ func hovered_entity(level: int, world_tile: Vector2) -> Dictionary:
 		if e.is_empty() or e["state"] == "off" or int(e["level"]) != level:
 			continue
 		var d := world_tile - (Vector2(e["pos"]) + Vector2(0, -0.3))
-		if absf(d.x) < 0.5 and absf(d.y) < 0.7:
+		var hw := float(behaviour(e["id"]).get("hover", 0.5))
+		if absf(d.x) < hw and absf(d.y) < 0.7:
 			return e
 	return {}
 
 
 # ---------------------------------------------------------------- drawing
+
+## Width in tiles of an entity's containment room.
+func _room_width(e: Dictionary) -> float:
+	var lo := 1 << 20
+	var hi := -(1 << 20)
+	for c: Vector2i in e["room"]:
+		lo = mini(lo, c.x)
+		hi = maxi(hi, c.x)
+	return float(hi - lo + 1) if hi >= lo else 5.0
+
 
 func _sprite(id: String) -> Texture2D:
 	if not _tex.has(id):
@@ -486,7 +497,10 @@ func _draw() -> void:
 		var b := behaviour(e["id"])
 		var c := Vector2(e["pos"]) * t
 		var ground := c + Vector2(0, t * 0.2)
-		var sz := t * (2.2 if b.get("big", false) else 1.55)
+		var sz := t * float(b.get("draw", 1.55))
+		if b.get("fill_room", false):
+			# Huge machines span almost the whole width of their cell
+			sz = t * _room_width(e) * 1.1
 		var ci := Vector2i(floori(e["pos"].x), floori(e["pos"].y))
 		var tint: Color = game.view._furniture_tint(f.idx(ci)) if f.in_bounds(ci) else Color.WHITE
 		var breach: bool = e["state"] == "breach"

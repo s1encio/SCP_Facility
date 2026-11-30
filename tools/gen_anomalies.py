@@ -20,7 +20,7 @@ import numpy as np
 
 sys.path.insert(0, os.path.dirname(__file__))
 from sdf import (V, Model, mat, render, sphere, ellipsoid, cone, box, cylinder, torus, displaced,  # noqa: E402
-                 fbm, vnoise, smoothstep, clamp, mix, length, normalize, rot_x)
+                 fbm, vnoise, smoothstep, clamp, mix, length, normalize, rot_x, rot_z)
 
 OUT = os.path.join(os.path.dirname(__file__), "..", "assets", "anomalies")
 
@@ -312,58 +312,125 @@ def scp049():
 
 # ---------------------------------------------------------------- SCP-914
 
-def gear_sdf(c, r, h, teeth, axis=2):
-    base = cylinder(c, r, h, axis=axis, rr=0.003)
-    c = V(*c)
+def text_decal(lines, size=(256, 128), bg=(228, 214, 200), fg=(40, 36, 34), font_px=48, dial=False):
+    """Renders an engraved plate (text on worn cream enamel) to an RGB float image."""
+    from PIL import Image, ImageDraw, ImageFont
+    img = Image.new("RGB", size, bg)
+    d = ImageDraw.Draw(img)
+    try:
+        font = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", font_px)
+        small = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", int(font_px * 0.42))
+    except OSError:
+        font = small = ImageFont.load_default()
+    w, h = size
+    d.rectangle([3, 3, w - 4, h - 4], outline=(150, 136, 124), width=4)
+    if dial:
+        cx, cy = w // 2, int(h * 0.44)
+        labels = [("ROUGH", -170), ("COARSE", -125), ("1:1", -90), ("FINE", -55), ("VERY FINE", -10)]
+        for text, ang in labels:
+            a = np.radians(ang)
+            x0, y0 = cx + np.cos(a) * w * 0.11, cy + np.sin(a) * w * 0.11
+            x1, y1 = cx + np.cos(a) * w * 0.17, cy + np.sin(a) * w * 0.17
+            d.line([x0, y0, x1, y1], fill=fg, width=3)
+            tx, ty = cx + np.cos(a) * w * 0.3, cy + np.sin(a) * w * 0.27
+            bb = d.textbbox((0, 0), text, font=small)
+            d.text((tx - (bb[2] - bb[0]) / 2, ty - (bb[3] - bb[1]) / 2), text, fill=fg, font=small)
+    else:
+        bb = d.textbbox((0, 0), lines, font=font)
+        d.text(((w - (bb[2] - bb[0])) / 2 - bb[0], (h - (bb[3] - bb[1])) / 2 - bb[1]), lines, fill=fg, font=font)
+    a = np.asarray(img, np.float32) / 255.0
+    # Wear: grime toward the edges and speckles
+    yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
+    edge = np.minimum(np.minimum(xx, w - xx), np.minimum(yy, h - yy)) / min(w, h)
+    rng = np.random.default_rng(len(str(lines)) + (7 if dial else 0))
+    speck = rng.random((h, w)) < 0.02
+    a = a * (0.8 + 0.2 * np.clip(edge * 6, 0, 1))[..., None]
+    a[speck] *= 0.7
+    return a
 
-    def f(p):
-        q = p - c
-        ang = np.arctan2(q[:, 1], q[:, 0])
-        tooth = 0.5 + 0.5 * np.sign(np.sin(ang * teeth))
-        return base(p) + (1 - tooth) * r * 0.12
-    return f
+
+def decal_tex(img, x0, x1, y0, y1, base_tex=None):
+    """Projects an image onto front-facing surfaces inside the rectangle x0..x1, y0..y1."""
+    h, w = img.shape[:2]
+
+    def tex(p, n, a):
+        if base_tex is not None:
+            a = base_tex(p, n, a)
+        u = (p[:, 0] - x0) / (x1 - x0)
+        v = (y1 - p[:, 1]) / (y1 - y0)
+        inside = (u >= 0) & (u < 1) & (v >= 0) & (v < 1) & (n[:, 2] > 0.6)
+        iu = np.clip((u * w).astype(int), 0, w - 1)
+        iv = np.clip((v * h).astype(int), 0, h - 1)
+        return np.where(inside[:, None], img[iv, iu], a)
+    return tex
 
 
 def scp914():
-    """Huge clockwork machine: wooden cabinet, brass gears and pipes, intake and output booths, a dial."""
+    """The large clockwork refinery: an Intake booth and an Output booth with open doorways,
+    joined by heavy conduits (with their enamel name plates) to a central housing in a
+    steel frame, where a panel holds the five-position dial and the key."""
     m = Model()
 
-    def wood_tex(p, n, a):
-        return a * (0.75 + 0.5 * fbm(p * V(3, 60, 3), 3, 61))[:, None]
-    wood = mat((96, 62, 38), spec=0.25, rough=0.5, tex=wood_tex)
-    brass = mat((196, 150, 66), spec=1.0, rough=0.28, tex=skin_tex(0.15, seed=62))
-    iron = mat((70, 72, 74), spec=0.6, rough=0.35, tex=skin_tex(0.2, seed=63))
+    def worn_metal(p, n, a):
+        g = fbm(p * V(6, 6, 6), 4, 201)
+        scratch = smoothstep(0.62, 0.75, fbm(p * V(40, 3, 40), 3, 202)) * 0.5 \
+            + smoothstep(0.66, 0.8, fbm(p * V(3, 40, 40), 3, 203)) * 0.5
+        dirt = smoothstep(0.5, 0.8, fbm(p * 2.5, 3, 204)) * smoothstep(0.5, 0.0, p[:, 1])
+        a = a * (0.75 + 0.35 * g)[:, None]
+        a = mix(a, a * 1.55 + 0.05, (scratch * 0.55)[:, None])
+        return mix(a, a * np.asarray([0.55, 0.5, 0.44], np.float32), (dirt * 0.7)[:, None])
+    steel = mat((84, 80, 74), spec=0.6, rough=0.38, tex=worn_metal, bump=(0.12, 24, 205))
+    dark = mat((40, 38, 36), spec=0.45, rough=0.45, tex=worn_metal)
+    cream = (228, 214, 200)
 
-    def mesh(p, n, a):
-        g = (np.abs(np.sin(p[:, 0] * 140)) < 0.25) | (np.abs(np.sin(p[:, 1] * 140)) < 0.25)
-        return np.where(g[:, None], a * 1.6, a * 0.25)
-    grille = mat((90, 88, 84), spec=0.5, rough=0.4, tex=mesh)
-    m.add(box((0, 0.42, -0.05), (0.8, 0.42, 0.22), 0.02), wood)
+    # Booths: tall boxes with a sloping roof, grooves and a dark open doorway
     for sx in (-1, 1):
-        m.add(box((sx * 0.5, 0.33, 0.2), (0.22, 0.33, 0.05), 0.015), iron, 0)
-        m.add(box((sx * 0.5, 0.31, 0.25), (0.16, 0.26, 0.01), 0.005), grille, 0)
-        m.add(box((sx * 0.5, 0.62, 0.255), (0.08, 0.025, 0.008), 0.004),
-              mat((228, 218, 186), spec=0.3, rough=0.5), 0)
-    m.add(cylinder((0, 0.86, 0.0), 0.04, 0.75, axis=0, rr=0.01), brass, 0)
-    for sx in (-0.35, 0.0, 0.35):
-        m.add(cylinder((sx, 0.85, 0.0), 0.055, 0.025, axis=0), brass, 0)
-    m.add(gear_sdf((0, 1.0, 0.0), 0.24, 0.03, 16), brass, 0)
-    m.add(cylinder((0, 1.0, 0.04), 0.06, 0.02, axis=2), iron, 0)
-    m.add(gear_sdf((-0.42, 0.98, -0.02), 0.15, 0.025, 11), brass, 0)
-    m.add(gear_sdf((0.42, 0.98, -0.02), 0.15, 0.025, 11), brass, 0)
-    m.add(gear_sdf((-0.2, 0.86, 0.06), 0.09, 0.02, 8), brass, 0)
-    m.add(cylinder((0, 0.5, 0.2), 0.12, 0.02, axis=2, rr=0.006), brass, 0)
+        bx = sx * 1.9
+        body = box((bx, 0.5, 0.0), (0.6, 0.5, 0.55), 0.015)
+        door = box((bx - sx * 0.2, 0.42, 0.56), (0.16, 0.4, 0.12), 0.0)
+        m.add(lambda p, body=body, door=door: np.maximum(body(p), -door(p)), steel)
+        roof = box((bx, 1.04, 0.0), (0.6, 0.06, 0.55), 0.01, R=rot_z(sx * 0.12))
+        m.add(roof, steel, 0)
+        m.add(box((bx, 0.88, 0.555), (0.6, 0.008, 0.01), 0.0), dark, 0)        # grooves
+        m.add(box((bx, 0.74, 0.555), (0.6, 0.008, 0.01), 0.0), dark, 0)
+        m.add(box((bx - sx * 0.2, 0.42, 0.44), (0.15, 0.39, 0.01), 0.0),
+              mat((14, 13, 12), spec=0.1, rough=0.9), 0)                          # the dark inside
+    # Conduits with enamel plates
+    for sx, label in ((-1, "INTAKE"), (1, "OUTPUT")):
+        cx = sx * 0.95
+        plate = text_decal(label, (256, 112), cream, font_px=52)
+        m.add(cylinder((cx, 0.62, 0.0), 0.24, 0.42, axis=0, rr=0.02), steel, 0)
+        m.add(cylinder((sx * 1.33, 0.62, 0.0), 0.27, 0.03, axis=0, rr=0.01), dark, 0)       # flange
+        m.add(cylinder((sx * 0.57, 0.62, 0.0), 0.27, 0.03, axis=0, rr=0.01), dark, 0)
+        m.add(box((cx, 0.63, 0.235), (0.22, 0.095, 0.012), 0.008),
+              mat(cream, spec=0.5, rough=0.35, tex=decal_tex(plate, cx - 0.22, cx + 0.22, 0.535, 0.725)), 0)
+        # Rail under the conduit, standing on three legs
+        m.add(box((cx, 0.34, 0.05), (0.45, 0.035, 0.12), 0.006), steel, 0)
+        for lx in (-0.3, 0.0, 0.3):
+            m.add(box((cx + lx, 0.15, 0.05), (0.04, 0.16, 0.04), 0.005), steel, 0)
+    # Central housing in a steel frame with ladder-like cross bars
+    m.add(box((0, 0.55, -0.05), (0.42, 0.55, 0.38), 0.01), steel, 0)
+    m.add(box((0, 1.12, -0.05), (0.46, 0.03, 0.42), 0.006), steel, 0)
+    for sx in (-1, 1):
+        for sz in (-1, 1):
+            m.add(box((sx * 0.5, 0.6, -0.05 + sz * 0.4), (0.04, 0.6, 0.04), 0.005), steel, 0)
+        for y in (0.25, 0.5, 0.75, 0.98):
+            m.add(box((sx * 0.5, y, 0.35), (0.045, 0.018, 0.02), 0.004), dark, 0)
+        m.add(cone((sx * 0.46, 0.1, 0.33), (sx * 0.43, 0.95, 0.33), 0.012, 0.012), dark, 0)   # diagonal braces
+    # Front panel with the dial plate, knob and key
+    m.add(box((0, 0.52, 0.36), (0.26, 0.5, 0.04), 0.01), steel, 0)
+    dial = text_decal("", (320, 300), cream, font_px=52, dial=True)
+    m.add(box((0, 0.6, 0.405), (0.21, 0.19, 0.008), 0.006),
+          mat(cream, spec=0.5, rough=0.35, tex=decal_tex(dial, -0.21, 0.21, 0.41, 0.79)), 0)
+    m.add(cylinder((0, 0.65, 0.43), 0.04, 0.025, axis=2, rr=0.006), dark, 0)
+    m.add(box((0, 0.65, 0.455), (0.01, 0.032, 0.006), 0.002), mat((210, 206, 196), spec=0.9, rough=0.2), 0)
+    m.add(cylinder((0, 0.5, 0.42), 0.02, 0.015, axis=2), mat((20, 20, 20), spec=0.6, rough=0.3), 0)
 
-    def dial(p, n, a):
-        q = p[:, :2] - V(0, 0.5)
-        ang = np.arctan2(q[:, 1], q[:, 0])
-        r = length(q)
-        ticks = (np.abs(np.sin(ang * 2.5 + 0.5)) < 0.08) & (r > 0.07) & (r < 0.095)
-        needle = (np.abs(q[:, 0] * 0.7 - q[:, 1] * 0.7) < 0.006) & (q[:, 0] > 0) & (r < 0.08)
-        a = np.where(ticks[:, None], 0.08, a)
-        return np.where(needle[:, None], V(0.6, 0.08, 0.06), a)
-    m.add(cylinder((0, 0.5, 0.22), 0.1, 0.006, axis=2), mat((230, 220, 194), spec=0.6, rough=0.2, tex=dial), 0)
-    m.add(box((0, 0.24, 0.22), (0.035, 0.07, 0.03), 0.01), brass, 0)
+    def ground(pg):
+        d = np.maximum(np.abs(pg[:, 0]) / 2.6, np.abs(pg[:, 2]) / 0.75)
+        a = smoothstep(1.05, 0.9, d) * 0.3
+        return np.broadcast_to(V(0.1, 0.09, 0.08), pg.shape).copy(), a, a * 0.2
+    m.ground = ground
     return m
 
 
@@ -496,7 +563,7 @@ def unknown():
 
 MODELS = {
     "173": (scp173, 1.1), "106": (scp106, 1.1), "096": (scp096, 1.1), "049": (scp049, 1.1),
-    "914": (scp914, 1.9), "131": (scp131, 1.1), "999": (scp999, 1.1), "500": (scp500, 1.1),
+    "914": (scp914, 5.6), "131": (scp131, 1.1), "999": (scp999, 1.1), "500": (scp500, 1.1),
     "unknown": (unknown, 1.1),
 }
 
@@ -505,5 +572,5 @@ if __name__ == "__main__":
     for n in names:
         t0 = time.time()
         fn, w = MODELS[n]
-        render(fn(), out(n), width=w)
+        render(fn(), out(n), width=w, size=448 if n == "914" else 192)
         print(n, "%.1fs" % (time.time() - t0))
