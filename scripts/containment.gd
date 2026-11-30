@@ -486,17 +486,12 @@ func _draw() -> void:
 		var b := behaviour(e["id"])
 		var c := Vector2(e["pos"]) * t
 		var ground := c + Vector2(0, t * 0.2)
-		var sz := t * (1.9 if b.get("big", false) else 1.1)
+		var sz := t * (2.2 if b.get("big", false) else 1.55)
 		var ci := Vector2i(floori(e["pos"].x), floori(e["pos"].y))
 		var tint: Color = game.view._furniture_tint(f.idx(ci)) if f.in_bounds(ci) else Color.WHITE
 		var breach: bool = e["state"] == "breach"
 		# Corrosion around 106, a red halo around anything loose
-		if e["id"] == "106":
-			draw_set_transform(ground, 0.0, Vector2(1.0, 0.45))
-			draw_circle(Vector2.ZERO, t * 0.55, Color(0.05, 0.04, 0.03, 0.55))
-			draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 		draw_set_transform(ground, 0.0, Vector2(1.0, 0.42))
-		draw_circle(Vector2.ZERO, sz * 0.3, Color(0, 0, 0, 0.25))
 		if breach:
 			var pulse := 0.5 + 0.5 * sin(float(e["phase"]) * 6.0)
 			draw_arc(Vector2.ZERO, t * 0.55, 0, TAU, 40, Color(0.9, 0.1, 0.08, 0.5 + 0.4 * pulse), 4.0)

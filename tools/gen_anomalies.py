@@ -1,419 +1,480 @@
 #!/usr/bin/env python3
-"""Generates the anomaly sprites in assets/anomalies/.
+"""Renders the anomaly sprites in assets/anomalies/ as realistic 3D models.
 
-    python3 tools/gen_anomalies.py
+    python3 tools/gen_anomalies.py [ids...]
 
-Original designs drawn in the same colony-sim style as the personnel
-(gen_people.py): a bell-shaped body, a big round head, thick black outline,
-soft top-left lighting. They are generic interpretations of the written SCP
-descriptions, not copies of any artwork.
+Each anomaly is an original model built from signed distance fields
+(tools/sdf.py) and rendered with soft shadows, ambient occlusion, specular and
+skin shading, seen from the front and above like the rest of the game's
+objects. The designs are interpretations of the written SCP descriptions
+(CC BY-SA 3.0), not copies of any game's models or artwork.
 
-Files: <id>.png (192x192, feet at about 93% of the height) plus unknown.png.
+Files: <id>.png, 192x192, feet at 93% of the height (the 914 sprite covers
+1.9 tiles, the rest 1.1 tiles).
 """
 import os
 import sys
+import time
 
 import numpy as np
-from PIL import Image, ImageFilter
 
 sys.path.insert(0, os.path.dirname(__file__))
-import gen_people as gp  # noqa: E402
-from gen_people import Fig, ell, rrect, poly, line, darker, lighter, P, S  # noqa: E402
+from sdf import (V, Model, mat, render, sphere, ellipsoid, cone, box, cylinder, torus, displaced,  # noqa: E402
+                 fbm, vnoise, smoothstep, clamp, mix, length, normalize, rot_x)
 
-gp.OUT = os.path.join(os.path.dirname(__file__), "..", "assets", "anomalies")
-HX, HY, HR = gp.HX, gp.HY, gp.HR
-
-
-# ---------------------------------------------------------------- helpers
-
-def blur(m, r):
-    return np.asarray(Image.fromarray((np.clip(m, 0, 1) * 255).astype(np.uint8))
-                      .filter(ImageFilter.GaussianBlur(r * S)), np.float32) / 255.0
+OUT = os.path.join(os.path.dirname(__file__), "..", "assets", "anomalies")
 
 
-def noise(beta, seed, ax=1.0, ay=1.0):
-    return gp._noise(beta, seed, ax, ay)
+def out(name):
+    os.makedirs(OUT, exist_ok=True)
+    return os.path.join(OUT, name + ".png")
 
 
-def stone(f, m, colour, seed=1):
-    """Paints a concrete surface: blotchy, pitted, lit from the top-left."""
-    base = gp._textured(m, colour, None)
-    blot = (noise(1.4, 40 + seed) - 0.5) * 0.28
-    pits = (noise(0.2, 50 + seed) > 0.86).astype(np.float32) * -0.22
-    c = base * (1 + blot + pits)[..., None]
-    f._paint(m, np.clip(c, 0, 255))
+# ---------------------------------------------------------------- shared body
+
+def body_parts(H=1.0, thin=1.0, hunch=0.0, head_r=1.0, arm_out=1.0):
+    """Joint layout of a standing human, height H. Returns named SDFs.
+    hunch: forward lean of the upper body in radians. thin scales limb radii."""
+    s = H
+    R = rot_x(hunch)
+    pivot = V(0, 0.5 * s, 0)
+
+    def up(x, y, z):
+        q = V(x * s, y * s, z * s) - pivot
+        return tuple((R @ q) + pivot)
+
+    parts = {}
+    for sx in (-1, 1):
+        k = "l" if sx < 0 else "r"
+        ft = thin ** 0.5
+        parts["foot" + k] = ellipsoid((sx * 0.075 * s, 0.025 * s * ft, 0.03 * s), (0.04 * s * ft, 0.03 * s * ft, 0.075 * s * ft))
+        parts["shin" + k] = cone((sx * 0.075 * s, 0.05 * s, 0), (sx * 0.08 * s, 0.27 * s, 0.01 * s),
+                                 0.035 * s * thin, 0.048 * s * thin)
+        parts["thigh" + k] = cone((sx * 0.08 * s, 0.27 * s, 0.01 * s), (sx * 0.085 * s, 0.49 * s, 0),
+                                  0.05 * s * thin, 0.068 * s * thin)
+    parts["pelvis"] = ellipsoid((0, 0.51 * s, 0), (0.14 * s * thin ** 0.5, 0.08 * s, 0.09 * s * thin ** 0.5))
+    tor = up(0, 0.67, 0)
+    parts["torso"] = ellipsoid(tor, (0.15 * s * thin ** 0.6, 0.17 * s, 0.09 * s * thin ** 0.6), R.T)
+    parts["neck"] = cone(up(0, 0.8, 0), up(0, 0.87, 0.01), 0.04 * s * thin, 0.035 * s * thin)
+    hc = up(0, 0.93, 0.015)
+    parts["head"] = ellipsoid(hc, (0.07 * s * head_r, 0.088 * s * head_r, 0.08 * s * head_r), R.T)
+    parts["_head_c"] = hc
+    sh = {sx: up(sx * 0.165 * thin ** 0.6, 0.8, 0) for sx in (-1, 1)}
+    parts["_shoulder"] = sh
+    for sx in (-1, 1):
+        k = "l" if sx < 0 else "r"
+        el = up(sx * 0.19 * arm_out, 0.6, 0.02)
+        wr = up(sx * 0.2 * arm_out, 0.43, 0.05)
+        parts["uarm" + k] = cone(sh[sx], el, 0.045 * s * thin, 0.036 * s * thin)
+        parts["farm" + k] = cone(el, wr, 0.035 * s * thin, 0.027 * s * thin)
+        parts["hand" + k] = ellipsoid((wr[0], wr[1] - 0.035 * s, wr[2] + 0.005 * s), (0.022 * s, 0.045 * s, 0.03 * s))
+    return parts
 
 
-def gloss(f, cx, cy, rx, ry, amount=0.7):
-    """Soft white highlight (wet or glossy surfaces)."""
-    m = blur(f.mask(ell(cx, cy, rx, ry)), 0.012)
-    f.glaze(m, (255, 255, 255), amount)
+# ---------------------------------------------------------------- textures
+
+def concrete_tex(p, n, a):
+    g = fbm(p * 7, 4, 3)
+    fine = fbm(p * 60, 2, 4)
+    pits = smoothstep(0.8, 0.86, vnoise(p * 140, 9))
+    stain = smoothstep(0.55, 0.75, fbm(p * 5, 3, 8)) * smoothstep(0.5, 0.1, p[:, 1])
+    a = a * (0.9 + 0.16 * g + 0.08 * fine)[:, None]
+    a = mix(a, a * np.asarray([0.62, 0.52, 0.44], np.float32), (stain * 0.8)[:, None])
+    a = a * (1 - 0.3 * pits)[:, None]
+    return a
 
 
-def shade_lower(f, m, y0, y1, amount=0.35):
-    """Darkens a part toward its bottom (ambient occlusion near the floor)."""
-    yy = np.mgrid[0:S, 0:S][0].astype(np.float32) / S
-    t = np.clip((yy - y0) / (y1 - y0), 0, 1) ** 1.5
-    f.darken(m * t, amount)
+def stone_paint(paints):
+    """paints: [(centre, radius, rgb, stretch)] blobs of spray paint on the surface."""
+    def tex(p, n, a):
+        a = concrete_tex(p, n, a)
+        for c, r, col, st in paints:
+            q = (p - V(*c)) / V(*st)
+            d = length(q) / r
+            edge = fbm(p * 40, 2, 21) * 0.4
+            m = smoothstep(1.05 + edge, 0.6 + edge, d) * 0.92
+            a = mix(a, np.asarray(col, np.float32) / 255.0 * (0.85 + 0.3 * fbm(p * 30, 2, 5))[:, None], m[:, None])
+        return a
+    return tex
 
 
-def floor_shadow(f, cx, cy, rx, ry, a=0.55, colour=(0, 0, 0)):
-    m = blur(f.mask(ell(cx, cy, rx, ry)), 0.02)
-    f._paint(m * a, colour) if colour != (0, 0, 0) else None
-    f.img[..., 3] = np.maximum(f.img[..., 3], m * a * 255)
-    f.img[..., :3] *= (1 - m * a)[..., None]
+def skin_tex(base_var=0.12, blotch=None, seed=0):
+    def tex(p, n, a):
+        g = fbm(p * 25, 3, 40 + seed)
+        a = a * (1 - base_var / 2 + base_var * g)[:, None]
+        if blotch is not None:
+            col, amt, sc = blotch
+            m = smoothstep(0.55, 0.75, fbm(p * sc, 3, 50 + seed)) * amt
+            a = mix(a, np.asarray(col, np.float32) / 255.0, m[:, None])
+        return a
+    return tex
 
 
 # ---------------------------------------------------------------- SCP-173
 
-def sculpture():
-    """Concrete figure with crude spray paint, standing in its own grime."""
-    f = Fig()
-    # Brown-red stain on the floor around its base
-    stain = blur(f.mask(ell(0.5, 0.93, 0.4, 0.07)), 0.015) * (0.6 + 0.4 * noise(1.2, 3))
-    f._paint(stain * 0.85, (78, 40, 26))
-    f.img[..., 3] = np.maximum(f.img[..., 3], stain * 0.85 * 255)
-    concrete = (186, 180, 166)
-    body = gp.body_mask(f, "s")
-    f.part(body, concrete, drop=0.35)
-    stone(f, body, concrete, 1)
-    shade_lower(f, body, 0.55, 0.95, 0.3)
-    head = f.part(ell(HX, HY, HR * 1.02, HR * 1.06), concrete, drop=0)
-    stone(f, head, lighter(concrete, 1.05), 2)
-    # Rebar poking out of the base and shoulder
-    for pts in [[(0.27, 0.86), (0.2, 0.9)], [(0.7, 0.55), (0.77, 0.5)]]:
-        f.part(line(pts, 0.022), (120, 66, 44), tex="hard", drop=0.2)
-    # Cracks
-    for pts in [[(0.58, 0.48), (0.6, 0.55), (0.57, 0.6), (0.6, 0.68)],
-                [(0.38, 0.72), (0.42, 0.78), (0.4, 0.84)], [(0.56, 0.12), (0.58, 0.18)]]:
-        f.ink(line(pts, 0.008), (70, 66, 60))
-    # Spray paint: crude green eyes, red mouth and streaks, with overspray
-    green, red = (42, 140, 70), (170, 28, 26)
-    for sx in (-1, 1):
-        spray = blur(f.mask(ell(HX + sx * 0.065, HY - 0.01, 0.042, 0.028)), 0.01)
-        f.glaze(spray, green, 0.95)
-        f.glaze(blur(f.mask(ell(HX + sx * 0.065, HY - 0.01, 0.062, 0.045)), 0.02), green, 0.25)
-    mouth = blur(f.mask(ell(HX, HY + 0.085, 0.06, 0.024)), 0.008)
-    f.glaze(mouth, red, 0.95)
-    f.glaze(blur(f.mask(line([(HX - 0.03, HY + 0.1), (HX - 0.035, HY + 0.15)], 0.012)), 0.004), red, 0.8)
-    for pts, col in [([(0.36, 0.52), (0.5, 0.6), (0.4, 0.68), (0.56, 0.74)], red),
-                     ([(0.6, 0.78), (0.66, 0.88)], green), ([(0.32, 0.8), (0.36, 0.74)], green)]:
-        m = blur(f.mask(line(pts, 0.022)), 0.006)
-        f.glaze(m, col, 0.85)
-        f.glaze(blur(m, 0.02), col, 0.25)
-    f.save("173")
+def scp173():
+    """Rough concrete figure, rebar showing at the base, crude spray-painted face and streaks."""
+    m = Model()
+    b = body_parts(H=1.0, thin=1.0, head_r=1.15, arm_out=0.82)
+    hc = b["_head_c"]
+    paints = [
+        ((hc[0] - 0.035, hc[1] + 0.005, hc[2] + 0.085), 0.028, (40, 132, 62), (1.3, 0.8, 1)),
+        ((hc[0] + 0.035, hc[1] + 0.005, hc[2] + 0.085), 0.028, (40, 132, 62), (1.3, 0.8, 1)),
+        ((hc[0], hc[1] - 0.05, hc[2] + 0.085), 0.03, (150, 24, 20), (1.6, 0.6, 1)),
+        ((-0.04, 0.7, 0.1), 0.05, (150, 24, 20), (0.4, 1.8, 1)),
+        ((0.05, 0.6, 0.1), 0.04, (150, 24, 20), (1.8, 0.4, 1)),
+        ((0.07, 0.42, 0.1), 0.035, (40, 132, 62), (0.5, 1.6, 1)),
+        ((-0.09, 0.3, 0.06), 0.03, (40, 132, 62), (0.5, 1.4, 1)),
+    ]
+    concrete = mat((124, 120, 112), spec=0.08, rough=0.9, tex=stone_paint(paints))
+
+    def rough(f):
+        return displaced(f, 0.006, 16, 3)
+    first = True
+    # Legs fused into a block, arms fused to the sides: a crude cast
+    thin_arms = body_parts(H=1.0, thin=0.75, head_r=1.15, arm_out=0.78)
+    for k in ["footl", "footr", "shinl", "shinr", "thighl", "thighr", "pelvis", "torso", "neck", "head",
+              "uarml", "uarmr", "farml", "farmr", "handl", "handr"]:
+        src = thin_arms if k[:4] in ("uarm", "farm", "hand") else b
+        m.add(rough(src[k]), concrete, 0.0 if first else 0.055)
+        first = False
+    # Legs cast as one rough block with a shallow groove between them
+    legs = box((0, 0.24, 0.005), (0.11, 0.23, 0.075), 0.04)
+    m.add(rough(lambda p: legs(p) + 0.012 * smoothstep(0.03, 0.0, np.abs(p[:, 0])) * (p[:, 2] > 0.02)), concrete, 0.04)
+    rust = mat((110, 58, 38), spec=0.3, rough=0.5, tex=skin_tex(0.4, seed=7))
+    m.add(cone((0.06, 0.02, 0.06), (0.16, 0.0, 0.14), 0.007, 0.006), rust, 0)
+    m.add(cone((-0.05, 0.03, 0.05), (-0.15, 0.06, 0.12), 0.007, 0.006), rust, 0)
+
+    def ground(pg):
+        d = length(pg[:, [0, 2]] / V(1.0, 0.8))
+        g = fbm(pg * 9, 3, 77)
+        a = smoothstep(0.34, 0.12, d + (g - 0.5) * 0.18) * 0.85
+        col = mix(V(0.32, 0.16, 0.09), V(0.18, 0.08, 0.05), g[:, None])
+        return col, a, a * 0.35
+    m.ground = ground
+    return m
 
 
 # ---------------------------------------------------------------- SCP-106
 
-def old_man():
-    """Hunched, rotting old man dripping black corrosion into a glossy puddle."""
-    f = Fig()
-    # Black puddle with a wet sheen
-    pud = blur(f.mask(ell(0.5, 0.92, 0.42, 0.075)), 0.008)
-    f._paint(pud, (14, 12, 10))
-    f.img[..., 3] = np.maximum(f.img[..., 3], pud * 255)
-    for cx, cy in [(0.26, 0.9), (0.76, 0.93), (0.5, 0.96)]:
-        m = blur(f.mask(ell(cx, cy, 0.06, 0.02)), 0.006)
-        f._paint(m, (14, 12, 10))
-        f.img[..., 3] = np.maximum(f.img[..., 3], m * 255)
-    gloss(f, 0.36, 0.905, 0.07, 0.01, 0.25)
-    rot = (64, 54, 44)
-    # Hunched: the body leans forward and the head hangs low
-    body = gp.body_mask(f, "s")
-    body = np.roll(body, int(0.03 * S), 0)
-    f.part(body, rot, tex="skin", drop=0.35)
-    shade_lower(f, body, 0.5, 0.95, 0.45)
-    # Ragged clothing remnants: darker bands with torn edges
-    rag = f.mask(poly([(0.28, 0.66), (0.72, 0.62), (0.74, 0.76), (0.66, 0.72), (0.6, 0.79), (0.5, 0.73),
-                       (0.4, 0.8), (0.33, 0.73), (0.26, 0.78)])) * body
-    f.glaze(rag, (26, 22, 20), 0.75)
-    hx, hy = HX - 0.01, HY + 0.06
-    head = f.part(ell(hx, hy, HR * 0.95, HR), lighter(rot, 1.05), tex="skin", drop=0)
-    # Sunken eye sockets with tiny pale glints, a thin grin
+def scp106():
+    """Hunched, emaciated old man with rotting dark skin, dripping black corrosion."""
+    m = Model()
+    b = body_parts(H=0.98, thin=0.85, hunch=0.45)
+    sh = b["_shoulder"]
+    hc = b["_head_c"]
+    skin = mat((92, 76, 62), spec=0.4, rough=0.4, sss=0.2,
+               tex=skin_tex(0.35, blotch=((16, 12, 10), 0.85, 11), seed=3))
+    cloth = mat((34, 30, 28), spec=0.08, rough=0.9, tex=skin_tex(0.35, blotch=((12, 10, 9), 0.7, 14), seed=4))
+
+    def wrinkled(f):
+        return displaced(f, 0.008, 30, 11)
+    order = [("footl", skin), ("footr", skin), ("shinl", cloth), ("shinr", cloth), ("thighl", cloth),
+             ("thighr", cloth), ("pelvis", cloth), ("torso", cloth), ("neck", skin), ("head", skin)]
+    first = True
+    for k, mm in order:
+        m.add(wrinkled(b[k]), mm, 0.0 if first else 0.03)
+        first = False
+    # Long arms hanging forward, fingers spread like claws
     for sx in (-1, 1):
-        f.glaze(blur(f.mask(ell(hx + sx * 0.06, hy - 0.005, 0.045, 0.035)), 0.008), (16, 12, 10), 0.85)
-        f.ink(ell(hx + sx * 0.06, hy, 0.014), (236, 228, 200))
-    f.ink(lambda d: d.arc([P(hx - 0.07, hy + 0.02), P(hx + 0.07, hy + 0.1)], 15, 165, fill=255,
-                          width=int(0.01 * S)), (20, 14, 10))
-    # Wrinkles and lesions
-    for pts in [[(hx - 0.09, hy - 0.07), (hx - 0.03, hy - 0.09)], [(hx + 0.03, hy - 0.1), (hx + 0.09, hy - 0.07)]]:
-        f.ink(line(pts, 0.006), darker(rot, 0.55))
-    for cx, cy, r in [(0.4, 0.55, 0.03), (0.62, 0.66, 0.025), (hx + 0.08, hy + 0.06, 0.018), (0.46, 0.84, 0.02)]:
-        f.glaze(blur(f.mask(ell(cx, cy, r)), 0.006), (18, 14, 12), 0.9)
-    # Black drips running down, each with a highlight
-    for x, y0, y1, w in [(0.33, 0.5, 0.7, 0.016), (0.47, 0.6, 0.86, 0.02), (0.6, 0.52, 0.78, 0.016),
-                         (0.68, 0.7, 0.9, 0.014), (hx - 0.05, hy + 0.08, hy + 0.2, 0.012)]:
-        d = f.mask(line([(x, y0), (x + 0.004, y1)], w)) * np.maximum(body, head)
-        d = np.maximum(d, f.mask(ell(x + 0.002, y1, w * 0.9)))
-        f.glaze(d, (10, 8, 8), 0.95)
-        f.glaze(f.mask(line([(x - w * 0.25, y0 + 0.01), (x - w * 0.2, y1 - 0.02)], w * 0.22)), (200, 200, 190), 0.35)
-    f.save("106")
+        el = (sh[sx][0] + sx * 0.035, sh[sx][1] - 0.16, sh[sx][2] + 0.04)
+        wr = (sh[sx][0] + sx * 0.005, sh[sx][1] - 0.31, sh[sx][2] + 0.14)
+        m.add(wrinkled(cone(sh[sx], el, 0.035, 0.028)), cloth, 0.025)
+        m.add(wrinkled(cone(el, wr, 0.026, 0.02)), skin, 0.015)
+        for f_ in range(4):
+            ang = (f_ - 1.5) * 0.25
+            tip = (wr[0] + np.sin(ang) * 0.04 * sx, wr[1] - 0.07, wr[2] + 0.02 + np.cos(ang) * 0.015)
+            m.add(cone(wr, tip, 0.008, 0.004), skin, 0.008)
+    # Black corrosion: glossy tar running down the body
+    tar = mat((8, 7, 6), spec=1.0, rough=0.15)
+    rng = np.random.default_rng(6)
+    for _ in range(12):
+        x = rng.uniform(-0.12, 0.12)
+        y0 = rng.uniform(0.42, 0.75)
+        z = 0.085 + rng.uniform(-0.01, 0.015)
+        m.add(cone((x, y0, z), (x * 1.05, y0 - rng.uniform(0.06, 0.18), z + 0.005), 0.006, 0.01), tar, 0.01)
+    m.add(cone((hc[0] - 0.02, hc[1] - 0.04, hc[2] + 0.07), (hc[0] - 0.025, hc[1] - 0.13, hc[2] + 0.08), 0.008, 0.011),
+          tar, 0.01)
+    # Sunken eyes with a faint glint
+    eye = mat((215, 205, 170), spec=1.0, rough=0.1)
+    for sx in (-1, 1):
+        m.add(sphere((hc[0] + sx * 0.028, hc[1] + 0.005, hc[2] + 0.062), 0.009), eye, 0)
+
+    def ground(pg):
+        d = length(pg[:, [0, 2]] / V(1.0, 0.7))
+        g = fbm(pg * 7, 3, 12)
+        a = smoothstep(0.42, 0.3, d + (g - 0.5) * 0.15)
+        return np.broadcast_to(V(0.02, 0.018, 0.015), pg.shape).copy(), a, a * 1.0
+    m.ground = ground
+    return m
 
 
 # ---------------------------------------------------------------- SCP-096
 
-def capsule(x0, y0, x1, y1, w):
-    """Rounded limb from (x0, y0) to (x1, y1), w thick."""
-    def fn(d):
-        d.line([P(x0, y0), P(x1, y1)], fill=255, width=int(w * S))
-        for x, y in ((x0, y0), (x1, y1)):
-            d.ellipse([P(x - w / 2, y - w / 2), P(x + w / 2, y + w / 2)], fill=255)
-    return fn
+def scp096():
+    """Very tall, emaciated, pale humanoid; long arms raised, hands pressed over its face."""
+    m = Model()
+    H = 1.22
+    b = body_parts(H=H, thin=0.5, hunch=0.12, head_r=0.92)
+    hc = b["_head_c"]
+    sh = b["_shoulder"]
+    pale = mat((188, 178, 168), spec=0.3, rough=0.4, sss=0.7,
+               tex=skin_tex(0.18, blotch=((168, 140, 136), 0.6, 10), seed=8))
+    tor = b["torso"]
 
-
-def shy_guy():
-    """Very tall, emaciated, pale figure; long arms raised, hands hiding its face.
-    Drawn as one silhouette (thin limbs would drown in separate outlines),
-    with the limbs separated by fine shading lines."""
-    f = Fig()
-    pale = (230, 226, 218)
-    shade = darker(pale, 0.74)
-    floor_shadow(f, 0.5, 0.94, 0.16, 0.03, 0.35)
-    legs = [capsule(x, 0.62, x + (x - 0.5) * 0.25, 0.92, 0.06) for x in (0.45, 0.55)]
-    torso = lambda d: d.rounded_rectangle([P(0.4, 0.33), P(0.6, 0.68)], radius=0.08 * S, fill=255)
-    head = ell(0.5, 0.2, 0.095, 0.125)
-    arms = []
+    def ribs(p):
+        d = tor(p)
+        groove = 0.003 * smoothstep(0.0, 0.03, p[:, 2]) * (0.5 + 0.5 * np.cos(p[:, 1] * 190))
+        return d + groove * (p[:, 1] > 0.68) * (p[:, 1] < 0.92)
+    first = True
+    for k in ["footl", "footr", "shinl", "shinr", "thighl", "thighr", "pelvis", "neck", "head"]:
+        m.add(b[k], pale, 0.0 if first else 0.025)
+        first = False
+    m.add(ribs, pale, 0.03)
+    # Arms: elbows out to the sides, forearms back up to the face, long fingers over it
     for sx in (-1, 1):
-        arms += [capsule(0.5 + sx * 0.085, 0.37, 0.5 + sx * 0.2, 0.26, 0.05),
-                 capsule(0.5 + sx * 0.2, 0.26, 0.5 + sx * 0.07, 0.19, 0.045)]
-    hands = [ell(0.5 + sx * 0.045, 0.19, 0.05, 0.055) for sx in (-1, 1)]
-    fingers = []
-    for sx in (-1, 1):
-        for k in range(3):
-            fx = 0.5 + sx * (0.012 + k * 0.025)
-            fingers.append(capsule(fx, 0.17, fx - sx * 0.008, 0.09, 0.02))
-    union = np.zeros((S, S), np.float32)
-    for fn in legs + [torso, head] + arms + hands + fingers:
-        union = np.maximum(union, f.mask(fn))
-    f.part(union, pale, tex="skin", drop=0.3)
-    shade_lower(f, union, 0.62, 0.94, 0.3)
-
-    def edge(fn, amount=0.85, w=0.006):
-        m = f.mask(fn)
-        inner = np.asarray(Image.fromarray((m * 255).astype(np.uint8)).filter(ImageFilter.MinFilter(int(w * S) * 2 + 1)),
-                           np.float32) / 255.0
-        f.glaze(blur(np.clip(m - inner, 0, 1), 0.002), shade, amount)
-
-    # Separate the overlapping parts with fine lines, front-most last
-    edge(legs[0], 0.6)
-    edge(legs[1], 0.6)
-    edge(torso, 0.7)
-    for fn in arms:
-        edge(fn, 0.8)
-    for fn in hands + fingers:
-        edge(fn, 0.9, 0.005)
-    # Ribs, knees, elbows
-    for k in range(4):
-        y = 0.42 + k * 0.04
-        for sx in (-1, 1):
-            f.glaze(blur(f.mask(line([(0.5 + sx * 0.015, y), (0.5 + sx * 0.07, y + 0.022)], 0.008)), 0.004), shade, 0.7)
-    f.glaze(blur(f.mask(line([(0.5, 0.38), (0.5, 0.62)], 0.006)), 0.004), shade, 0.45)
-    for sx in (-1, 1):
-        f.glaze(blur(f.mask(ell(0.5 + sx * 0.06, 0.77, 0.02, 0.012)), 0.006), shade, 0.5)
-        f.glaze(blur(f.mask(ell(0.5 + sx * 0.2, 0.26, 0.016)), 0.006), shade, 0.6)
-    # A dark wet gap between the hands where its mouth hangs open
-    f.glaze(blur(f.mask(ell(0.5, 0.255, 0.018, 0.026)), 0.006), (60, 40, 40), 0.75)
-    f.save("096")
+        el = (sh[sx][0] + sx * 0.05, sh[sx][1] - 0.16, sh[sx][2] + 0.06)
+        wr = (hc[0] + sx * 0.05, hc[1] - 0.03, hc[2] + 0.1)
+        m.add(cone(sh[sx], el, 0.024, 0.019), pale, 0.02)
+        m.add(cone(el, wr, 0.019, 0.016), pale, 0.015)
+        m.add(ellipsoid((hc[0] + sx * 0.03, hc[1] + 0.01, hc[2] + 0.085), (0.032, 0.045, 0.016)), pale, 0.01)
+        for f_ in range(4):
+            fx = hc[0] + sx * (0.006 + f_ * 0.014)
+            m.add(cone((fx, hc[1] + 0.03, hc[2] + 0.09), (fx - sx * 0.004, hc[1] + 0.1, hc[2] + 0.07), 0.0065, 0.0055),
+                  pale, 0.004)
+    return m
 
 
 # ---------------------------------------------------------------- SCP-049
 
-def plague_doctor():
-    """Robed figure with a hood, a long porcelain-white beaked mask and a doctor's bag."""
-    f = Fig()
-    robe = (36, 32, 34)
-    body = gp.body_mask(f, "s")
-    f.part(body, robe, tex="cloth", drop=0.35)
-    shade_lower(f, body, 0.55, 0.95, 0.3)
-    # Robe folds and a centre seam
-    for x in (0.38, 0.47, 0.58, 0.66):
-        f.glaze(blur(f.mask(line([(x, 0.6), (x + 0.01, 0.94)], 0.012)), 0.008) * body, (10, 8, 10), 0.5)
-    f.ink(line([(0.5, 0.5), (0.5, 0.94)], 0.008), (16, 14, 16))
-    # Shoulder cape
-    cape = f.part(poly([(0.28, 0.6), (0.34, 0.42), (0.66, 0.42), (0.72, 0.6), (0.6, 0.56), (0.5, 0.6), (0.4, 0.56)]),
-                  lighter(robe, 1.12), tex="cloth", drop=0.3)
-    # Hood framing the head
-    f.part(ell(HX, HY + 0.01, HR * 1.12, HR * 1.12), lighter(robe, 1.08), tex="cloth", drop=0)
-    f.part(ell(HX, HY + 0.03, HR * 0.84, HR * 0.86), (20, 18, 20), drop=0)            # shadowed face opening
-    # The mask: rounded face plate and a long curved beak pointing down
-    f.part(ell(HX, HY + 0.01, HR * 0.68, HR * 0.6), (214, 206, 188), tex="hard", drop=0.2)
-    f.part(poly([(HX - 0.05, HY + 0.05), (HX + 0.05, HY + 0.05), (HX + 0.018, HY + 0.2), (HX, HY + 0.24),
-                 (HX - 0.018, HY + 0.2)]), (206, 198, 180), tex="hard", drop=0.3)
-    f.ink(line([(HX, HY + 0.07), (HX, HY + 0.22)], 0.005), (150, 140, 124))
-    # Glass eye lenses with brass rims
+def scp049():
+    """Tall figure in heavy black robes and hood, a long pale beaked mask with glass eyes, holding a bag."""
+    m = Model()
+
+    def robe_tex(p, n, a):
+        return a * (0.8 + 0.4 * fbm(p * 22, 3, 31))[:, None] \
+            * (0.85 + 0.15 * np.cos(np.arctan2(p[:, 0], p[:, 2] + 0.001) * 11))[:, None]
+    robe = mat((30, 28, 30), spec=0.12, rough=0.7, tex=robe_tex)
+
+    def folds(f):
+        return lambda p: f(p) + 0.01 * np.cos(np.arctan2(p[:, 0], p[:, 2] + 0.001) * 11) * smoothstep(0.7, 0.1, p[:, 1])
+    m.add(folds(cone((0, 0.05, 0), (0, 0.72, 0), 0.2, 0.13)), robe)
+    m.add(ellipsoid((0, 0.76, 0), (0.19, 0.08, 0.13)), robe, 0.04)                 # shoulder cape
+    m.add(ellipsoid((0, 0.9, 0.0), (0.095, 0.105, 0.1)), robe, 0.04)               # hood
     for sx in (-1, 1):
-        f.part(ell(HX + sx * 0.06, HY + 0.0, 0.034), (150, 120, 60), tex="hard", drop=0.1)
-        f.part(ell(HX + sx * 0.06, HY + 0.0, 0.022), (30, 36, 40), tex="hard", outline=False)
-        gloss(f, HX + sx * 0.06 - 0.008, HY - 0.008, 0.008, 0.006, 0.8)
-    # Leather doctor's bag with a brass clasp
-    bag = f.part(rrect(0.6, 0.66, 0.79, 0.8, 0.03), (66, 42, 30), tex="hard", drop=0.35)
-    f.ink(lambda d: d.arc([P(0.645, 0.6), P(0.745, 0.7)], 180, 360, fill=255, width=int(0.014 * S)))
-    f.part(rrect(0.68, 0.69, 0.71, 0.72, 0.004), (210, 170, 80), drop=0)
-    f.ink(line([(0.6, 0.72), (0.79, 0.72)], 0.006), (40, 26, 18))
-    f.save("049")
+        m.add(cone((sx * 0.15, 0.74, 0.02), (sx * 0.09, 0.52, 0.13), 0.05, 0.045), robe, 0.03)
+    glove = mat((22, 20, 20), spec=0.5, rough=0.3)
+    m.add(ellipsoid((0.0, 0.48, 0.16), (0.07, 0.035, 0.035)), glove, 0.02)
+    leather = mat((70, 42, 28), spec=0.45, rough=0.35, tex=skin_tex(0.25, seed=12))
+    m.add(box((0.0, 0.36, 0.17), (0.085, 0.06, 0.045), 0.02), leather, 0)
+    brass = mat((200, 160, 80), spec=0.9, rough=0.25)
+    m.add(box((0.0, 0.405, 0.215), (0.015, 0.012, 0.006), 0.003), brass, 0)
+    m.add(torus((0.0, 0.44, 0.17), 0.04, 0.006, axis=2), leather, 0)
+    # The mask: a smooth pale face plate and a long beak curving down
+    porcelain = mat((222, 214, 196), spec=0.6, rough=0.3, tex=skin_tex(0.06, seed=13))
+    m.add(ellipsoid((0, 0.905, 0.06), (0.06, 0.07, 0.05)), porcelain, 0)
+    m.add(cone((0, 0.88, 0.09), (0, 0.79, 0.24), 0.035, 0.006), porcelain, 0.015)
+    glass = mat((40, 52, 56), spec=1.2, rough=0.08)
+    for sx in (-1, 1):
+        m.add(torus((sx * 0.027, 0.915, 0.1), 0.016, 0.005, axis=2), brass, 0)
+        m.add(sphere((sx * 0.027, 0.915, 0.098), 0.014), glass, 0)
+    return m
 
 
 # ---------------------------------------------------------------- SCP-914
 
-def gear(f, cx, cy, r, colour, teeth=10):
-    pts = []
-    for k in range(teeth * 2):
-        a = np.pi * k / teeth
-        rr = r if k % 2 == 0 else r * 0.8
-        for da in (-0.12, 0.12):
-            pts.append((cx + np.cos(a + da) * rr, cy + np.sin(a + da) * rr))
-    f.part(poly(pts), colour, tex="hard", drop=0.3)
-    f.part(ell(cx, cy, r * 0.55), darker(colour, 0.82), tex="hard", drop=0)
-    f.ink(ell(cx, cy, r * 0.18))
+def gear_sdf(c, r, h, teeth, axis=2):
+    base = cylinder(c, r, h, axis=axis, rr=0.003)
+    c = V(*c)
+
+    def f(p):
+        q = p - c
+        ang = np.arctan2(q[:, 1], q[:, 0])
+        tooth = 0.5 + 0.5 * np.sign(np.sin(ang * teeth))
+        return base(p) + (1 - tooth) * r * 0.12
+    return f
 
 
-def clockworks():
-    """Huge clockwork machine: wooden cabinet, brass gears, two booths with grilles and a dial."""
-    f = Fig()
-    floor_shadow(f, 0.5, 0.93, 0.44, 0.05, 0.45)
-    wood = (104, 70, 44)
-    cab = f.part(rrect(0.06, 0.38, 0.94, 0.94, 0.03), wood, tex="cloth", drop=0.35)
-    shade_lower(f, cab, 0.6, 0.94, 0.3)
-    for y in (0.5, 0.62, 0.74, 0.86):
-        f.ink(line([(0.06, y), (0.94, y)], 0.004), darker(wood, 0.6))
-    # Pipes along the top
-    f.part(rrect(0.08, 0.34, 0.92, 0.39, 0.02), (150, 120, 70), tex="hard", drop=0.2)
-    # Booths: Intake and Output, each with a mesh door
-    for x0 in (0.1, 0.62):
-        f.part(rrect(x0, 0.46, x0 + 0.28, 0.93, 0.02), (120, 112, 100), tex="hard", drop=0.3)
-        door = f.mask(rrect(x0 + 0.04, 0.53, x0 + 0.24, 0.9, 0.01))
-        f._paint(door, (30, 28, 26))
-        for k in range(9):
-            y = 0.55 + k * 0.04
-            f.glaze(f.mask(line([(x0 + 0.04, y), (x0 + 0.24, y)], 0.004)) * door, (110, 104, 96), 0.7)
-        for k in range(5):
-            x = x0 + 0.06 + k * 0.04
-            f.glaze(f.mask(line([(x, 0.53), (x, 0.9)], 0.004)) * door, (110, 104, 96), 0.7)
-        f.ink(rrect(x0 + 0.08, 0.475, x0 + 0.2, 0.51, 0.004), (220, 210, 180))
-    # Gears
-    brass = (196, 152, 70)
-    gear(f, 0.5, 0.3, 0.13, brass, 12)
-    gear(f, 0.3, 0.27, 0.085, darker(brass, 0.9), 9)
-    gear(f, 0.7, 0.27, 0.085, darker(brass, 0.9), 9)
-    gear(f, 0.42, 0.44, 0.05, lighter(brass, 1.1), 7)
-    # The dial: cream face, five marks, a pointer and a big key
-    f.part(ell(0.5, 0.66, 0.085), (150, 120, 60), tex="hard", drop=0.3)
-    f.part(ell(0.5, 0.66, 0.068), (232, 222, 196), tex="hard", outline=False)
-    for k in range(5):
-        a = np.pi * (1.1 + 0.2 * k)
-        f.ink(line([(0.5 + np.cos(a) * 0.05, 0.66 + np.sin(a) * 0.05),
-                    (0.5 + np.cos(a) * 0.065, 0.66 + np.sin(a) * 0.065)], 0.006))
-    f.ink(line([(0.5, 0.66), (0.535, 0.62)], 0.01), (160, 30, 26))
-    f.ink(ell(0.5, 0.66, 0.012))
-    f.part(rrect(0.47, 0.76, 0.53, 0.84, 0.01), brass, tex="hard", drop=0.2)
-    f.save("914")
+def scp914():
+    """Huge clockwork machine: wooden cabinet, brass gears and pipes, intake and output booths, a dial."""
+    m = Model()
+
+    def wood_tex(p, n, a):
+        return a * (0.75 + 0.5 * fbm(p * V(3, 60, 3), 3, 61))[:, None]
+    wood = mat((96, 62, 38), spec=0.25, rough=0.5, tex=wood_tex)
+    brass = mat((196, 150, 66), spec=1.0, rough=0.28, tex=skin_tex(0.15, seed=62))
+    iron = mat((70, 72, 74), spec=0.6, rough=0.35, tex=skin_tex(0.2, seed=63))
+
+    def mesh(p, n, a):
+        g = (np.abs(np.sin(p[:, 0] * 140)) < 0.25) | (np.abs(np.sin(p[:, 1] * 140)) < 0.25)
+        return np.where(g[:, None], a * 1.6, a * 0.25)
+    grille = mat((90, 88, 84), spec=0.5, rough=0.4, tex=mesh)
+    m.add(box((0, 0.42, -0.05), (0.8, 0.42, 0.22), 0.02), wood)
+    for sx in (-1, 1):
+        m.add(box((sx * 0.5, 0.33, 0.2), (0.22, 0.33, 0.05), 0.015), iron, 0)
+        m.add(box((sx * 0.5, 0.31, 0.25), (0.16, 0.26, 0.01), 0.005), grille, 0)
+        m.add(box((sx * 0.5, 0.62, 0.255), (0.08, 0.025, 0.008), 0.004),
+              mat((228, 218, 186), spec=0.3, rough=0.5), 0)
+    m.add(cylinder((0, 0.86, 0.0), 0.04, 0.75, axis=0, rr=0.01), brass, 0)
+    for sx in (-0.35, 0.0, 0.35):
+        m.add(cylinder((sx, 0.85, 0.0), 0.055, 0.025, axis=0), brass, 0)
+    m.add(gear_sdf((0, 1.0, 0.0), 0.24, 0.03, 16), brass, 0)
+    m.add(cylinder((0, 1.0, 0.04), 0.06, 0.02, axis=2), iron, 0)
+    m.add(gear_sdf((-0.42, 0.98, -0.02), 0.15, 0.025, 11), brass, 0)
+    m.add(gear_sdf((0.42, 0.98, -0.02), 0.15, 0.025, 11), brass, 0)
+    m.add(gear_sdf((-0.2, 0.86, 0.06), 0.09, 0.02, 8), brass, 0)
+    m.add(cylinder((0, 0.5, 0.2), 0.12, 0.02, axis=2, rr=0.006), brass, 0)
+
+    def dial(p, n, a):
+        q = p[:, :2] - V(0, 0.5)
+        ang = np.arctan2(q[:, 1], q[:, 0])
+        r = length(q)
+        ticks = (np.abs(np.sin(ang * 2.5 + 0.5)) < 0.08) & (r > 0.07) & (r < 0.095)
+        needle = (np.abs(q[:, 0] * 0.7 - q[:, 1] * 0.7) < 0.006) & (q[:, 0] > 0) & (r < 0.08)
+        a = np.where(ticks[:, None], 0.08, a)
+        return np.where(needle[:, None], V(0.6, 0.08, 0.06), a)
+    m.add(cylinder((0, 0.5, 0.22), 0.1, 0.006, axis=2), mat((230, 220, 194), spec=0.6, rough=0.2, tex=dial), 0)
+    m.add(box((0, 0.24, 0.22), (0.035, 0.07, 0.03), 0.01), brass, 0)
+    return m
 
 
 # ---------------------------------------------------------------- SCP-131
 
-def eye_pods():
-    """Two little teardrop creatures, one big glossy eye each, rolling on a single wheel."""
-    f = Fig()
-    for cx, col, s in [(0.34, (236, 150, 54), 1.0), (0.67, (80, 150, 226), 0.92)]:
-        floor_shadow(f, cx, 0.94, 0.11 * s, 0.025, 0.35)
-        f.part(ell(cx, 0.9, 0.05 * s, 0.045 * s), (40, 40, 44), tex="hard", drop=0.2)     # wheel
-        tip = 0.48 + (1 - s) * 0.2
-        body = f.part(lambda d, cx=cx, s=s, tip=tip: (
-            d.polygon([P(cx, tip), P(cx + 0.13 * s, 0.76), P(cx - 0.13 * s, 0.76)], fill=255),
-            d.ellipse([P(cx - 0.14 * s, 0.63), P(cx + 0.14 * s, 0.91)], fill=255)), col, tex="hard", drop=0.3)
-        shade_lower(f, body, 0.75, 0.92, 0.3)
-        ey = 0.77
-        f.part(ell(cx, ey, 0.075 * s), (250, 250, 246), tex="hard", drop=0.15)
-        f.part(ell(cx + 0.012, ey + 0.008, 0.045 * s), darker(col, 0.55), outline=False)
-        f.part(ell(cx + 0.012, ey + 0.008, 0.026 * s), (14, 14, 18), outline=False)
-        gloss(f, cx - 0.008, ey - 0.012, 0.014 * s, 0.011 * s, 0.95)
-    f.save("131")
+def scp131():
+    """Two small teardrop creatures with one big eye each, rolling on a wheel."""
+    m = Model()
+
+    def eye_tex(c, iris):
+        c = V(*c)
+
+        def tex(p, n, a):
+            q = normalize(p - c)
+            look = normalize(V(0.15, 0.1, 1.0))
+            dd = np.arccos(clamp(q @ look, -1, 1))
+            a = np.where((dd < 0.55)[:, None], np.asarray(iris, np.float32) / 255.0 * (0.7 + 0.6 * dd / 0.55)[:, None], a)
+            return np.where((dd < 0.25)[:, None], 0.02, a)
+        return tex
+    for cx, col, iris, s in [(-0.2, (232, 140, 44), (110, 70, 30), 1.0), (0.2, (64, 130, 214), (40, 70, 120), 0.9)]:
+        tear = cone((cx, 0.12 * s, 0), (cx, 0.36 * s, -0.03), 0.13 * s, 0.01)
+        shell = mat(col, spec=0.9, rough=0.25, tex=skin_tex(0.06, seed=int(cx * 100) + 80))
+        m.add(tear, shell, 0)
+        m.add(torus((cx, 0.035, 0), 0.04 * s, 0.03 * s, axis=0), mat((30, 30, 32), spec=0.4, rough=0.4), 0)
+        ec = (cx, 0.16 * s, 0.1 * s)
+        m.add(sphere(ec, 0.07 * s), mat((240, 240, 234), spec=1.2, rough=0.1, tex=eye_tex(ec, iris)), 0)
+    return m
 
 
 # ---------------------------------------------------------------- SCP-999
 
-def tickle_monster():
-    """Big friendly orange slime: translucent edge, glossy top, happy face."""
-    f = Fig()
-    floor_shadow(f, 0.5, 0.94, 0.34, 0.045, 0.4)
-    orange = (246, 140, 34)
-    blob = f.part(lambda d: (d.ellipse([P(0.16, 0.5), P(0.84, 0.96)], fill=255),
-                             d.ellipse([P(0.3, 0.42), P(0.7, 0.7)], fill=255)), orange, tex="hard", drop=0.2)
-    # Translucent: lighter inner glow, darker deeper bottom
-    f.glaze(blur(f.mask(ell(0.5, 0.72, 0.24, 0.14)), 0.04), (255, 196, 90), 0.45)
-    shade_lower(f, blob, 0.8, 0.96, 0.3)
-    gloss(f, 0.38, 0.55, 0.07, 0.035, 0.75)
-    gloss(f, 0.62, 0.52, 0.025, 0.015, 0.6)
-    # Little bubbles inside
-    for cx, cy, r in [(0.3, 0.8, 0.014), (0.66, 0.84, 0.01), (0.7, 0.72, 0.016)]:
-        f.glaze(f.mask(ell(cx, cy, r)), (255, 220, 150), 0.7)
-    # Face: shiny eyes and a wide smile, rosy cheeks
-    for sx in (-1, 1):
-        f.ink(ell(0.5 + sx * 0.08, 0.68, 0.026, 0.032))
-        gloss(f, 0.5 + sx * 0.08 - 0.007, 0.668, 0.008, 0.008, 0.9)
-        f.glaze(blur(f.mask(ell(0.5 + sx * 0.15, 0.75, 0.035, 0.02)), 0.01), (240, 80, 60), 0.4)
-    f.ink(lambda d: d.arc([P(0.43, 0.7), P(0.57, 0.8)], 15, 165, fill=255, width=int(0.014 * S)))
-    f.save("999")
+def scp999():
+    """Large orange gelatinous blob, glossy and slightly translucent, with a happy face."""
+    m = Model()
+
+    def face(p, n, a):
+        a = a * (0.9 + 0.2 * fbm(p * 12, 2, 91))[:, None]
+        e1 = length((p - V(-0.07, 0.3, 0.25)) / V(1, 1.3, 1)) < 0.026
+        e2 = length((p - V(0.07, 0.3, 0.25)) / V(1, 1.3, 1)) < 0.026
+        q = p - V(0, 0.27, 0.27)
+        smile = (np.abs(length(q[:, :2]) - 0.06) < 0.009) & (q[:, 1] < -0.02)
+        blush = (length(p - V(-0.15, 0.24, 0.22)) < 0.04) | (length(p - V(0.15, 0.24, 0.22)) < 0.04)
+        a = np.where(blush[:, None], mix(a, V(0.95, 0.35, 0.25), 0.4), a)
+        return np.where((e1 | e2 | smile)[:, None], 0.03, a)
+    goo = mat((246, 128, 26), spec=1.3, rough=0.12, sss=1.0, tex=face)
+    m.add(ellipsoid((0, 0.17, 0.02), (0.34, 0.18, 0.28)), goo)
+    m.add(sphere((0, 0.27, 0.05), 0.2), goo, 0.12)
+    m.add(sphere((-0.18, 0.14, 0.12), 0.1), goo, 0.08)
+    m.add(sphere((0.2, 0.12, 0.1), 0.09), goo, 0.08)
+
+    def ground(pg):
+        d = length(pg[:, [0, 2]] / V(1.0, 0.8))
+        a = smoothstep(0.42, 0.3, d) * 0.4
+        return np.broadcast_to(V(0.6, 0.28, 0.05), pg.shape).copy(), a, a * 0.8
+    m.ground = ground
+    return m
 
 
 # ---------------------------------------------------------------- SCP-500
 
-def panacea():
-    """Small amber pill jar on a steel pedestal under a glass dome."""
-    f = Fig()
-    floor_shadow(f, 0.5, 0.94, 0.22, 0.035, 0.4)
-    ped = f.part(rrect(0.3, 0.72, 0.7, 0.95, 0.02), (118, 120, 128), tex="hard", drop=0.3)
-    shade_lower(f, ped, 0.75, 0.95, 0.3)
-    f.part(rrect(0.26, 0.68, 0.74, 0.74, 0.015), (150, 152, 160), tex="hard", drop=0.2)
-    f.ink(rrect(0.42, 0.8, 0.58, 0.86, 0.005), (220, 200, 90))                    # label plate
-    # Jar
-    f.part(rrect(0.38, 0.46, 0.62, 0.7, 0.04), (196, 116, 34), tex="hard", drop=0.25)
-    f.glaze(blur(f.mask(rrect(0.4, 0.48, 0.6, 0.69, 0.03)), 0.01), (240, 150, 50), 0.35)
-    for cx, cy in [(0.44, 0.63), (0.5, 0.66), (0.56, 0.62), (0.47, 0.6), (0.54, 0.665)]:
-        f.glaze(f.mask(ell(cx, cy, 0.018, 0.011)), (190, 24, 24), 0.9)                  # pills seen through amber
-    f.glaze(f.mask(rrect(0.41, 0.52, 0.59, 0.57, 0.0)), (242, 238, 226), 1.0)           # label
-    f.glaze(f.mask(line([(0.47, 0.545), (0.53, 0.545)], 0.006)), (170, 30, 30), 1.0)
-    f.glaze(f.mask(line([(0.5, 0.528), (0.5, 0.562)], 0.006)), (170, 30, 30), 1.0)
-    f.glaze(f.mask(line([(0.405, 0.6), (0.405, 0.67)], 0.01)), (255, 230, 190), 0.6)    # shine
-    f.part(rrect(0.37, 0.42, 0.63, 0.47, 0.012), (236, 236, 232), tex="hard", drop=0.2)
-    # Glass dome: outline only, faint tint and a reflection
-    dome = f.mask(lambda d: (d.ellipse([P(0.3, 0.3), P(0.7, 0.58)], fill=255),
-                             d.rectangle([P(0.3, 0.44), P(0.7, 0.69)], fill=255)))
-    f.glaze(dome, (200, 230, 240), 0.12)
-    f.img[..., 3] = np.maximum(f.img[..., 3], dome * 60)
-    edge = np.clip(dome - np.asarray(Image.fromarray((dome * 255).astype(np.uint8)).filter(ImageFilter.MinFilter(9)),
-                                     np.float32) / 255.0, 0, 1)
-    f._paint(edge * 0.8, (220, 236, 240))
-    f.glaze(f.mask(line([(0.35, 0.47), (0.37, 0.38), (0.42, 0.34)], 0.012)), (255, 255, 255), 0.6)
-    f.save("500")
+def scp500():
+    """Amber pill jar on a steel plinth under a glass case."""
+    m = Model()
+    steel = mat((128, 132, 138), spec=0.9, rough=0.3, tex=skin_tex(0.12, seed=101))
+    m.add(box((0, 0.17, 0), (0.17, 0.17, 0.15), 0.01), steel)
+    m.add(box((0, 0.35, 0), (0.2, 0.015, 0.18), 0.008), steel, 0)
+    m.add(box((0, 0.2, 0.152), (0.06, 0.02, 0.004), 0.002), mat((210, 180, 80), spec=0.8, rough=0.3), 0)
+
+    def amber_tex(p, n, a):
+        pills = (vnoise(p * 70, 3) > 0.72) & (n[:, 2] > 0.2)
+        label = (np.abs(p[:, 1] - 0.47) < 0.025) & (n[:, 2] > 0)
+        cross = label & ((np.abs(p[:, 0]) < 0.004) | (np.abs(p[:, 1] - 0.47) < 0.004)) & (np.abs(p[:, 0]) < 0.02)
+        a = np.where(pills[:, None], V(0.55, 0.05, 0.04), a)
+        a = np.where(label[:, None], V(0.92, 0.9, 0.85), a)
+        return np.where(cross[:, None], V(0.6, 0.05, 0.05), a)
+    m.add(cylinder((0, 0.46, 0.0), 0.065, 0.09, axis=1, rr=0.012),
+          mat((190, 104, 26), spec=1.2, rough=0.12, sss=0.5, tex=amber_tex), 0)
+    m.add(cylinder((0, 0.565, 0.0), 0.07, 0.022, axis=1, rr=0.008), mat((236, 236, 232), spec=0.5, rough=0.35), 0)
+
+    # Glass case: a box drawn as reflections and edges over everything
+    def overlay(ro, rd, t, obj):
+        lo, hi = V(-0.17, 0.365, -0.15), V(0.17, 0.72, 0.15)
+        inv = 1.0 / np.where(np.abs(rd) < 1e-6, 1e-6, rd)
+        t0 = (lo - ro) * inv
+        t1 = (hi - ro) * inv
+        tn = np.max(np.minimum(t0, t1), axis=-1)
+        tf = np.min(np.maximum(t0, t1), axis=-1)
+        hitb = (tn < tf) & (tn > 0)
+        p = ro + rd * tn[:, None]
+        e = 0.006
+        nearx = np.minimum(np.abs(p[:, 0] - lo[0]), np.abs(p[:, 0] - hi[0])) < e
+        neary = np.minimum(np.abs(p[:, 1] - lo[1]), np.abs(p[:, 1] - hi[1])) < e
+        nearz = np.minimum(np.abs(p[:, 2] - lo[2]), np.abs(p[:, 2] - hi[2])) < e
+        edges = ((nearx & neary) | (nearx & nearz) | (neary & nearz)) & hitb
+        streak = hitb & (np.abs((p[:, 0] + p[:, 1] * 0.6) - 0.12) < 0.025)
+        rgba = np.zeros((len(ro), 4), np.float32)
+        rgba[hitb] = [0.75, 0.85, 0.9, 0.12]
+        rgba[streak] = [1, 1, 1, 0.35]
+        rgba[edges] = [0.85, 0.92, 0.95, 0.75]
+        return rgba
+    m.overlay = overlay
+    return m
 
 
 # ---------------------------------------------------------------- unknown
 
 def unknown():
-    """Sealed Foundation transport crate."""
-    f = Fig()
-    floor_shadow(f, 0.5, 0.94, 0.32, 0.04, 0.45)
-    crate = f.part(rrect(0.18, 0.46, 0.82, 0.95, 0.02), (84, 90, 80), tex="hard", drop=0.3)
-    shade_lower(f, crate, 0.7, 0.95, 0.3)
-    f.part(rrect(0.18, 0.46, 0.82, 0.52, 0.01), (64, 68, 60), tex="hard", drop=0.2)
-    for x in (0.2, 0.78):
-        f.part(rrect(x, 0.46, x + 0.02, 0.95, 0.005), (60, 64, 58), drop=0)
-    # Hazard band and warning label
-    band = f.mask(rrect(0.2, 0.86, 0.8, 0.91, 0.0))
-    yy, xx = np.mgrid[0:S, 0:S].astype(np.float32) / S
-    stripes = ((np.floor((xx + yy) / 0.04) % 2) == 0).astype(np.float32)
-    f._paint(band, (30, 30, 30))
-    f._paint(band * stripes, (230, 190, 40))
-    f.part(rrect(0.36, 0.6, 0.64, 0.78, 0.01), (236, 232, 220), drop=0.1)
-    f.ink(poly([(0.5, 0.62), (0.58, 0.76), (0.42, 0.76)]), (200, 40, 30))
-    f.ink(line([(0.5, 0.665), (0.5, 0.715)], 0.01), (250, 250, 250))
-    f.ink(ell(0.5, 0.74, 0.006), (250, 250, 250))
-    f.save("unknown")
+    """Sealed Foundation transport crate: steel-framed plywood, hazard band, warning label."""
+    m = Model()
 
+    def ply(p, n, a):
+        a = a * (0.8 + 0.4 * fbm(p * V(4, 50, 4), 3, 111))[:, None]
+        stripe = (np.abs(p[:, 1] - 0.1) < 0.035) & (n[:, 2] > 0.5)
+        hz = np.floor((p[:, 0] + p[:, 1]) / 0.05) % 2 == 0
+        a = np.where((stripe & hz)[:, None], V(0.9, 0.72, 0.12), np.where(stripe[:, None], V(0.08, 0.08, 0.08), a))
+        lab = (np.abs(p[:, 0]) < 0.11) & (np.abs(p[:, 1] - 0.34) < 0.08) & (n[:, 2] > 0.5)
+        tri = lab & (p[:, 1] - 0.29 < 0.1 - np.abs(p[:, 0]) * 1.6) & (p[:, 1] > 0.29)
+        a = np.where(lab[:, None], V(0.92, 0.9, 0.85), a)
+        return np.where(tri[:, None], V(0.75, 0.12, 0.08), a)
+    wood = mat((150, 120, 80), spec=0.15, rough=0.7, tex=ply)
+    steel = mat((70, 74, 70), spec=0.7, rough=0.35, tex=skin_tex(0.2, seed=112))
+    m.add(box((0, 0.24, 0), (0.3, 0.24, 0.22), 0.01), wood)
+    for sx in (-1, 1):
+        for sz in (-1, 1):
+            m.add(box((sx * 0.29, 0.24, sz * 0.21), (0.022, 0.245, 0.022), 0.006), steel, 0)
+    for y in (0.015, 0.465):
+        m.add(box((0, y, 0.21), (0.3, 0.018, 0.022), 0.006), steel, 0)
+    return m
+
+
+MODELS = {
+    "173": (scp173, 1.1), "106": (scp106, 1.1), "096": (scp096, 1.1), "049": (scp049, 1.1),
+    "914": (scp914, 1.9), "131": (scp131, 1.1), "999": (scp999, 1.1), "500": (scp500, 1.1),
+    "unknown": (unknown, 1.1),
+}
 
 if __name__ == "__main__":
-    for fn in [sculpture, old_man, shy_guy, plague_doctor, clockworks, eye_pods, tickle_monster, panacea, unknown]:
-        fn()
-    print("done")
+    names = sys.argv[1:] or list(MODELS)
+    for n in names:
+        t0 = time.time()
+        fn, w = MODELS[n]
+        render(fn(), out(n), width=w)
+        print(n, "%.1fs" % (time.time() - t0))

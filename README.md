@@ -95,7 +95,7 @@ You lay floors, raise walls, install doors and zone rooms, then keep the site ru
 - **Mobile Task Force Epsilon-11** arrives about 70 seconds into a breach and recontains whatever is still loose, for $4,000
 - **Lockdown** (`L` or the LOCKDOWN button) seals every door for everyone but security. Most anomalies can't get through a sealed door (106 and 096 don't care), but neither can your staff
 - Alarm: a red banner, a pulsing red edge on the screen and a siren in the ambience
-- Anomaly sprites are original simplified designs based on the written descriptions (`tools/gen_anomalies.py`)
+- Anomalies are realistic 3D models (original designs based on the written descriptions), rendered to sprites by a small signed-distance-field renderer with soft shadows, ambient occlusion, skin and gloss shading (`tools/sdf.py`, `tools/gen_anomalies.py`)
 
 **v0.3**
 
@@ -257,7 +257,7 @@ scripts/hud.gd            UI, built in code (toolbar, preview card, clock and sp
 scripts/ui/build_preview.gd  live preview of a build option (a WorldView on a tiny sample facility)
 scripts/ui/staff_panel.gd    Personnel office window
 scripts/containment.gd    anomalies on the map: placement in cells, breach odds, hunting, MTF, lockdown
-tools/gen_anomalies.py    regenerates the anomaly sprites in assets/anomalies/
+tools/gen_anomalies.py    renders the anomaly sprites in assets/anomalies/ (3D SDF models, tools/sdf.py)
 scripts/example_site.gd   the ready-made Example Site (also used by tests/screenshot.gd)
 tests/smoke_test.gd       headless gameplay test
 tests/screenshot.gd       renders a demo facility to a PNG
