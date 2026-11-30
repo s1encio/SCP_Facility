@@ -94,6 +94,12 @@ bool is_wall(ivec2 c) {
 	return ival(cell(c).g) > 0;
 }
 
+// Walls that block light: everything except observation glass.
+bool is_opaque_wall(ivec2 c) {
+	int w = ival(cell(c).g);
+	return w > 0 && w != 6;
+}
+
 bool is_solid(ivec2 c) {
 	vec4 v = cell(c);
 	return ival(v.g) > 0 || ival(v.b) > 0;
@@ -539,6 +545,56 @@ vec3 wall_col(int w, vec2 p, ivec2 c) {
 	return mix(col, col * 0.35, rim);
 }
 
+// Observation glass (wall type 6): you see the floor through it. A thin pane runs along
+// the wall, with steel rails on both sides, mullions between panes, a blue-green tint and
+// diagonal reflections.
+vec3 glass_col(int f, vec2 p, ivec2 c) {
+	vec2 l = fract(p);
+	bool horiz = is_solid(c + ivec2(-1, 0)) || is_solid(c + ivec2(1, 0)) || !(is_solid(c + ivec2(0, -1)) || is_solid(c + ivec2(0, 1)));
+	vec3 steel = vec3(0.34, 0.36, 0.38);
+	float d = fract((p.x + p.y) * 0.55);
+	float glint = (smoothstep(0.0, 0.04, d) - smoothstep(0.07, 0.12, d)) * 0.14
+		+ (smoothstep(0.18, 0.2, d) - smoothstep(0.21, 0.23, d)) * 0.07;
+	if (horiz) {
+		// Seen from the front like other walls: through the pane you see the room behind it
+		ivec2 back = c + ivec2(0, -1);
+		int fb = ival(cell(back).r);
+		if (fb == 0 || is_solid(back)) fb = ival(cell(c + ivec2(0, 1)).r);
+		vec2 q = vec2(p.x, float(back.y) + 0.35 + l.y * 0.6);   // the floor just behind the glass
+		vec3 behind = fb > 0 ? floor_col(fb, q, back) : vec3(0.2);
+		if (fb > 0 || !outdoor) behind *= lighting(q);
+		float top = 1.0 - FACE_H;
+		vec3 col;
+		if (l.y < top - 0.07) {
+			// Top edge of the pane seen from above: thin, mostly the floor beyond
+			col = behind * vec3(0.8, 0.9, 0.95);
+		} else if (l.y < top) {
+			col = steel * 1.15;                       // top rail
+		} else {
+			float fy = (l.y - top) / FACE_H;
+			col = behind * vec3(0.62, 0.78, 0.86) + vec3(0.03, 0.05, 0.06) + vec3(glint);
+			col *= 1.0 - 0.25 * fy;                   // darker toward the bottom, like real glass
+			if (fy > 0.9) col = steel * 0.85;         // sill
+		}
+		float mull = (1.0 - smoothstep(0.0, 0.035, l.x)) + smoothstep(0.965, 1.0, l.x);
+		col = mix(col, steel * 0.75, clamp(mull, 0.0, 1.0) * step(top - 0.07, l.y));
+		if (!outdoor) col *= mix(1.0, lighting(p), 0.5);
+		return col;
+	}
+	// Running north-south: a thin pane seen from above, floor visible on both sides
+	int fl = f;
+	if (fl == 0) fl = ival(cell(c + ivec2(1, 0)).r);
+	if (fl == 0) fl = ival(cell(c + ivec2(-1, 0)).r);
+	vec3 under = fl > 0 ? floor_col(fl, p, c) : vec3(0.22, 0.23, 0.24);
+	if (fl > 0 || !outdoor) under *= lighting(p);
+	float pane = smoothstep(0.38, 0.41, l.x) * (1.0 - smoothstep(0.59, 0.62, l.x));
+	vec3 col = mix(under, under * vec3(0.7, 0.85, 0.92) + vec3(0.04, 0.06, 0.07) + vec3(glint), pane);
+	float rail = (smoothstep(0.34, 0.37, l.x) - smoothstep(0.4, 0.43, l.x))
+		+ (smoothstep(0.57, 0.6, l.x) - smoothstep(0.63, 0.66, l.x));
+	col = mix(col, steel * (outdoor ? 1.0 : lighting(p)), clamp(rail, 0.0, 1.0));
+	return col;
+}
+
 // Soft shadow cast by walls to the north and west (light comes from the top-left).
 float wall_shadow(vec2 p) {
 	ivec2 c = ivec2(floor(p));
@@ -546,9 +602,9 @@ float wall_shadow(vec2 p) {
 	float sn = 1.0 - smoothstep(0.0, 0.6, l.y);
 	float sw = 1.0 - smoothstep(0.0, 0.38, l.x);
 	float s = 0.0;
-	if (is_wall(c + ivec2(0, -1))) s = max(s, sn);
-	if (is_wall(c + ivec2(-1, 0))) s = max(s, sw);
-	if (is_wall(c + ivec2(-1, -1))) s = max(s, sn * sw);
+	if (is_opaque_wall(c + ivec2(0, -1))) s = max(s, sn);
+	if (is_opaque_wall(c + ivec2(-1, 0))) s = max(s, sw);
+	if (is_opaque_wall(c + ivec2(-1, -1))) s = max(s, sn * sw);
 	return s;
 }
 
@@ -585,6 +641,8 @@ void fragment() {
 		col *= 1.0 + (1.0 - smoothstep(0.0, 0.05, (1.0 - FACE_H) - fract(p.y))) * 0.22;
 		float lw2 = dot(col, vec3(0.299, 0.587, 0.114));
 		col = mix(col, vec3(lw2 * 0.7), zone_view * 0.6);
+	} else if (w == 6) {
+		col = glass_col(f, p, c);
 	} else if (w > 0) {
 		col = wall_col(w, p, c);
 		if (!outdoor) {

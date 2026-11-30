@@ -331,3 +331,37 @@ static func _put(f: Facility, c: Vector2i, field: String, v: int) -> void:
 	var arr: PackedByteArray = f.get(field)
 	arr[f.idx(c)] = v
 	f.set(field, arr)
+
+
+static var _thumbs := {}
+
+
+## Small floor-plan icon of a module for the build list: floors, walls, door, furniture.
+static func thumbnail(id: int) -> Texture2D:
+	if _thumbs.has(id):
+		return _thumbs[id]
+	var ms: Vector2i = MODULES[id]["size"]
+	var f := Facility.new(ms.x, ms.y)
+	apply_raw(f, id, Vector2i.ZERO)
+	var px := 6
+	var img := Image.create(ms.x * px, ms.y * px, false, Image.FORMAT_RGBA8)
+	img.fill(Color(0, 0, 0, 0))
+	for y in ms.y:
+		for x in ms.x:
+			var i := f.idx(Vector2i(x, y))
+			var col := Color(0, 0, 0, 0)
+			if f.floors[i] != 0:
+				col = (Defs.FLOORS[int(f.floors[i])]["color"] as Color).lightened(0.1)
+			if f.walls[i] != 0:
+				col = (Defs.WALLS[int(f.walls[i])]["color"] as Color).darkened(0.35)
+			if f.doors[i] != 0:
+				col = Defs.DOORS[int(f.doors[i])]["color"]
+			if f.furniture[i] != 0:
+				col = Color(0.62, 0.45, 0.28)
+			if int(f.objects[i]) == Defs.Obj.GENERATOR or int(f.objects[i]) == Defs.Obj.GEN_PART:
+				col = Color(0.85, 0.7, 0.2)
+			col.a = 1.0 if col.a > 0 else 0.0
+			img.fill_rect(Rect2i(x * px, y * px, px, px), col)
+	var tex := ImageTexture.create_from_image(img)
+	_thumbs[id] = tex
+	return tex

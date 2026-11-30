@@ -220,14 +220,29 @@ class Model:
 
 # ---------------------------------------------------------------- materials
 
-def mat(albedo, spec=0.25, rough=0.5, sss=0.0, tex=None):
-    """tex(p, n, albedo) -> albedo array: surface pattern on top of the base colour."""
+def mat(albedo, spec=0.25, rough=0.5, sss=0.0, tex=None, bump=None):
+    """tex(p, n, albedo) -> albedo array: surface pattern on top of the base colour.
+    bump: (amplitude, frequency, seed) - fine surface relief (pores, pits, weave, wrinkles)
+    that tilts the shading normal without changing the shape."""
     def f(p, n):
         a = np.broadcast_to(np.asarray(albedo, np.float32) / 255.0, p.shape).copy()
         if tex is not None:
             a = tex(p, n, a)
         return a, spec, rough, sss
+    f.bump = bump
     return f
+
+
+def bump_normal(p, n, amp, freq, seed):
+    """Perturbs normals by the gradient of an fbm height field (bump mapping)."""
+    e = 0.35 / freq
+    h0 = fbm(p * freq, 3, seed)
+    g = np.stack([(fbm((p + V(e, 0, 0)) * freq, 3, seed) - h0),
+                  (fbm((p + V(0, e, 0)) * freq, 3, seed) - h0),
+                  (fbm((p + V(0, 0, e)) * freq, 3, seed) - h0)], axis=-1) / e
+    g = g / freq                     # slope of a unit-height bump field, scale-free
+    g = g - np.sum(g * n, axis=-1, keepdims=True) * n
+    return normalize(n - amp * g)
 
 
 # ---------------------------------------------------------------- renderer
@@ -312,6 +327,9 @@ def render(model, out_path, width=1.1, size=192, ss=2, tilt=36.0, feet=0.93, out
             sel = mids == k
             if not sel.any():
                 continue
+            bp = getattr(m, "bump", None)
+            if bp is not None:
+                n[sel] = bump_normal(p[sel], n[sel], bp[0], bp[1], bp[2])
             a_, s_, r_, ss_ = m(p[sel], n[sel])
             alb[sel] = a_
             spec[sel] = s_
@@ -340,6 +358,9 @@ def render(model, out_path, width=1.1, size=192, ss=2, tilt=36.0, feet=0.93, out
         col += alb * (sss * (1 - diff) * 0.18)[:, None] * V(1.0, 0.45, 0.35)
         col += (sp * sh)[:, None] * key_col
         col += (fres * 0.18 * ao)[:, None] * V(0.8, 0.85, 1.0) * (0.5 + spec[:, None])
+        # Cool rim light from behind, so dark models still read against dark floors
+        rim = np.power(1 - clamp(n @ vdir), 3) * clamp(n @ normalize(V(0.3, 0.4, -1.0)) + 0.3)
+        col += (rim * 0.35)[:, None] * V(0.7, 0.8, 1.0)
         rgb[oi] = col
         alpha[oi] = 1.0
 

@@ -44,6 +44,7 @@ var _power_meter: Meter
 var _rooms_meter: Meter
 var _glitch_time := 0.0
 var _speed_buttons: Array[Button] = []
+var _list: BuildList
 var _lockdown_button: Button
 ## Containment breach: red banner + pulsing red edge
 var _breach_banner: Label
@@ -128,6 +129,13 @@ func _ready() -> void:
 	_build_info_panel()
 	_build_message()
 	_build_preview_card()
+	_list = BuildList.new()
+	_root.add_child(_list)
+	_list.picked.connect(func(opt: Dictionary) -> void:
+		_card_selected = opt
+		subtype_selected.emit(int(opt["id"])))
+	_list.hovered.connect(func(opt: Dictionary) -> void: _show_card(opt))
+	_list.unhovered.connect(func() -> void: _show_card(_card_selected))
 	_build_breach()
 	_cursor_label = Label.new()
 	_cursor_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -539,83 +547,27 @@ func set_subtypes(options: Array, selected: int) -> void:
 	_tool_title = _corner_label(_current_tool_name, 18, WHITE, UiStyle.FONT_TYPE_BOLD)
 	_tool_title.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_sub_bar.add_child(_tool_title)
-	if options.is_empty():
-		var hint := _corner_label("- hover to inspect tiles and rooms -", 14, DIM)
-		hint.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		_sub_bar.add_child(hint)
-		return
-	var rule := ColorRect.new()
-	rule.color = Color(1, 1, 1, 0.25)
-	rule.custom_minimum_size = Vector2(14, 1)
-	rule.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	_sub_bar.add_child(rule)
-	var group := ButtonGroup.new()
-	for opt: Dictionary in options:
-		if opt.get("icon") != null:
-			# Picture button (furniture): the sprite itself, name in the tooltip
-			var ib := Button.new()
-			ib.icon = opt["icon"]
-			ib.expand_icon = true
-			ib.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
-			ib.tooltip_text = opt.get("tooltip", opt["label"])
-			ib.toggle_mode = true
-			ib.button_group = group
-			ib.focus_mode = Control.FOCUS_NONE
-			ib.custom_minimum_size = Vector2(46, 46)
-			for state: String in ["normal", "hover", "pressed", "hover_pressed"]:
-				var st := (_root.theme.get_stylebox(state, "Button") as StyleBoxFlat).duplicate() as StyleBoxFlat
-				st.content_margin_left = 5
-				st.content_margin_right = 5
-				st.content_margin_top = 5
-				st.content_margin_bottom = 5
-				if state.begins_with("hover_pressed") or state == "pressed":
-					st.bg_color = Color(0.45, 0.45, 0.43, 0.9)
-				ib.add_theme_stylebox_override(state, st)
-			var iid: int = opt["id"]
-			ib.button_pressed = iid == selected
-			ib.pressed.connect(func() -> void:
-				_card_selected = opt
-				subtype_selected.emit(iid))
-			_hook_card(ib, opt)
-			_sub_bar.add_child(ib)
-			continue
-		var b := Button.new()
-		b.text = String(opt["label"]).to_upper()
-		b.tooltip_text = opt.get("tooltip", "")
-		b.toggle_mode = true
-		b.button_group = group
-		b.focus_mode = Control.FOCUS_NONE
-		b.add_theme_font_size_override("font_size", 14)
-		for state: String in ["normal", "hover", "pressed", "hover_pressed"]:
-			var st := (_root.theme.get_stylebox(state, "Button") as StyleBoxFlat).duplicate() as StyleBoxFlat
-			st.content_margin_left = 26
-			st.content_margin_top = 5
-			st.content_margin_bottom = 5
-			b.add_theme_stylebox_override(state, st)
-		# Small colour chip on the left, in the item's own colour
-		var col: Color = opt.get("color", Color.WHITE)
-		col.a = 1.0
-		var chip := ColorRect.new()
-		chip.color = col
-		chip.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		chip.position = Vector2(8, 0)
-		chip.size = Vector2(10, 10)
-		chip.set_anchors_preset(Control.PRESET_CENTER_LEFT)
-		chip.offset_left = 8
-		chip.offset_right = 18
-		chip.offset_top = -5
-		chip.offset_bottom = 5
-		b.add_child(chip)
-		var id: int = opt["id"]
-		b.button_pressed = id == selected
-		b.pressed.connect(func() -> void:
-			_card_selected = opt
-			subtype_selected.emit(id))
-		_hook_card(b, opt)
-		_sub_bar.add_child(b)
-	var cyc := _corner_label("Q / E" + ("   R ROTATE" if options[0].get("icon") != null else ""), 12, DIM)
-	cyc.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	_sub_bar.add_child(cyc)
+	var rotates := not options.is_empty() and (options[0].get("icon") != null
+		or String((options[0].get("preview", ["", 0]) as Array)[0]) == "module")
+	var hint_text := "- hover to inspect tiles and rooms -" if options.is_empty() \
+		else "- pick from the list  //  Q / E cycle%s -" % ("  //  R rotate" if rotates else "")
+	var hint := _corner_label(hint_text, 14, DIM)
+	hint.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_sub_bar.add_child(hint)
+	_list.show_options(_current_tool_name, "%d options%s" % [options.size(), "  //  R rotates" if rotates else ""],
+		options, selected)
+	_hide_debug(not options.is_empty())
+
+
+## The debug panel shares the left side with the build list; it steps aside while building.
+func _hide_debug(hide: bool) -> void:
+	for c in get_children():
+		if c is DebugPanel:
+			c.visible = Settings.debug_mode and not hide
+
+
+func build_list_visible() -> bool:
+	return _list != null and _list.visible
 
 
 # ---------------------------------------------------------------- preview card
@@ -692,6 +644,8 @@ func select_card(id: int) -> void:
 		if int(opt["id"]) == id:
 			_card_selected = opt
 	_show_card(_card_selected)
+	if _list:
+		_list.select(id)
 
 
 func _build_breach() -> void:

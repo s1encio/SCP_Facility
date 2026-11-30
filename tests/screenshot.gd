@@ -40,7 +40,7 @@ func _initialize() -> void:
 	var game: Node2D = load("res://scenes/game.tscn").instantiate()
 	root.add_child(game)
 	await process_frame
-	game.money = 500000
+	game.money = ExampleSite.BUILD_FUNDS
 	var T = game.Tool
 	var P = Defs.PowerTool
 	var c := Vector2i(game.facility.width / 2, game.facility.height / 2)
@@ -107,9 +107,9 @@ func _initialize() -> void:
 	await create_timer(2.5).timeout
 	await _shot("game_dirt.png")
 	game.staff.reset()
-	var shooter: Person = game.staff.spawn(Defs.Role.GUARD, 0, c + Vector2i(3, 3))
+	var shooter: Person = game.staff.spawn(Defs.Role.GUARD, 0, c + Vector2i(3, 1))
 	shooter.facing = Vector2.RIGHT
-	var runner: Person = game.staff.spawn(Defs.Role.DCLASS, 0, c + Vector2i(9, 3))
+	var runner: Person = game.staff.spawn(Defs.Role.DCLASS, 0, c + Vector2i(9, 1))
 	runner.hp = 99
 	game.staff.go_rogue(runner)
 	for _i in 120:
@@ -166,7 +166,7 @@ func _initialize() -> void:
 	game.camera.position = Vector2(c + Vector2i(3, 1)) * Defs.TILE
 	game.camera.zoom = Vector2(0.85, 0.85)
 	for sp in [[Defs.Role.DCLASS, Vector2i(1, 1)], [Defs.Role.DCLASS, Vector2i(2, 2)],
-			[Defs.Role.GUARD, Vector2i(2, 6)], [Defs.Role.JANITOR, Vector2i(10, 6)]]:
+			[Defs.Role.GUARD, Vector2i(2, 1)], [Defs.Role.JANITOR, Vector2i(10, 1)]]:
 		game.staff.spawn(sp[0], 1, c + sp[1])
 	await create_timer(4.0).timeout
 	await _shot("game_underground.png")
@@ -211,17 +211,29 @@ func _initialize() -> void:
 				ex.research.held.append({"idx": i, "known": [0, 1]})
 	ex.containment.entities.clear()
 	ex.containment.sync()
+	var c0: Vector2i = ExampleSite.center(ex)
 	await create_timer(5.0).timeout
 	await _shot("game_example.png")
-	ex.camera.position = Vector2(ExampleSite.center(ex) + Vector2i(-4, -1)) * Defs.TILE
+	# Sublevel 1 overview, then a close look at an anomaly in its cell
+	ex.set_level(1)
+	ex.camera.position = Vector2(c0 + Vector2i(0, -1)) * Defs.TILE
+	ex.camera.zoom = Vector2(0.55, 0.55)
+	await create_timer(1.0).timeout
+	await _shot("game_example_b1.png")
+	var e0: Dictionary = ex.containment.entities[0]
+	ex.set_level(int(e0["level"]))
+	ex.camera.position = Vector2(e0["pos"]) * Defs.TILE
 	ex.camera.zoom = Vector2(1.6, 1.6)
 	await create_timer(0.5).timeout
 	await _shot("game_anomaly_cell.png")
 	ex.set_level(1)
-	ex.camera.position = Vector2(ExampleSite.center(ex) + Vector2i(3, 1)) * Defs.TILE
-	ex.camera.zoom = Vector2(0.9, 0.9)
-	await create_timer(1.0).timeout
-	await _shot("game_example_b1.png")
+	ex.camera.position = Vector2(c0 + Vector2i(-24, 1)) * Defs.TILE
+	ex.camera.zoom = Vector2(1.0, 1.0)
+	await create_timer(0.5).timeout
+	await _shot("game_lcz.png")
+	ex.camera.position = Vector2(c0 + Vector2i(16, 0)) * Defs.TILE
+	await create_timer(0.5).timeout
+	await _shot("game_hcz.png")
 	# Night: dark surface, lamps on, staff asleep
 	ex.set_level(0)
 	ex.day_time = 23.0 / 24.0
@@ -232,33 +244,33 @@ func _initialize() -> void:
 	for k in 300:
 		ex.staff._process(0.1)
 	ex._advance_clock(0.01)
-	ex.camera.position = Vector2(ExampleSite.center(ex) + Vector2i(3, -1)) * Defs.TILE
+	ex.camera.position = Vector2(c0 + Vector2i(-8, 0)) * Defs.TILE
 	ex.camera.zoom = Vector2(0.9, 0.9)
 	await create_timer(0.6).timeout
 	await _shot("game_night.png")
 	ex.set_level(1)
-	ex.camera.position = Vector2(ExampleSite.center(ex) + Vector2i(10, 8)) * Defs.TILE
+	ex.camera.position = Vector2(c0 + Vector2i(-17, 5)) * Defs.TILE
 	ex.camera.zoom = Vector2(1.3, 1.3)
 	await create_timer(0.6).timeout
 	await _shot("game_quarters.png")
 	ex.day_time = 7.0 / 24.0
 	ex._advance_clock(0.01)
-	# Modules tool: ghost of a containment cell module on open ground, preview card up
+	# Modules tool, outside the compound: two placed modules and a blueprint under the cursor
 	ex.set_level(0)
-	ex.camera.position = Vector2(ExampleSite.center(ex) + Vector2i(4, 12)) * Defs.TILE
 	ex.camera.zoom = Vector2(0.85, 0.85)
 	ex.select_tool(ex.Tool.ERASE)
 	ex.select_subtype(ex.Erase.TERRAIN)
 	ex.money = 1000000
-	ex.build(ExampleSite.center(ex) + Vector2i(-4, 8), ExampleSite.center(ex) + Vector2i(30, 18))
+	ex.build(c0 + Vector2i(-32, 19), c0 + Vector2i(6, 31))
 	ex.select_tool(ex.Tool.MODULE)
 	ex.furn_rot = 0
-	var mc: Vector2i = ExampleSite.center(ex) + Vector2i(1, 13)
+	var mc: Vector2i = c0 + Vector2i(-26, 25)
 	ex.select_subtype(Modules.LAB)
 	ex.build(mc, mc)
 	ex.select_subtype(Modules.DCLASS_BLOCK)
 	ex.build(mc + Vector2i(9, 0), mc + Vector2i(9, 0))
 	ex.select_subtype(Modules.CONTAINMENT)
+	ex.hud.set_subtypes(ex._subtype_options(ex.Tool.MODULE), Modules.CONTAINMENT)
 	# The ghost follows the mouse, which sits in the middle of the window: centre the camera there
 	root.get_viewport().warp_mouse(Vector2(800, 450))
 	ex.camera.position = (Vector2(mc + Vector2i(19, 0)) + Vector2(0.5, 0.5)) * Defs.TILE
@@ -266,13 +278,15 @@ func _initialize() -> void:
 	await _shot("game_modules.png")
 	ex._hover_valid = false
 	ex.select_tool(ex.Tool.INSPECT)
-	ex.camera.position = Vector2(ExampleSite.center(ex) + Vector2i(0, 1)) * Defs.TILE
+	# Breach: the first anomaly gets out, lockdown on
 	ex.containment.start_breach(0)
 	ex.containment.set_lockdown(true)
 	ex.hud.set_lockdown(true)
-	ex.camera.position = Vector2(ExampleSite.center(ex) + Vector2i(0, 1)) * Defs.TILE
+	ex.set_level(int(e0["level"]))
 	ex.camera.zoom = Vector2(1.15, 1.15)
-	await create_timer(2.2).timeout
+	for k in 20:
+		ex.camera.position = Vector2(ex.containment.entities[0]["pos"]) * Defs.TILE
+		await create_timer(0.11).timeout
 	await _shot("game_breach.png")
 	ex.queue_free()
 

@@ -330,7 +330,86 @@ func _cycle_subtype(step: int) -> void:
 	hud.set_subtypes(opts, next)
 
 
+## Categories for the build list, per tool: option id -> group heading. Options keep
+## this order (groups first, then the order inside each group).
+const BUILD_GROUPS := {
+	Tool.FLOOR: [
+		["Basic", [Defs.Floor.CONCRETE, Defs.Floor.REINFORCED, Defs.Floor.GRATING]],
+		["Light Containment", [Defs.Floor.TILE, Defs.Floor.VINYL]],
+		["Heavy Containment", [Defs.Floor.HAZARD]],
+		["Entrance Zone", [Defs.Floor.TERRAZZO, Defs.Floor.CARPET]]],
+	Tool.WALL: [
+		["Basic", [Defs.Wall.CONCRETE, Defs.Wall.BRICK, Defs.Wall.REINFORCED, Defs.Wall.STEEL]],
+		["Light Containment", [Defs.Wall.LAB, Defs.Wall.PANEL, Defs.Wall.TILED, Defs.Wall.GLASS]],
+		["Heavy Containment", [Defs.Wall.HEAVY, Defs.Wall.BLAST]],
+		["Entrance Zone", [Defs.Wall.ENTRANCE, Defs.Wall.OFFICE]]],
+	Tool.DOOR: [
+		["Doors", [Defs.Door.STANDARD, Defs.Door.KEYCARD]],
+		["Secure", [Defs.Door.SECURITY, Defs.Door.CONTAINMENT]]],
+	Tool.ZONE: [
+		["Containment", [Defs.Zone.CONTAINMENT, Defs.Zone.DCLASS]],
+		["Research & Staff", [Defs.Zone.LAB, Defs.Zone.OFFICE, Defs.Zone.SECURITY, Defs.Zone.MEDICAL,
+			Defs.Zone.QUARTERS]],
+		["Utility", [Defs.Zone.CORRIDOR, Defs.Zone.STORAGE]]],
+	Tool.POWER: [
+		["Supply", [Defs.PowerTool.GENERATOR, Defs.PowerTool.CABLE]],
+		["Lighting", [Defs.PowerTool.LAMP, Defs.PowerTool.WALL_LAMP]]],
+	Tool.LIFT: [["Lifts", [Defs.LIFT_PERSONNEL, Defs.LIFT_FREIGHT]]],
+	Tool.FURNITURE: [
+		["Office", [Defs.Furn.DESK, Defs.Furn.CHAIR, Defs.Furn.COMPUTER, Defs.Furn.CABINET]],
+		["Research", [Defs.Furn.LAB_BENCH, Defs.Furn.SERVER]],
+		["Security", [Defs.Furn.CONSOLE, Defs.Furn.LOCKER]],
+		["Cells & Medical", [Defs.Furn.BED, Defs.Furn.TOILET, Defs.Furn.MED_BED]],
+		["Staff Comfort", [Defs.Furn.SOFA, Defs.Furn.TABLE, Defs.Furn.VENDING, Defs.Furn.COOLER, Defs.Furn.PLANT]],
+		["Storage", [Defs.Furn.SHELF, Defs.Furn.CRATE, Defs.Furn.BARREL]],
+		["Special Containment", [Defs.Furn.BOX106]]],
+	Tool.MODULE: [
+		["D-Class", [Modules.DCLASS, Modules.DCLASS_BLOCK]],
+		["Containment", [Modules.CONTAINMENT, Modules.HUMANOID, Modules.KETER, Modules.BOX106]],
+		["Research & Admin", [Modules.LAB, Modules.OFFICE, Modules.SECURITY]],
+		["Staff", [Modules.MEDICAL, Modules.BREAK_ROOM, Modules.QUARTERS]],
+		["Utility", [Modules.GENERATOR]]],
+}
+
+
+## Sorts the options into their groups and fills in "group", "title" and "price".
+func _sorted_options(t: int, opts: Array) -> Array:
+	for opt: Dictionary in opts:
+		var label := String(opt["label"])
+		var dollar := label.find("  $")
+		if not opt.has("title"):
+			opt["title"] = label.substr(0, dollar) if dollar >= 0 else label
+		if not opt.has("price"):
+			if dollar >= 0:
+				opt["price"] = label.substr(dollar + 2)
+			else:
+				for row: Array in opt.get("stats", []):
+					if String(row[0]) == "Cost":
+						opt["price"] = String(row[1]).replace("about ", "~").replace(" / tile", "")
+						break
+	if not BUILD_GROUPS.has(t):
+		return opts
+	var out: Array = []
+	var used := {}
+	for grp: Array in BUILD_GROUPS[t]:
+		for id: int in grp[1]:
+			for opt: Dictionary in opts:
+				if int(opt["id"]) == id and not used.has(id):
+					opt["group"] = grp[0]
+					out.append(opt)
+					used[id] = true
+	for opt: Dictionary in opts:
+		if not used.has(int(opt["id"])):
+			opt["group"] = "Other"
+			out.append(opt)
+	return out
+
+
 func _subtype_options(t: int) -> Array:
+	return _sorted_options(t, _raw_subtype_options(t))
+
+
+func _raw_subtype_options(t: int) -> Array:
 	var out: Array = []
 	match t:
 		Tool.FLOOR:
@@ -438,6 +517,7 @@ func _subtype_options(t: int) -> Array:
 				var ms: Vector2i = md["size"]
 				var price := Modules.list_cost(k)
 				out.append({"id": k, "label": "%s  $%d" % [md["name"], price], "color": Color(0.55, 0.85, 0.65),
+					"icon": Modules.thumbnail(k),
 					"tooltip": "%s\n%dx%d, about $%d. Click to build, R to rotate." % [md["desc"], ms.x, ms.y, price],
 					"preview": ["module", k], "title": md["name"],
 					"stats": [["Cost", "about $%d" % price], ["Size", "%dx%d" % [ms.x, ms.y]]],

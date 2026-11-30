@@ -78,8 +78,11 @@ def concrete_tex(p, n, a):
     fine = fbm(p * 60, 2, 4)
     pits = smoothstep(0.8, 0.86, vnoise(p * 140, 9))
     stain = smoothstep(0.55, 0.75, fbm(p * 5, 3, 8)) * smoothstep(0.5, 0.1, p[:, 1])
-    a = a * (0.9 + 0.16 * g + 0.08 * fine)[:, None]
+    a = a * (0.86 + 0.22 * g + 0.1 * fine)[:, None]
     a = mix(a, a * np.asarray([0.62, 0.52, 0.44], np.float32), (stain * 0.8)[:, None])
+    # Grime: dark vertical streaks where water has run down the cast
+    streak = smoothstep(0.55, 0.8, fbm(p * V(38, 4, 38), 3, 17))
+    a = a * (1 - 0.35 * streak)[:, None]
     a = a * (1 - 0.3 * pits)[:, None]
     return a
 
@@ -113,44 +116,51 @@ def skin_tex(base_var=0.12, blotch=None, seed=0):
 # ---------------------------------------------------------------- SCP-173
 
 def scp173():
-    """Rough concrete figure, rebar showing at the base, crude spray-painted face and streaks."""
+    """A crude cast-concrete figure: big head on a thin neck, arms fused to its sides,
+    stubby legs on a rough base, rebar showing, splashed with red and green spray paint."""
     m = Model()
-    b = body_parts(H=1.0, thin=1.0, head_r=1.15, arm_out=0.82)
-    hc = b["_head_c"]
+    hc = (0.0, 0.875, 0.012)
     paints = [
-        ((hc[0] - 0.035, hc[1] + 0.005, hc[2] + 0.085), 0.028, (40, 132, 62), (1.3, 0.8, 1)),
-        ((hc[0] + 0.035, hc[1] + 0.005, hc[2] + 0.085), 0.028, (40, 132, 62), (1.3, 0.8, 1)),
-        ((hc[0], hc[1] - 0.05, hc[2] + 0.085), 0.03, (150, 24, 20), (1.6, 0.6, 1)),
-        ((-0.04, 0.7, 0.1), 0.05, (150, 24, 20), (0.4, 1.8, 1)),
-        ((0.05, 0.6, 0.1), 0.04, (150, 24, 20), (1.8, 0.4, 1)),
-        ((0.07, 0.42, 0.1), 0.035, (40, 132, 62), (0.5, 1.6, 1)),
-        ((-0.09, 0.3, 0.06), 0.03, (40, 132, 62), (0.5, 1.4, 1)),
+        ((hc[0] - 0.034, hc[1] + 0.008, hc[2] + 0.08), 0.024, (36, 124, 58), (1.4, 0.8, 1)),
+        ((hc[0] + 0.034, hc[1] + 0.008, hc[2] + 0.08), 0.024, (36, 124, 58), (1.4, 0.8, 1)),
+        ((hc[0], hc[1] - 0.05, hc[2] + 0.08), 0.026, (140, 22, 18), (1.8, 0.5, 1)),
+        ((-0.035, 0.64, 0.09), 0.05, (140, 22, 18), (0.35, 1.9, 1)),
+        ((0.05, 0.55, 0.09), 0.04, (140, 22, 18), (1.9, 0.35, 1)),
+        ((0.07, 0.36, 0.08), 0.035, (36, 124, 58), (0.45, 1.7, 1)),
+        ((-0.08, 0.22, 0.07), 0.03, (36, 124, 58), (0.45, 1.5, 1)),
+        ((0.02, 0.8, 0.06), 0.02, (140, 22, 18), (0.5, 1.4, 1)),
     ]
-    concrete = mat((124, 120, 112), spec=0.08, rough=0.9, tex=stone_paint(paints))
+    concrete = mat((98, 95, 88), spec=0.1, rough=0.9, tex=stone_paint(paints), bump=(0.5, 60, 5))
 
     def rough(f):
-        return displaced(f, 0.006, 16, 3)
-    first = True
-    # Legs fused into a block, arms fused to the sides: a crude cast
-    thin_arms = body_parts(H=1.0, thin=0.75, head_r=1.15, arm_out=0.78)
-    for k in ["footl", "footr", "shinl", "shinr", "thighl", "thighr", "pelvis", "torso", "neck", "head",
-              "uarml", "uarmr", "farml", "farmr", "handl", "handr"]:
-        src = thin_arms if k[:4] in ("uarm", "farm", "hand") else b
-        m.add(rough(src[k]), concrete, 0.0 if first else 0.055)
-        first = False
-    # Legs cast as one rough block with a shallow groove between them
-    legs = box((0, 0.24, 0.005), (0.11, 0.23, 0.075), 0.04)
-    m.add(rough(lambda p: legs(p) + 0.012 * smoothstep(0.03, 0.0, np.abs(p[:, 0])) * (p[:, 2] > 0.02)), concrete, 0.04)
-    rust = mat((110, 58, 38), spec=0.3, rough=0.5, tex=skin_tex(0.4, seed=7))
-    m.add(cone((0.06, 0.02, 0.06), (0.16, 0.0, 0.14), 0.007, 0.006), rust, 0)
-    m.add(cone((-0.05, 0.03, 0.05), (-0.15, 0.06, 0.12), 0.007, 0.006), rust, 0)
+        return displaced(f, 0.007, 18, 3)
+    parts = [
+        ellipsoid((0, 0.04, 0.01), (0.14, 0.045, 0.1)),                          # rough base slab
+        cone((-0.055, 0.06, 0), (-0.065, 0.4, 0), 0.05, 0.07),                    # legs
+        cone((0.055, 0.06, 0), (0.065, 0.4, 0), 0.05, 0.07),
+        ellipsoid((0, 0.46, 0), (0.125, 0.09, 0.085)),                          # hips
+        ellipsoid((0, 0.6, 0), (0.12, 0.15, 0.085)),                            # torso
+        ellipsoid((0, 0.71, 0), (0.15, 0.055, 0.08)),                           # shoulders
+        cone((-0.14, 0.7, 0.0), (-0.14, 0.44, 0.03), 0.038, 0.032),             # arms against the sides
+        cone((0.14, 0.7, 0.0), (0.14, 0.44, 0.03), 0.038, 0.032),
+        ellipsoid((-0.138, 0.41, 0.035), (0.03, 0.045, 0.032)),                 # lumpy hands
+        ellipsoid((0.138, 0.41, 0.035), (0.03, 0.045, 0.032)),
+        cone((0, 0.74, 0), (0, 0.8, 0.005), 0.038, 0.034),                      # neck
+        ellipsoid(hc, (0.085, 0.098, 0.085)),                                   # head
+    ]
+    for k, part in enumerate(parts):
+        m.add(rough(part), concrete, 0.0 if k == 0 else 0.03)
+    rust = mat((104, 54, 34), spec=0.35, rough=0.5, tex=skin_tex(0.5, seed=7), bump=(0.4, 120, 8))
+    for a, b in [((0.07, 0.03, 0.06), (0.17, 0.015, 0.15)), ((-0.06, 0.035, 0.05), (-0.16, 0.05, 0.13)),
+                 ((0.1, 0.05, -0.02), (0.2, 0.09, -0.04))]:
+        m.add(cone(a, b, 0.006, 0.005), rust, 0)
 
     def ground(pg):
         d = length(pg[:, [0, 2]] / V(1.0, 0.8))
         g = fbm(pg * 9, 3, 77)
-        a = smoothstep(0.34, 0.12, d + (g - 0.5) * 0.18) * 0.85
-        col = mix(V(0.32, 0.16, 0.09), V(0.18, 0.08, 0.05), g[:, None])
-        return col, a, a * 0.35
+        a = smoothstep(0.32, 0.12, d + (g - 0.5) * 0.2) * 0.85
+        col = mix(V(0.3, 0.15, 0.08), V(0.16, 0.07, 0.04), g[:, None])
+        return col, a, a * 0.3
     m.ground = ground
     return m
 
@@ -158,53 +168,57 @@ def scp173():
 # ---------------------------------------------------------------- SCP-106
 
 def scp106():
-    """Hunched, emaciated old man with rotting dark skin, dripping black corrosion."""
+    """Hunched old man with rotting, wet, near-black skin; face visible, eyes glinting, a
+    lipless grin; black corrosion running down him into a glossy puddle."""
     m = Model()
-    b = body_parts(H=0.98, thin=0.85, hunch=0.45)
+    b = body_parts(H=0.98, thin=0.78, hunch=0.24, head_r=1.08)
     sh = b["_shoulder"]
     hc = b["_head_c"]
-    skin = mat((92, 76, 62), spec=0.4, rough=0.4, sss=0.2,
-               tex=skin_tex(0.35, blotch=((16, 12, 10), 0.85, 11), seed=3))
-    cloth = mat((34, 30, 28), spec=0.08, rough=0.9, tex=skin_tex(0.35, blotch=((12, 10, 9), 0.7, 14), seed=4))
+    skin = mat((66, 54, 44), spec=0.55, rough=0.32, sss=0.15,
+               tex=skin_tex(0.4, blotch=((14, 11, 9), 0.85, 11), seed=3), bump=(0.6, 70, 31))
+    cloth = mat((30, 27, 25), spec=0.08, rough=0.95, tex=skin_tex(0.4, blotch=((10, 9, 8), 0.7, 14), seed=4),
+                bump=(0.35, 110, 32))
 
     def wrinkled(f):
-        return displaced(f, 0.008, 30, 11)
+        return displaced(f, 0.006, 32, 11)
     order = [("footl", skin), ("footr", skin), ("shinl", cloth), ("shinr", cloth), ("thighl", cloth),
              ("thighr", cloth), ("pelvis", cloth), ("torso", cloth), ("neck", skin), ("head", skin)]
     first = True
     for k, mm in order:
         m.add(wrinkled(b[k]), mm, 0.0 if first else 0.03)
         first = False
-    # Long arms hanging forward, fingers spread like claws
+    # Brow ridge and sunken cheeks make it read as a face from above
+    m.add(ellipsoid((hc[0], hc[1] + 0.035, hc[2] + 0.06), (0.06, 0.018, 0.03)), skin, 0.015)
+    m.add(ellipsoid((hc[0], hc[1] - 0.06, hc[2] + 0.045), (0.035, 0.03, 0.03)), skin, 0.02)   # jaw
     for sx in (-1, 1):
-        el = (sh[sx][0] + sx * 0.035, sh[sx][1] - 0.16, sh[sx][2] + 0.04)
-        wr = (sh[sx][0] + sx * 0.005, sh[sx][1] - 0.31, sh[sx][2] + 0.14)
-        m.add(wrinkled(cone(sh[sx], el, 0.035, 0.028)), cloth, 0.025)
-        m.add(wrinkled(cone(el, wr, 0.026, 0.02)), skin, 0.015)
+        el = (sh[sx][0] + sx * 0.035, sh[sx][1] - 0.17, sh[sx][2] + 0.03)
+        wr = (sh[sx][0] + sx * 0.01, sh[sx][1] - 0.32, sh[sx][2] + 0.1)
+        m.add(wrinkled(cone(sh[sx], el, 0.034, 0.026)), cloth, 0.025)
+        m.add(wrinkled(cone(el, wr, 0.024, 0.018)), skin, 0.015)
         for f_ in range(4):
-            ang = (f_ - 1.5) * 0.25
-            tip = (wr[0] + np.sin(ang) * 0.04 * sx, wr[1] - 0.07, wr[2] + 0.02 + np.cos(ang) * 0.015)
-            m.add(cone(wr, tip, 0.008, 0.004), skin, 0.008)
-    # Black corrosion: glossy tar running down the body
-    tar = mat((8, 7, 6), spec=1.0, rough=0.15)
+            ang = (f_ - 1.5) * 0.28
+            tip = (wr[0] + np.sin(ang) * 0.04 * sx, wr[1] - 0.075, wr[2] + 0.02 + np.cos(ang) * 0.012)
+            m.add(cone(wr, tip, 0.008, 0.0035), skin, 0.008)
+    tar = mat((8, 7, 6), spec=1.4, rough=0.1)
     rng = np.random.default_rng(6)
-    for _ in range(12):
-        x = rng.uniform(-0.12, 0.12)
-        y0 = rng.uniform(0.42, 0.75)
-        z = 0.085 + rng.uniform(-0.01, 0.015)
-        m.add(cone((x, y0, z), (x * 1.05, y0 - rng.uniform(0.06, 0.18), z + 0.005), 0.006, 0.01), tar, 0.01)
-    m.add(cone((hc[0] - 0.02, hc[1] - 0.04, hc[2] + 0.07), (hc[0] - 0.025, hc[1] - 0.13, hc[2] + 0.08), 0.008, 0.011),
+    for _ in range(14):
+        x = rng.uniform(-0.11, 0.11)
+        y0 = rng.uniform(0.4, 0.72)
+        z = 0.075 + rng.uniform(-0.005, 0.02)
+        m.add(cone((x, y0, z), (x * 1.04, y0 - rng.uniform(0.05, 0.16), z + 0.006), 0.005, 0.009), tar, 0.01)
+    m.add(cone((hc[0] - 0.02, hc[1] - 0.03, hc[2] + 0.075), (hc[0] - 0.025, hc[1] - 0.12, hc[2] + 0.085), 0.007, 0.01),
           tar, 0.01)
-    # Sunken eyes with a faint glint
-    eye = mat((215, 205, 170), spec=1.0, rough=0.1)
+    # Deep-set eyes with a wet glint, a dark lipless mouth
+    eye = mat((230, 220, 180), spec=1.4, rough=0.08)
     for sx in (-1, 1):
-        m.add(sphere((hc[0] + sx * 0.028, hc[1] + 0.005, hc[2] + 0.062), 0.009), eye, 0)
+        m.add(sphere((hc[0] + sx * 0.028, hc[1] + 0.012, hc[2] + 0.07), 0.0085), eye, 0)
+    m.add(ellipsoid((hc[0], hc[1] - 0.035, hc[2] + 0.078), (0.025, 0.006, 0.006)), tar, 0)
 
     def ground(pg):
         d = length(pg[:, [0, 2]] / V(1.0, 0.7))
         g = fbm(pg * 7, 3, 12)
         a = smoothstep(0.42, 0.3, d + (g - 0.5) * 0.15)
-        return np.broadcast_to(V(0.02, 0.018, 0.015), pg.shape).copy(), a, a * 1.0
+        return np.broadcast_to(V(0.02, 0.018, 0.015), pg.shape).copy(), a, a * 1.2
     m.ground = ground
     return m
 
@@ -212,36 +226,51 @@ def scp106():
 # ---------------------------------------------------------------- SCP-096
 
 def scp096():
-    """Very tall, emaciated, pale humanoid; long arms raised, hands pressed over its face."""
+    """Very tall, emaciated, greyish-pale humanoid. Long bony arms raised, long-fingered
+    hands pressed over its face; ribs and joints showing."""
     m = Model()
-    H = 1.22
-    b = body_parts(H=H, thin=0.5, hunch=0.12, head_r=0.92)
-    hc = b["_head_c"]
-    sh = b["_shoulder"]
-    pale = mat((188, 178, 168), spec=0.3, rough=0.4, sss=0.7,
-               tex=skin_tex(0.18, blotch=((168, 140, 136), 0.6, 10), seed=8))
-    tor = b["torso"]
-
-    def ribs(p):
-        d = tor(p)
-        groove = 0.003 * smoothstep(0.0, 0.03, p[:, 2]) * (0.5 + 0.5 * np.cos(p[:, 1] * 190))
-        return d + groove * (p[:, 1] > 0.68) * (p[:, 1] < 0.92)
-    first = True
-    for k in ["footl", "footr", "shinl", "shinr", "thighl", "thighr", "pelvis", "neck", "head"]:
-        m.add(b[k], pale, 0.0 if first else 0.025)
-        first = False
-    m.add(ribs, pale, 0.03)
-    # Arms: elbows out to the sides, forearms back up to the face, long fingers over it
+    H = 1.24
+    pale = mat((206, 194, 186), spec=0.35, rough=0.38, sss=0.7,
+               tex=skin_tex(0.16, blotch=((170, 146, 142), 0.55, 9), seed=8), bump=(0.25, 80, 33))
+    s_ = H
+    def P_(x, y, z=0.0):
+        return (x * s_, y * s_, z * s_)
+    parts = []
     for sx in (-1, 1):
-        el = (sh[sx][0] + sx * 0.05, sh[sx][1] - 0.16, sh[sx][2] + 0.06)
-        wr = (hc[0] + sx * 0.05, hc[1] - 0.03, hc[2] + 0.1)
-        m.add(cone(sh[sx], el, 0.024, 0.019), pale, 0.02)
-        m.add(cone(el, wr, 0.019, 0.016), pale, 0.015)
-        m.add(ellipsoid((hc[0] + sx * 0.03, hc[1] + 0.01, hc[2] + 0.085), (0.032, 0.045, 0.016)), pale, 0.01)
+        ank, knee, hip = P_(sx * 0.055, 0.035, 0.0), P_(sx * 0.06, 0.27, 0.012), P_(sx * 0.065, 0.49, 0)
+        parts += [ellipsoid(P_(sx * 0.055, 0.016, 0.03), (0.026 * s_, 0.016 * s_, 0.06 * s_)),   # long feet
+                  cone(ank, knee, 0.018 * s_, 0.024 * s_), sphere(knee, 0.026 * s_),               # bony knee
+                  cone(knee, hip, 0.024 * s_, 0.034 * s_)]
+    parts += [ellipsoid(P_(0, 0.5, 0), (0.085 * s_, 0.055 * s_, 0.05 * s_)),                     # narrow hips
+              ellipsoid(P_(0, 0.6, 0.0), (0.065 * s_, 0.08 * s_, 0.045 * s_)),                   # sunken belly
+              ellipsoid(P_(0, 0.71, 0.005), (0.095 * s_, 0.095 * s_, 0.055 * s_)),               # rib cage
+              cone(P_(0, 0.79, 0), P_(0, 0.86, 0.02), 0.025 * s_, 0.022 * s_)]                  # thin neck
+    hc = P_(0, 0.93, 0.03)
+    parts.append(ellipsoid(hc, (0.06 * s_, 0.085 * s_, 0.065 * s_)))                              # long head
+    for k, part in enumerate(parts):
+        m.add(part, pale, 0.0 if k == 0 else 0.02)
+
+    # Ribs: shallow ridges across the front of the chest
+    def ribs(p):
+        q = p - V(*P_(0, 0.71, 0.005))
+        base = length(q / V(0.096 * s_, 0.096 * s_, 0.056 * s_)) - 1.0
+        band = 0.5 + 0.5 * np.cos(q[:, 1] * 120)
+        return base * 0.05 * s_ - 0.003 * band * smoothstep(0.0, 0.04, q[:, 2])
+    m.add(ribs, pale, 0.02)
+    sh = {sx: P_(sx * 0.085, 0.77, 0) for sx in (-1, 1)}
+    for sx in (-1, 1):
+        el = (sh[sx][0] + sx * 0.12, sh[sx][1] - 0.12, sh[sx][2] + 0.06)
+        wr = (hc[0] + sx * 0.05, hc[1] - 0.03, hc[2] + 0.085)
+        m.add(cone(sh[sx], el, 0.022, 0.017), pale, 0.02)
+        m.add(sphere(el, 0.02), pale, 0.01)                                                       # elbow
+        m.add(cone(el, wr, 0.017, 0.014), pale, 0.015)
+        m.add(ellipsoid((hc[0] + sx * 0.03, hc[1] + 0.0, hc[2] + 0.075), (0.03, 0.042, 0.014)), pale, 0.01)
         for f_ in range(4):
-            fx = hc[0] + sx * (0.006 + f_ * 0.014)
-            m.add(cone((fx, hc[1] + 0.03, hc[2] + 0.09), (fx - sx * 0.004, hc[1] + 0.1, hc[2] + 0.07), 0.0065, 0.0055),
-                  pale, 0.004)
+            fx = hc[0] + sx * (0.007 + f_ * 0.013)
+            m.add(cone((fx, hc[1] + 0.025, hc[2] + 0.08), (fx - sx * 0.004, hc[1] + 0.105, hc[2] + 0.06),
+                       0.0062, 0.0048), pale, 0.004)
+    # The long jaw hanging open below the hands
+    m.add(ellipsoid((hc[0], hc[1] - 0.085, hc[2] + 0.045), (0.03, 0.035, 0.03)), pale, 0.02)
     return m
 
 

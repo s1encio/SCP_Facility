@@ -11,7 +11,13 @@ You lay floors, raise walls, install doors and zone rooms, then keep the site ru
 
 ![Building in the Swiss Alps](docs/screenshot.png)
 
-![The Example Site (main menu > Example Site)](docs/example_site.png)
+![The Example Site (main menu > Example Site): the walled Entrance Zone compound](docs/example_site.png)
+
+![Example Site, Sublevel 1: Light Containment (west) and Heavy Containment (east), split by a checkpoint](docs/example_site_b1.png)
+
+![Heavy Containment close up](docs/hcz.png)
+
+![Observation glass: see-through panes into the lab](docs/glass.png)
 
 ![Build preview card: a live picture and stats of the option you hover or pick](docs/preview_door.png)
 
@@ -88,7 +94,15 @@ You lay floors, raise walls, install doors and zone rooms, then keep the site ru
 | `F3` | Show/hide the debug panel (when Debug mode is on in Settings) |
 | `F5` | Save (in game) |
 
-## Current features (v0.6)
+## Current features (v0.7)
+
+**New in v0.7**
+- **Build menu as a list**: choosing a build tool opens a tidy list on the left, sorted into categories (Basic / Light Containment / Heavy Containment / Entrance Zone walls; Office / Research / Security / Cells / Staff furniture; D-Class / Containment / Research & Admin / Staff / Utility modules ...). Each row has a thumbnail (the item's picture, a floor plan for modules, or its colour), name and price; hover a row to see it on the preview card
+- **Full Example Site**: a walled surface compound with a main gate and access road, and a long Entrance Zone corridor of offices, labs, security, medical, break rooms, quarters and generator rooms; underground, Light and Heavy Containment split by a security checkpoint, with D-Class blocks, seven containment cells, labs and staff rooms. 42 rooms, all operational, 25 staff, anomalies in the cells. Built with modules
+- **Transparent observation glass**: glass walls show the room behind them through tinted panes with mullions and a sill (and the floor through north-south panes); glass no longer casts a wall shadow
+- **Better anomaly models**: bump-mapped surfaces (pitted concrete, wrinkled skin, cloth weave), a rim light, SCP-173 recast with grime streaks and paint, SCP-106 with a visible decayed face, SCP-096 emaciated with bony joints and long fingers
+
+**v0.6**
 
 **New in v0.6: needs, sleep and night**
 - Staff get **hungry** and **tired** over the day. Hungry staff go to a vending machine or a table to eat; tired staff go to bed in **Staff Quarters** (new room: needs cots), or nap on a sofa if there is none. D-Class have their meals brought to the cell and sleep on their cot at night

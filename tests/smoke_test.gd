@@ -608,10 +608,17 @@ func _example_site() -> void:
 	check(g.site_name == ExampleSite.NAME, "example site named")
 	check(g.money == ExampleSite.START_FUNDS, "example site funds")
 	check(g.staff.count() >= 10, "example site staffed (%d)" % g.staff.count())
-	check(g.staff.count(Defs.Role.DCLASS) == 2, "two D-Class delivered below")
+	check(g.staff.count(Defs.Role.DCLASS) >= 5, "a D-Class in every D-Class cell (%d)" % g.staff.count(Defs.Role.DCLASS))
 	check(g.research.held.size() >= 1, "anomalies on site (%d)" % g.research.held.size())
 	var rooms_ok: int = g.operational_rooms()
-	check(rooms_ok >= 6, "example rooms operational (%d)" % rooms_ok)
+	check(rooms_ok >= 40, "example rooms operational (%d)" % rooms_ok)
+	var problem_rooms := 0
+	for f: Facility in g.levels:
+		for room: Dictionary in f.rooms:
+			if not (room["issues"] as Array).is_empty():
+				problem_rooms += 1
+	check(problem_rooms == 0, "every room on the example site works (%d with issues)" % problem_rooms)
+	check(g.research.held.size() >= 6, "anomalies in most cells (%d)" % g.research.held.size())
 	var furn := 0
 	for f: Facility in g.levels:
 		for v in f.furniture:
