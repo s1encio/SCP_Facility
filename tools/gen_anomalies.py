@@ -168,60 +168,104 @@ def scp173():
 # ---------------------------------------------------------------- SCP-106
 
 def scp106():
-    """Hunched old man with rotting, wet, near-black skin; face visible, eyes glinting, a
-    lipless grin; black corrosion running down him into a glossy puddle."""
+    """An elderly man in an advanced state of decay: emaciated, bald and almost naked, the skin
+    near-black, wrinkled and wet, a slight stoop, long arms and bony clawed fingers. Deep-set
+    eyes with faint pale pupils, sunken cheeks, a thin mouth hanging open. Black corrosive
+    slime runs off him into a glossy puddle."""
     m = Model()
-    b = body_parts(H=0.98, thin=0.78, hunch=0.24, head_r=1.08)
-    sh = b["_shoulder"]
-    hc = b["_head_c"]
-    skin = mat((66, 54, 44), spec=0.55, rough=0.32, sss=0.15,
-               tex=skin_tex(0.4, blotch=((14, 11, 9), 0.85, 11), seed=3), bump=(0.6, 70, 31))
-    cloth = mat((30, 27, 25), spec=0.08, rough=0.95, tex=skin_tex(0.4, blotch=((10, 9, 8), 0.7, 14), seed=4),
-                bump=(0.35, 110, 32))
+    H = 1.08
+
+    def P_(x, y, z=0.0):
+        return (x * H, y * H, z * H)
+
+    def rot_tex(p, n, a):
+        g = fbm(p * 26, 4, 106)
+        lesion = smoothstep(0.58, 0.74, fbm(p * 9, 3, 107))
+        wet = smoothstep(0.5, 0.7, fbm(p * 5, 3, 108))
+        a = a * (0.75 + 0.45 * g)[:, None]
+        a = mix(a, np.asarray([0.06, 0.04, 0.035], np.float32), (lesion * 0.85)[:, None])        # black rot
+        a = mix(a, a * np.asarray([1.25, 1.05, 0.85], np.float32), (wet * 0.3)[:, None])        # oily sheen
+        return a
+    skin = mat((50, 42, 36), spec=0.8, rough=0.28, sss=0.2, tex=rot_tex, bump=(0.45, 85, 109))
+    rag = mat((34, 30, 27), spec=0.1, rough=0.95, tex=skin_tex(0.4, blotch=((14, 12, 10), 0.6, 16), seed=110),
+              bump=(0.3, 120, 111))
+    tar = mat((7, 6, 5), spec=1.6, rough=0.08)
+    eye = mat((226, 222, 196), spec=1.4, rough=0.08)
 
     def wrinkled(f):
-        return displaced(f, 0.006, 32, 11)
-    order = [("footl", skin), ("footr", skin), ("shinl", cloth), ("shinr", cloth), ("thighl", cloth),
-             ("thighr", cloth), ("pelvis", cloth), ("torso", cloth), ("neck", skin), ("head", skin)]
-    first = True
-    for k, mm in order:
-        m.add(wrinkled(b[k]), mm, 0.0 if first else 0.03)
-        first = False
-    # Brow ridge and sunken cheeks make it read as a face from above
-    m.add(ellipsoid((hc[0], hc[1] + 0.035, hc[2] + 0.06), (0.06, 0.018, 0.03)), skin, 0.015)
-    m.add(ellipsoid((hc[0], hc[1] - 0.06, hc[2] + 0.045), (0.035, 0.03, 0.03)), skin, 0.02)   # jaw
+        return displaced(f, 0.004, 40, 112)
+    stoop = 0.06            # how far the upper body and head lean forward
+    parts = []
     for sx in (-1, 1):
-        el = (sh[sx][0] + sx * 0.035, sh[sx][1] - 0.17, sh[sx][2] + 0.03)
-        wr = (sh[sx][0] + sx * 0.01, sh[sx][1] - 0.32, sh[sx][2] + 0.1)
-        m.add(wrinkled(cone(sh[sx], el, 0.034, 0.026)), cloth, 0.025)
-        m.add(wrinkled(cone(el, wr, 0.024, 0.018)), skin, 0.015)
+        ank, knee, hip = P_(sx * 0.055, 0.035, 0.0), P_(sx * 0.06, 0.28, 0.035), P_(sx * 0.065, 0.5, 0)
+        parts += [ellipsoid(P_(sx * 0.057, 0.012, 0.035), (0.022 * H, 0.012 * H, 0.055 * H)),
+                  cone(ank, knee, 0.017 * H, 0.022 * H), sphere(knee, 0.024 * H),            # knees slightly bent
+                  cone(knee, hip, 0.022 * H, 0.032 * H)]
+    parts += [ellipsoid(P_(0, 0.52, 0), (0.085 * H, 0.05 * H, 0.05 * H)),                    # pelvis
+              ellipsoid(P_(0, 0.6, stoop * 0.3), (0.06 * H, 0.06 * H, 0.04 * H)),            # thin waist
+              ellipsoid(P_(0, 0.7, stoop * 0.7), (0.085 * H, 0.085 * H, 0.055 * H)),         # chest
+              ellipsoid(P_(0, 0.77, stoop * 0.8), (0.1 * H, 0.03 * H, 0.05 * H)),            # bony shoulders
+              ellipsoid(P_(0, 0.78, stoop * 0.4), (0.055 * H, 0.05 * H, 0.04 * H)),          # stooped upper back
+              cone(P_(0, 0.78, stoop * 0.9), P_(0, 0.84, stoop + 0.035), 0.02 * H, 0.017 * H)]   # neck forward
+    hc = P_(0, 0.895, stoop + 0.05)
+    parts += [ellipsoid(hc, (0.048 * H, 0.058 * H, 0.05 * H)),                                # bald skull
+              ellipsoid(P_(0, 0.915, stoop + 0.085), (0.04 * H, 0.012 * H, 0.02 * H)),       # heavy brow
+              ellipsoid(P_(0, 0.852, stoop + 0.075), (0.028 * H, 0.03 * H, 0.025 * H))]      # jaw
+    for k, part in enumerate(parts):
+        m.add(wrinkled(part), skin, 0.0 if k == 0 else 0.018)
+    # Ribs over the chest
+    cage_c = V(*P_(0, 0.7, stoop * 0.7))
+    cage_r = V(0.086 * H, 0.086 * H, 0.056 * H)
+
+    def ribs(p):
+        q = (p - cage_c) / cage_r
+        base = (length(q) - 1.0) * 0.05 * H
+        band = 0.5 + 0.5 * np.cos(q[:, 1] * 14.0)
+        return base - 0.004 * band * smoothstep(-0.2, 0.4, q[:, 2]) * smoothstep(-0.9, -0.2, q[:, 1])
+    m.add(ribs, skin, 0.012)
+    # A torn rag around the hips
+    m.add(displaced(ellipsoid(P_(0, 0.5, 0.0), (0.092 * H, 0.04 * H, 0.056 * H)), 0.01, 18, 113), rag, 0.008)
+    # Long arms hanging a little forward, bony hands with long curled fingers
+    for sx in (-1, 1):
+        sh = P_(sx * 0.098, 0.765, stoop * 0.8)
+        el = P_(sx * 0.125, 0.56, stoop * 0.9 + 0.02)
+        wr = P_(sx * 0.13, 0.37, stoop + 0.06)
+        m.add(wrinkled(cone(sh, el, 0.02 * H, 0.015 * H)), skin, 0.015)
+        m.add(sphere(el, 0.016 * H), skin, 0.008)
+        m.add(wrinkled(cone(el, wr, 0.015 * H, 0.011 * H)), skin, 0.01)
+        palm = P_(sx * 0.133, 0.33, stoop + 0.07)
+        m.add(ellipsoid(palm, (0.014 * H, 0.028 * H, 0.02 * H)), skin, 0.01)
         for f_ in range(4):
-            ang = (f_ - 1.5) * 0.28
-            tip = (wr[0] + np.sin(ang) * 0.04 * sx, wr[1] - 0.075, wr[2] + 0.02 + np.cos(ang) * 0.012)
-            m.add(cone(wr, tip, 0.008, 0.0035), skin, 0.008)
-    tar = mat((8, 7, 6), spec=1.4, rough=0.1)
-    rng = np.random.default_rng(6)
-    for _ in range(14):
-        x = rng.uniform(-0.11, 0.11)
-        y0 = rng.uniform(0.4, 0.72)
-        z = 0.075 + rng.uniform(-0.005, 0.02)
-        m.add(cone((x, y0, z), (x * 1.04, y0 - rng.uniform(0.05, 0.16), z + 0.006), 0.005, 0.009), tar, 0.01)
-    m.add(cone((hc[0] - 0.02, hc[1] - 0.03, hc[2] + 0.075), (hc[0] - 0.025, hc[1] - 0.12, hc[2] + 0.085), 0.007, 0.01),
-          tar, 0.01)
-    # Deep-set eyes with a wet glint, a dark lipless mouth
-    eye = mat((230, 220, 180), spec=1.4, rough=0.08)
+            spread = (f_ - 1.5) * 0.013
+            base = (palm[0], palm[1] - 0.024 * H, palm[2] + spread * H)
+            mid = (base[0] + sx * 0.004 * H, base[1] - 0.045 * H, base[2] + spread * 0.8 * H + 0.008 * H)
+            tip = (mid[0], mid[1] - 0.03 * H, mid[2] + 0.02 * H)                     # curled like claws
+            m.add(cone(base, mid, 0.0055 * H, 0.0045 * H), skin, 0.004)
+            m.add(cone(mid, tip, 0.0045 * H, 0.0025 * H), skin, 0.003)
+    # Face: sunken sockets with faint pale pupils, an open mouth
     for sx in (-1, 1):
-        m.add(sphere((hc[0] + sx * 0.028, hc[1] + 0.012, hc[2] + 0.07), 0.0085), eye, 0)
-    m.add(ellipsoid((hc[0], hc[1] - 0.035, hc[2] + 0.078), (0.025, 0.006, 0.006)), tar, 0)
+        m.add(ellipsoid(P_(sx * 0.02, 0.9, stoop + 0.093), (0.011 * H, 0.008 * H, 0.004 * H)), tar, 0)
+        m.add(sphere(P_(sx * 0.02, 0.9, stoop + 0.097), 0.0032 * H), eye, 0)
+    m.add(ellipsoid(P_(0, 0.857, stoop + 0.098), (0.014 * H, 0.011 * H, 0.004 * H)), tar, 0)
+    # Black corrosion running down the body and limbs
+    rng = np.random.default_rng(6)
+    for _ in range(8):
+        x = rng.uniform(-0.07, 0.07)
+        y0 = rng.uniform(0.5, 0.76)
+        z = 0.048 + stoop * (y0 - 0.4)
+        m.add(cone(P_(x, y0, z), P_(x * 1.03, y0 - rng.uniform(0.04, 0.09), z + 0.003),
+                   0.002 * H, 0.004 * H), tar, 0.012)
+    for sx in (-1, 1):
+        m.add(cone(P_(sx * 0.13, 0.36, stoop + 0.07), P_(sx * 0.132, 0.2, stoop + 0.075), 0.004 * H, 0.002 * H), tar, 0.004)
+    m.add(cone(P_(0.01, 0.84, stoop + 0.09), P_(0.012, 0.77, stoop + 0.095), 0.004 * H, 0.006 * H), tar, 0.006)
 
     def ground(pg):
-        d = length(pg[:, [0, 2]] / V(1.0, 0.7))
+        d = length(pg[:, [0, 2]] / V(1.0, 0.75))
         g = fbm(pg * 7, 3, 12)
-        a = smoothstep(0.42, 0.3, d + (g - 0.5) * 0.15)
-        return np.broadcast_to(V(0.02, 0.018, 0.015), pg.shape).copy(), a, a * 1.2
+        a = smoothstep(0.36, 0.24, d + (g - 0.5) * 0.15)
+        return np.broadcast_to(V(0.02, 0.017, 0.014), pg.shape).copy(), a, a * 1.3
     m.ground = ground
     return m
-
 
 # ---------------------------------------------------------------- SCP-096
 
@@ -590,7 +634,7 @@ def unknown():
 
 
 MODELS = {
-    "173": (scp173, 1.1), "106": (scp106, 1.1), "096": (scp096, 1.55), "049": (scp049, 1.1),
+    "173": (scp173, 1.1), "106": (scp106, 1.25), "096": (scp096, 1.55), "049": (scp049, 1.1),
     "914": (scp914, 5.6), "131": (scp131, 1.1), "999": (scp999, 1.1), "500": (scp500, 1.1),
     "unknown": (unknown, 1.1),
 }

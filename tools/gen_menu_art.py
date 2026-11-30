@@ -24,7 +24,7 @@ os.makedirs(OUT, exist_ok=True)
 # id: (model, world width, feet, tilt): the whole figure, standing in a pool of light
 PORTRAITS = {
     "173": (ga.scp173, 1.25, 0.86, 14),
-    "106": (ga.scp106, 1.25, 0.86, 14),
+    "106": (ga.scp106, 1.35, 0.86, 14),
     "096": (ga.scp096, 1.9, 0.9, 12),
     "049": (ga.scp049, 1.25, 0.86, 14),
     "914": (ga.scp914, 6.2, 0.74, 20),
