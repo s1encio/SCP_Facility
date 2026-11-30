@@ -115,55 +115,105 @@ def skin_tex(base_var=0.12, blotch=None, seed=0):
 
 # ---------------------------------------------------------------- SCP-173
 
-def scp173():
-    """A crude cast-concrete figure: big head on a thin neck, arms fused to its sides,
-    stubby legs on a rough base, rebar showing, splashed with red and green spray paint."""
-    m = Model()
-    hc = (0.0, 0.875, 0.012)
-    paints = [
-        ((hc[0] - 0.034, hc[1] + 0.008, hc[2] + 0.08), 0.024, (36, 124, 58), (1.4, 0.8, 1)),
-        ((hc[0] + 0.034, hc[1] + 0.008, hc[2] + 0.08), 0.024, (36, 124, 58), (1.4, 0.8, 1)),
-        ((hc[0], hc[1] - 0.05, hc[2] + 0.08), 0.026, (140, 22, 18), (1.8, 0.5, 1)),
-        ((-0.035, 0.64, 0.09), 0.05, (140, 22, 18), (0.35, 1.9, 1)),
-        ((0.05, 0.55, 0.09), 0.04, (140, 22, 18), (1.9, 0.35, 1)),
-        ((0.07, 0.36, 0.08), 0.035, (36, 124, 58), (0.45, 1.7, 1)),
-        ((-0.08, 0.22, 0.07), 0.03, (36, 124, 58), (0.45, 1.5, 1)),
-        ((0.02, 0.8, 0.06), 0.02, (140, 22, 18), (0.5, 1.4, 1)),
-    ]
-    concrete = mat((98, 95, 88), spec=0.1, rough=0.9, tex=stone_paint(paints), bump=(0.5, 60, 5))
+def _legs_block():
+    """SCP-173's legs: one rough block with a shallow groove between them at the front."""
+    blk = box((0, 0.24, 0.004), (0.088, 0.2, 0.068), 0.05)
+    groove = box((0, 0.2, 0.075), (0.007, 0.17, 0.03), 0.004)
+    return lambda p: np.maximum(blk(p), -groove(p))
 
-    def rough(f):
-        return displaced(f, 0.007, 18, 3)
+
+def scp173():
+    """A crude cast-concrete figure: oversized rounded head on a short thick neck, narrow
+    shoulders, arms fused to its sides, legs cast as one block on a rough base. Grey concrete
+    with gravel showing, mould seams down the sides, chipped spots exposing rusty rebar.
+    Crude spray-painted eyes and mouth, paint streaks with runs, a grimy stain under it."""
+    m = Model()
+    H = 1.0
+    hc = (0.0, 0.88, 0.01)
+
+    def concrete(p, n, a):
+        g = fbm(p * 8, 4, 173)
+        grav = smoothstep(0.72, 0.8, vnoise(p * 110, 174))               # gravel aggregate
+        grav_col = 0.55 + 0.6 * vnoise(p * 55, 175)
+        a = a * (0.86 + 0.22 * g)[:, None]
+        a = mix(a, a * grav_col[:, None], (grav * 0.7)[:, None])
+        streak = smoothstep(0.55, 0.8, fbm(p * V(36, 3, 36), 3, 176))      # water streaks
+        a = a * (1 - 0.3 * streak)[:, None]
+        low = smoothstep(0.3, 0.0, p[:, 1])                                # grime toward the base
+        a = mix(a, a * np.asarray([0.55, 0.47, 0.4], np.float32), (low * 0.7)[:, None])
+        seam = smoothstep(0.006, 0.0, np.abs(np.abs(p[:, 0]) - 0.115 - 0.02 * (p[:, 1] > 0.7)) ) \
+            * smoothstep(0.1, 0.4, np.abs(n[:, 0]))
+        return a * (1 - 0.35 * seam)[:, None]
+
+    def paint(p, n, a):
+        a = concrete(p, n, a)
+        front = smoothstep(0.2, 0.6, n[:, 2])
+
+        def blob(c, r, st):
+            q = (p - V(*c)) / V(*st)
+            edge = fbm(p * 45, 2, 177) * 0.35
+            return smoothstep(1.0 + edge, 0.65 + edge, length(q) / r) * front
+
+        def run(x, y0, y1, w):                     # drip running down from a paint mark
+            t = clamp((y0 - p[:, 1]) / (y0 - y1))
+            wob = (fbm(p * V(0, 30, 0), 2, int(x * 1000) % 97) - 0.5) * 0.01
+            inside = (np.abs(p[:, 0] - x - wob) < w * (1 - 0.6 * t)) & (p[:, 1] < y0) & (p[:, 1] > y1)
+            return inside.astype(np.float32) * front
+        green, red = V(0.16, 0.46, 0.22), V(0.55, 0.07, 0.06)
+        g_m = np.maximum.reduce([blob((hc[0] - 0.036, hc[1] + 0.038, hc[2] + 0.08), 0.024, (1.4, 0.75, 1)),
+                                 blob((hc[0] + 0.036, hc[1] + 0.038, hc[2] + 0.08), 0.024, (1.4, 0.75, 1)),
+                                 blob((0.07, 0.38, 0.08), 0.035, (0.45, 1.7, 1)),
+                                 blob((-0.08, 0.2, 0.07), 0.03, (0.45, 1.5, 1)),
+                                 run(hc[0] - 0.04, hc[1], hc[1] - 0.04, 0.004),
+                                 run(0.072, 0.36, 0.28, 0.005)])
+        r_m = np.maximum.reduce([blob((hc[0], hc[1] - 0.045, hc[2] + 0.088), 0.028, (1.9, 0.5, 1)),
+                                 blob((-0.035, 0.65, 0.09), 0.05, (0.35, 1.9, 1)),
+                                 blob((0.045, 0.56, 0.09), 0.04, (1.9, 0.35, 1)),
+                                 blob((0.01, 0.78, 0.07), 0.02, (0.5, 1.4, 1)),
+                                 run(hc[0] + 0.01, hc[1] - 0.05, hc[1] - 0.1, 0.004),
+                                 run(-0.036, 0.6, 0.5, 0.005), run(0.06, 0.55, 0.48, 0.004)])
+        tone = (0.8 + 0.35 * fbm(p * 30, 2, 178))[:, None]
+        a = mix(a, green * tone, (g_m * 0.92)[:, None])
+        return mix(a, red * tone, (r_m * 0.92)[:, None])
+    cast = mat((104, 102, 97), spec=0.08, rough=0.92, tex=paint, bump=(0.45, 70, 179))
+
+    def chipped(f, seed):
+        d0 = displaced(f, 0.006, 16, seed)
+        return lambda p: np.maximum(d0(p), -(0.012 - 0.03 * smoothstep(0.8, 0.88, fbm(p * 7, 2, seed + 1))))
     parts = [
-        ellipsoid((0, 0.04, 0.01), (0.14, 0.045, 0.1)),                          # rough base slab
-        cone((-0.055, 0.06, 0), (-0.065, 0.4, 0), 0.05, 0.07),                    # legs
-        cone((0.055, 0.06, 0), (0.065, 0.4, 0), 0.05, 0.07),
-        ellipsoid((0, 0.46, 0), (0.125, 0.09, 0.085)),                          # hips
-        ellipsoid((0, 0.6, 0), (0.12, 0.15, 0.085)),                            # torso
-        ellipsoid((0, 0.71, 0), (0.15, 0.055, 0.08)),                           # shoulders
-        cone((-0.14, 0.7, 0.0), (-0.14, 0.44, 0.03), 0.038, 0.032),             # arms against the sides
-        cone((0.14, 0.7, 0.0), (0.14, 0.44, 0.03), 0.038, 0.032),
-        ellipsoid((-0.138, 0.41, 0.035), (0.03, 0.045, 0.032)),                 # lumpy hands
-        ellipsoid((0.138, 0.41, 0.035), (0.03, 0.045, 0.032)),
-        cone((0, 0.74, 0), (0, 0.8, 0.005), 0.038, 0.034),                      # neck
-        ellipsoid(hc, (0.085, 0.098, 0.085)),                                   # head
+        box((0, 0.035, 0.008), (0.13, 0.035, 0.1), 0.03),                       # rough base slab
+        _legs_block(),                                                          # legs cast as one block
+        ellipsoid((0, 0.47, 0), (0.1, 0.075, 0.075)),                          # hips
+        ellipsoid((0, 0.55, 0), (0.08, 0.07, 0.065)),                          # waist
+        ellipsoid((0, 0.64, 0), (0.105, 0.1, 0.076)),                          # chest
+        ellipsoid((0, 0.715, 0), (0.125, 0.045, 0.072)),                       # narrow shoulders
+        cone((-0.118, 0.71, 0.0), (-0.122, 0.43, 0.028), 0.032, 0.028),        # arms fused to the sides
+        cone((0.118, 0.71, 0.0), (0.122, 0.43, 0.028), 0.032, 0.028),
+        ellipsoid((-0.121, 0.405, 0.032), (0.026, 0.04, 0.03)),                # lumpy hands
+        ellipsoid((0.121, 0.405, 0.032), (0.026, 0.04, 0.03)),
+        cone((0, 0.74, 0), (0, 0.8, 0.005), 0.04, 0.037),                      # short thick neck
+        ellipsoid(hc, (0.09, 0.098, 0.088)),                                   # oversized head
     ]
     for k, part in enumerate(parts):
-        m.add(rough(part), concrete, 0.0 if k == 0 else 0.03)
-    rust = mat((104, 54, 34), spec=0.35, rough=0.5, tex=skin_tex(0.5, seed=7), bump=(0.4, 120, 8))
-    for a, b in [((0.07, 0.03, 0.06), (0.17, 0.015, 0.15)), ((-0.06, 0.035, 0.05), (-0.16, 0.05, 0.13)),
-                 ((0.1, 0.05, -0.02), (0.2, 0.09, -0.04))]:
-        m.add(cone(a, b, 0.006, 0.005), rust, 0)
+        m.add(chipped(part, 180 + k), cast, 0.0 if k == 0 else 0.028)
+    # Rebar: rusty rods sticking out of the base and a chipped shoulder
+    rust = mat((112, 56, 32), spec=0.4, rough=0.45, tex=skin_tex(0.5, seed=7), bump=(0.35, 140, 8))
+    for a, b in [((0.08, 0.025, 0.07), (0.18, 0.012, 0.16)), ((-0.07, 0.03, 0.06), (-0.17, 0.05, 0.14)),
+                 ((0.1, 0.05, -0.04), (0.21, 0.09, -0.07)), ((0.11, 0.7, 0.03), (0.15, 0.74, 0.07)),
+                 ((-0.05, 0.12, 0.075), (-0.06, 0.06, 0.11))]:
+        m.add(cone(a, b, 0.0055, 0.0045), rust, 0)
 
     def ground(pg):
         d = length(pg[:, [0, 2]] / V(1.0, 0.8))
         g = fbm(pg * 9, 3, 77)
-        a = smoothstep(0.32, 0.12, d + (g - 0.5) * 0.2) * 0.85
-        col = mix(V(0.3, 0.15, 0.08), V(0.16, 0.07, 0.04), g[:, None])
-        return col, a, a * 0.3
+        a = smoothstep(0.3, 0.12, d + (g - 0.5) * 0.2) * 0.85
+        col = mix(V(0.3, 0.16, 0.09), V(0.15, 0.07, 0.04), g[:, None])
+        # Concrete dust and a few chips on the floor
+        dust = smoothstep(0.7, 0.85, vnoise(pg * 90, 181)) * smoothstep(0.38, 0.2, d)
+        col = mix(col, V(0.45, 0.44, 0.42), dust[:, None])
+        return col, np.maximum(a, dust * 0.8), a * 0.3
     m.ground = ground
     return m
-
 
 # ---------------------------------------------------------------- SCP-106
 
@@ -555,54 +605,85 @@ def scp914():
 # ---------------------------------------------------------------- SCP-131
 
 def scp131():
-    """Two small teardrop creatures with one big eye each, rolling on a wheel."""
+    """Two teardrop-shaped creatures about knee height, one orange and one blue, each with a
+    single huge glossy eye and a small wheel under its body. They lean toward each other,
+    curious. Hard, slightly glossy skin with fine mottling."""
     m = Model()
 
-    def eye_tex(c, iris):
-        c = V(*c)
+    def shell_tex(seed):
+        def tex(p, n, a):
+            g = fbm(p * 30, 3, seed)
+            spots = smoothstep(0.68, 0.78, fbm(p * 18, 2, seed + 1))
+            return a * (0.88 + 0.2 * g)[:, None] * (1 - 0.18 * spots)[:, None]
+        return tex
+
+    def eye_tex(c, look, iris):
+        c, look = V(*c), normalize(V(*look))
 
         def tex(p, n, a):
             q = normalize(p - c)
-            look = normalize(V(0.15, 0.1, 1.0))
             dd = np.arccos(clamp(q @ look, -1, 1))
-            a = np.where((dd < 0.55)[:, None], np.asarray(iris, np.float32) / 255.0 * (0.7 + 0.6 * dd / 0.55)[:, None], a)
-            return np.where((dd < 0.25)[:, None], 0.02, a)
+            veins = smoothstep(0.75, 0.85, fbm(p * 140, 2, 31)) * smoothstep(0.7, 1.3, dd)
+            a = mix(a, V(0.75, 0.25, 0.25), (veins * 0.6)[:, None])
+            ring = 0.6 + 0.5 * np.cos(np.arctan2(q[:, 0], q[:, 1]) * 22) * 0.15
+            ir = np.asarray(iris, np.float32) / 255.0 * (0.55 + 0.7 * smoothstep(0.0, 0.5, dd))[:, None] * ring[:, None]
+            a = np.where((dd < 0.52)[:, None], ir, a)
+            a = np.where((dd < 0.5)[:, None] & (dd > 0.47)[:, None], ir * 0.4, a)     # dark limbal ring
+            return np.where((dd < 0.22)[:, None], 0.015, a)
         return tex
-    for cx, col, iris, s in [(-0.2, (232, 140, 44), (110, 70, 30), 1.0), (0.2, (64, 130, 214), (40, 70, 120), 0.9)]:
-        tear = cone((cx, 0.12 * s, 0), (cx, 0.36 * s, -0.03), 0.13 * s, 0.01)
-        shell = mat(col, spec=0.9, rough=0.25, tex=skin_tex(0.06, seed=int(cx * 100) + 80))
-        m.add(tear, shell, 0)
-        m.add(torus((cx, 0.035, 0), 0.04 * s, 0.03 * s, axis=0), mat((30, 30, 32), spec=0.4, rough=0.4), 0)
-        ec = (cx, 0.16 * s, 0.1 * s)
-        m.add(sphere(ec, 0.07 * s), mat((240, 240, 234), spec=1.2, rough=0.1, tex=eye_tex(ec, iris)), 0)
+    for cx, col, iris, s_, lean in [(-0.19, (236, 132, 36), (120, 76, 26), 1.0, 0.18),
+                                     (0.19, (58, 120, 206), (36, 70, 128), 0.92, -0.2)]:
+        # Teardrop: round belly, the tip curling up and back, leaning toward the other one
+        tip = (cx - lean * 0.6 * s_, 0.42 * s_, -0.06 * s_)
+        m.add(cone((cx, 0.13 * s_, 0.0), tip, 0.12 * s_, 0.008), mat(col, spec=0.95, rough=0.22, tex=shell_tex(80 + int(cx * 100))), 0)
+        m.add(ellipsoid((cx, 0.12 * s_, 0.0), (0.125 * s_, 0.1 * s_, 0.12 * s_)),
+              mat(col, spec=0.95, rough=0.22, tex=shell_tex(80 + int(cx * 100))), 0.04)
+        m.add(torus((cx, 0.028, 0.02), 0.03 * s_, 0.024 * s_, axis=0), mat((34, 34, 38), spec=0.5, rough=0.35), 0)
+        m.add(cylinder((cx, 0.028, 0.02), 0.012 * s_, 0.028 * s_, axis=0), mat((150, 150, 156), spec=0.9, rough=0.2), 0)
+        ec = (cx + lean * 0.12, 0.155 * s_, 0.085 * s_)
+        look = (lean * 0.8, 0.15, 1.0)
+        m.add(sphere(ec, 0.068 * s_), mat((244, 242, 236), spec=1.6, rough=0.06,
+                                           tex=eye_tex(ec, look, iris)), 0)
+        # Lids: a rim of skin around the eye
+        m.add(torus(ec, 0.066 * s_, 0.011 * s_, axis=2), mat(col, spec=0.9, rough=0.25, tex=shell_tex(90)), 0.01)
     return m
 
 
 # ---------------------------------------------------------------- SCP-999
 
 def scp999():
-    """Large orange gelatinous blob, glossy and slightly translucent, with a happy face."""
+    """A big orange slime, translucent and glossy, sagging into a puddle-like base, with one
+    pseudopod raised in a wave. Bubbles and a warm glow inside; two shiny eyes and a wide grin."""
     m = Model()
 
     def face(p, n, a):
-        a = a * (0.9 + 0.2 * fbm(p * 12, 2, 91))[:, None]
-        e1 = length((p - V(-0.07, 0.3, 0.25)) / V(1, 1.3, 1)) < 0.026
-        e2 = length((p - V(0.07, 0.3, 0.25)) / V(1, 1.3, 1)) < 0.026
-        q = p - V(0, 0.27, 0.27)
-        smile = (np.abs(length(q[:, :2]) - 0.06) < 0.009) & (q[:, 1] < -0.02)
-        blush = (length(p - V(-0.15, 0.24, 0.22)) < 0.04) | (length(p - V(0.15, 0.24, 0.22)) < 0.04)
-        a = np.where(blush[:, None], mix(a, V(0.95, 0.35, 0.25), 0.4), a)
-        return np.where((e1 | e2 | smile)[:, None], 0.03, a)
-    goo = mat((246, 128, 26), spec=1.3, rough=0.12, sss=1.0, tex=face)
-    m.add(ellipsoid((0, 0.17, 0.02), (0.34, 0.18, 0.28)), goo)
-    m.add(sphere((0, 0.27, 0.05), 0.2), goo, 0.12)
-    m.add(sphere((-0.18, 0.14, 0.12), 0.1), goo, 0.08)
-    m.add(sphere((0.2, 0.12, 0.1), 0.09), goo, 0.08)
+        a = a * (0.92 + 0.14 * fbm(p * 10, 2, 91))[:, None]
+        core = smoothstep(0.32, 0.05, length((p - V(0, 0.2, 0.05)) / V(1.2, 1.0, 1.0)))
+        a = mix(a, V(0.98, 0.5, 0.12), (core * 0.4)[:, None])                         # warm inner glow
+        bub = smoothstep(0.88, 0.92, vnoise(p * 30, 92)) * (n[:, 2] > -0.2)
+        a = mix(a, V(0.98, 0.62, 0.3), (bub * 0.45)[:, None])
+        q = p - V(0, 0.26, 0.24)
+        smile = (np.abs(length(q[:, :2] / V(1.3, 1.0)) - 0.062) < 0.008) & (q[:, 1] < -0.025)
+        blush = (length(p - V(-0.15, 0.25, 0.21)) < 0.04) | (length(p - V(0.15, 0.25, 0.21)) < 0.04)
+        a = np.where(blush[:, None], mix(a, V(0.95, 0.3, 0.2), 0.35), a)
+        return np.where(smile[:, None], V(0.25, 0.06, 0.02), a)
+    goo = mat((214, 80, 10), spec=1.5, rough=0.1, sss=1.0, tex=face)
+    m.add(ellipsoid((0, 0.08, 0.0), (0.4, 0.09, 0.32)), goo)                                  # sagging base
+    m.add(ellipsoid((0, 0.2, 0.02), (0.29, 0.18, 0.25)), goo, 0.1)                            # body
+    m.add(sphere((0, 0.31, 0.03), 0.16), goo, 0.1)                                            # top
+    m.add(sphere((-0.24, 0.09, 0.16), 0.07), goo, 0.07)                                       # drips
+    m.add(sphere((0.27, 0.07, 0.12), 0.06), goo, 0.07)
+    # Pseudopod raised in a friendly wave
+    m.add(cone((0.2, 0.26, 0.04), (0.33, 0.44, 0.06), 0.07, 0.035), goo, 0.06)
+    m.add(sphere((0.34, 0.46, 0.065), 0.04), goo, 0.02)
+    eye = mat((20, 8, 4), spec=1.8, rough=0.05)
+    for sx in (-1, 1):
+        m.add(ellipsoid((sx * 0.07, 0.33, 0.175), (0.024, 0.032, 0.012)), eye, 0)
 
     def ground(pg):
         d = length(pg[:, [0, 2]] / V(1.0, 0.8))
-        a = smoothstep(0.42, 0.3, d) * 0.4
-        return np.broadcast_to(V(0.6, 0.28, 0.05), pg.shape).copy(), a, a * 0.8
+        a = smoothstep(0.5, 0.36, d) * 0.45
+        return np.broadcast_to(V(0.75, 0.33, 0.05), pg.shape).copy(), a, a * 1.0     # wet orange sheen
     m.ground = ground
     return m
 
@@ -610,44 +691,54 @@ def scp999():
 # ---------------------------------------------------------------- SCP-500
 
 def scp500():
-    """Amber pill jar on a steel plinth under a glass case."""
+    """A small amber pill bottle on a steel plinth inside a glass display case. Red pills show
+    through the bottle; a white cap; a brass plate on the plinth."""
     m = Model()
-    steel = mat((128, 132, 138), spec=0.9, rough=0.3, tex=skin_tex(0.12, seed=101))
-    m.add(box((0, 0.17, 0), (0.17, 0.17, 0.15), 0.01), steel)
-    m.add(box((0, 0.35, 0), (0.2, 0.015, 0.18), 0.008), steel, 0)
-    m.add(box((0, 0.2, 0.152), (0.06, 0.02, 0.004), 0.002), mat((210, 180, 80), spec=0.8, rough=0.3), 0)
+    steel = mat((118, 122, 128), spec=0.9, rough=0.25, tex=skin_tex(0.1, seed=101), bump=(0.08, 40, 102))
+    m.add(box((0, 0.17, 0), (0.15, 0.17, 0.13), 0.012), steel)
+    m.add(box((0, 0.345, 0), (0.18, 0.012, 0.16), 0.006), steel, 0)
+    m.add(box((0, 0.008, 0), (0.17, 0.008, 0.15), 0.004), steel, 0)
 
-    def amber_tex(p, n, a):
-        pills = (vnoise(p * 70, 3) > 0.72) & (n[:, 2] > 0.2)
-        label = (np.abs(p[:, 1] - 0.47) < 0.025) & (n[:, 2] > 0)
-        cross = label & ((np.abs(p[:, 0]) < 0.004) | (np.abs(p[:, 1] - 0.47) < 0.004)) & (np.abs(p[:, 0]) < 0.02)
-        a = np.where(pills[:, None], V(0.55, 0.05, 0.04), a)
-        a = np.where(label[:, None], V(0.92, 0.9, 0.85), a)
-        return np.where(cross[:, None], V(0.6, 0.05, 0.05), a)
-    m.add(cylinder((0, 0.46, 0.0), 0.065, 0.09, axis=1, rr=0.012),
-          mat((190, 104, 26), spec=1.2, rough=0.12, sss=0.5, tex=amber_tex), 0)
-    m.add(cylinder((0, 0.565, 0.0), 0.07, 0.022, axis=1, rr=0.008), mat((236, 236, 232), spec=0.5, rough=0.35), 0)
+    def plate(p, n, a):
+        txt = (np.abs(p[:, 1] - 0.205) < 0.004) & (np.abs(p[:, 0]) < 0.04)
+        return np.where(txt[:, None], 0.15, a)
+    m.add(box((0, 0.2, 0.132), (0.06, 0.022, 0.004), 0.002), mat((206, 172, 84), spec=1.0, rough=0.25, tex=plate), 0)
 
-    # Glass case: a box drawn as reflections and edges over everything
+    def amber(p, n, a):
+        c = p - V(0, 0.43, 0)
+        pills = (vnoise(p * 75, 3) > 0.66) & (c[:, 1] < 0.04)
+        label = (np.abs(c[:, 1] + 0.005) < 0.03) & (n[:, 2] > 0.1)
+        a = np.where(pills[:, None], V(0.62, 0.06, 0.05), a)
+        a = np.where(label[:, None], V(0.93, 0.92, 0.88), a)
+        cross = label & (((np.abs(c[:, 0]) < 0.004) & (np.abs(c[:, 1] + 0.005) < 0.016))
+                         | ((np.abs(c[:, 1] + 0.005) < 0.004) & (np.abs(c[:, 0]) < 0.016)))
+        return np.where(cross[:, None], V(0.7, 0.06, 0.05), a)
+    m.add(cylinder((0, 0.43, 0.0), 0.058, 0.07, axis=1, rr=0.012), mat((196, 104, 22), spec=1.6, rough=0.08, sss=0.6, tex=amber), 0)
+    m.add(cylinder((0, 0.515, 0.0), 0.06, 0.018, axis=1, rr=0.006), mat((240, 240, 236), spec=0.5, rough=0.35,
+                                                                        bump=(0.3, 300, 103)), 0)
+    for x, z in [(0.09, 0.05), (-0.08, 0.06)]:                       # two loose pills on the plinth
+        m.add(ellipsoid((x, 0.362, z), (0.012, 0.007, 0.008)), mat((176, 20, 18), spec=1.2, rough=0.15), 0)
+
     def overlay(ro, rd, t, obj):
-        lo, hi = V(-0.17, 0.365, -0.15), V(0.17, 0.72, 0.15)
+        lo, hi = V(-0.165, 0.357, -0.145), V(0.165, 0.68, 0.145)
         inv = 1.0 / np.where(np.abs(rd) < 1e-6, 1e-6, rd)
         t0 = (lo - ro) * inv
         t1 = (hi - ro) * inv
         tn = np.max(np.minimum(t0, t1), axis=-1)
         tf = np.min(np.maximum(t0, t1), axis=-1)
-        hitb = (tn < tf) & (tn > 0)
+        hitb = (tn < tf) & (tn > 0) & (~obj | (tn < t))
         p = ro + rd * tn[:, None]
-        e = 0.006
-        nearx = np.minimum(np.abs(p[:, 0] - lo[0]), np.abs(p[:, 0] - hi[0])) < e
-        neary = np.minimum(np.abs(p[:, 1] - lo[1]), np.abs(p[:, 1] - hi[1])) < e
-        nearz = np.minimum(np.abs(p[:, 2] - lo[2]), np.abs(p[:, 2] - hi[2])) < e
-        edges = ((nearx & neary) | (nearx & nearz) | (neary & nearz)) & hitb
-        streak = hitb & (np.abs((p[:, 0] + p[:, 1] * 0.6) - 0.12) < 0.025)
+        e = 0.005
+        nx = np.minimum(np.abs(p[:, 0] - lo[0]), np.abs(p[:, 0] - hi[0])) < e
+        ny = np.minimum(np.abs(p[:, 1] - lo[1]), np.abs(p[:, 1] - hi[1])) < e
+        nz = np.minimum(np.abs(p[:, 2] - lo[2]), np.abs(p[:, 2] - hi[2])) < e
+        edges = ((nx & ny) | (nx & nz) | (ny & nz)) & hitb
+        streak = hitb & (np.abs((p[:, 0] + p[:, 1] * 0.7) - 0.16) < 0.02)
+        streak2 = hitb & (np.abs((p[:, 0] + p[:, 1] * 0.7) - 0.22) < 0.007)
         rgba = np.zeros((len(ro), 4), np.float32)
-        rgba[hitb] = [0.75, 0.85, 0.9, 0.12]
-        rgba[streak] = [1, 1, 1, 0.35]
-        rgba[edges] = [0.85, 0.92, 0.95, 0.75]
+        rgba[hitb] = [0.78, 0.88, 0.92, 0.1]
+        rgba[streak | streak2] = [1, 1, 1, 0.3]
+        rgba[edges] = [0.82, 0.9, 0.94, 0.8]
         return rgba
     m.overlay = overlay
     return m
@@ -680,7 +771,7 @@ def unknown():
 
 
 MODELS = {
-    "173": (scp173, 1.1), "106": (scp106, 1.25), "096": (scp096, 1.55), "049": (scp049, 1.3),
+    "173": (scp173, 1.15), "106": (scp106, 1.25), "096": (scp096, 1.55), "049": (scp049, 1.3),
     "914": (scp914, 5.6), "131": (scp131, 1.1), "999": (scp999, 1.1), "500": (scp500, 1.1),
     "unknown": (unknown, 1.1),
 }

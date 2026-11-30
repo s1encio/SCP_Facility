@@ -22,7 +22,7 @@ signal breach_started(id: String)
 signal breach_ended(id: String)
 
 const BEHAVIOUR := {
-	"173": {"hostile": true, "speed": 9.0, "hp": 0, "rate": 1.0 / 700.0, "unseen": true},
+	"173": {"hostile": true, "speed": 9.0, "hp": 0, "rate": 1.0 / 700.0, "unseen": true, "draw": 1.62},
 	"106": {"hostile": true, "speed": 1.3, "hp": 30, "rate": 1.0 / 500.0, "walls": true, "draw": 1.76},
 	"096": {"hostile": true, "speed": 5.5, "hp": 0, "rate": 1.0 / 2400.0, "doors": true, "draw": 2.2},
 	"049": {"hostile": true, "speed": 1.6, "hp": 14, "rate": 1.0 / 1100.0, "draw": 1.83},
