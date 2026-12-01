@@ -102,6 +102,11 @@ You lay floors, raise walls, install doors and zone rooms, then keep the site ru
 
 ## Current features (v0.10)
 
+**v0.10.1: better looks**
+- **X-ray** rebuilt as a real film: soft tissue, organs and every bone group are separate density layers (rendered by `tools/gen_xray.py`) that add up on a dark radiograph; lungs with vessel markings, dense heart and liver shadows, cortical bone walls and marrow, skull with orbits and teeth, a hooped ribcage, vertebrae, pelvis, hands and feet. Broken long bones are drawn in two pieces, out of line until they're set; set bones show a metal plate and screws; bullets show as bright metal fragments
+- **Blood**: shaded splatter where people are shot or killed, glossy pools that spread under anyone bleeding out, and drip trails behind the wounded (`tools/gen_blood.py`). Janitors mop it up
+- **Helicopter** and **Mega Generator** are now 3D renders (`tools/gen_vehicles.py`); the helicopter's main and tail rotors spin and blur in game, with a shadow that grows as it climbs
+
 **New in v0.10: medicine, engineers, malfunctions, Ethics Committee**
 - **Medical system**: everyone has a skeleton and organs. Injuries sit on a body part: fractures, gunshot wounds, cuts, bruises, burns, internal organ damage
   - A broken leg makes them slow, a broken arm ruins a guard's aim and weakens a D-Class's punches; pain, blood loss and brain or heart damage knock people out; too little blood, or a destroyed heart or brain, kills

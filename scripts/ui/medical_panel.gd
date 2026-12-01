@@ -26,8 +26,8 @@ func _ready() -> void:
 	set_anchors_preset(Control.PRESET_CENTER)
 	offset_left = -520
 	offset_right = 520
-	offset_top = -330
-	offset_bottom = 330
+	offset_top = -380
+	offset_bottom = 380
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	visible = false
 	var v := VBoxContainer.new()

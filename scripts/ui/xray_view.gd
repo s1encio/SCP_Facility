@@ -1,48 +1,77 @@
 class_name XRayView
 extends Control
-## An X-ray of one person: skeleton and organs on a dark film, with damage marked.
-## Broken bones show a crack (displaced while untreated, splinted once set), damaged
-## organs glow red, wounds are marked on the body. Numbers match the injury list.
+## An X-ray of one person, built like a real film: the soft tissue, every organ and every
+## bone group are separate density layers (assets/xray/, made by tools/gen_xray.py) that
+## add up on a dark film. Damaged organs glow red; a broken long bone is drawn in two
+## pieces with a gap (knocked out of line until it's set); set bones get a metal plate and
+## screws; bullets show as bright metal fragments. Numbers match the injury list.
 ## Drawn front-on: the patient's left is on the viewer's right.
 
 const W := 300.0
 const H := 560.0
-const BONE := Color(0.78, 0.9, 1.0)
-const ORGAN := Color(0.55, 0.72, 0.9)
-const HURT := Color(1.0, 0.28, 0.2)
-const SET := Color(0.95, 0.8, 0.35)
+const HURT := Color(1.0, 0.25, 0.18)
+## Drawn this much larger than the film coordinates.
+const S := 1.18
 
-## Bone segments (viewer space, 300x560 box).
+## Long bones: [top, bottom] in the 300 x 560 film coordinates.
 const BONES := {
-	"l_humerus": [Vector2(194, 116), Vector2(206, 212)],
-	"l_forearm": [Vector2(206, 216), Vector2(212, 300)],
-	"r_humerus": [Vector2(106, 116), Vector2(94, 212)],
-	"r_forearm": [Vector2(94, 216), Vector2(88, 300)],
-	"l_femur": [Vector2(170, 330), Vector2(174, 438)],
-	"l_tibia": [Vector2(174, 444), Vector2(176, 534)],
-	"r_femur": [Vector2(130, 330), Vector2(126, 438)],
-	"r_tibia": [Vector2(126, 444), Vector2(124, 534)],
+	"l_humerus": [Vector2(192, 120), Vector2(205, 210)],
+	"l_forearm": [Vector2(206, 216), Vector2(212, 298)],
+	"r_humerus": [Vector2(108, 120), Vector2(95, 210)],
+	"r_forearm": [Vector2(94, 216), Vector2(88, 298)],
+	"l_femur": [Vector2(180, 336), Vector2(174, 436)],
+	"l_tibia": [Vector2(174, 450), Vector2(176, 530)],
+	"r_femur": [Vector2(120, 336), Vector2(126, 436)],
+	"r_tibia": [Vector2(126, 450), Vector2(124, 530)],
 }
-## Where an injury on each part is marked.
+## Where an injury on each other part is marked.
 const SPOT := {
-	"skull": Vector2(150, 44), "brain": Vector2(150, 52), "spine": Vector2(150, 250), "ribs": Vector2(122, 160),
-	"heart": Vector2(160, 168), "lung_l": Vector2(178, 150), "lung_r": Vector2(122, 150), "liver": Vector2(128, 222),
-	"stomach": Vector2(170, 226), "kidneys": Vector2(150, 262), "pelvis": Vector2(150, 312),
+	"skull": Vector2(160, 34), "brain": Vector2(150, 48), "spine": Vector2(150, 250), "ribs": Vector2(190, 150),
+	"heart": Vector2(158, 186), "lung_l": Vector2(178, 150), "lung_r": Vector2(122, 150), "liver": Vector2(128, 222),
+	"stomach": Vector2(172, 228), "kidneys": Vector2(150, 262), "pelvis": Vector2(178, 300),
 }
+const ORGANS := ["brain", "lung_l", "lung_r", "heart", "liver", "stomach", "kidneys"]
+const FLAT_BONES := ["skull", "spine", "ribs", "pelvis"]
+
+static var _tex := {}
 
 var person: Person
 var _t := 0.0
+var _film: Control
+var _marks: Control
 
 
 func _ready() -> void:
-	custom_minimum_size = Vector2(W, H)
+	custom_minimum_size = Vector2(W, H) * S
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_film = Control.new()
+	_film.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_film.set_anchors_preset(Control.PRESET_FULL_RECT)
+	var add := CanvasItemMaterial.new()
+	add.blend_mode = CanvasItemMaterial.BLEND_MODE_ADD
+	_film.material = add
+	_film.draw.connect(_draw_film)
+	add_child(_film)
+	_marks = Control.new()
+	_marks.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_marks.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_marks.draw.connect(_draw_marks)
+	add_child(_marks)
 
 
 func _process(delta: float) -> void:
 	_t += delta
 	if visible:
 		queue_redraw()
+		_film.queue_redraw()
+		_marks.queue_redraw()
+
+
+static func layer(name: String) -> Texture2D:
+	if not _tex.has(name):
+		var path := "res://assets/xray/%s.png" % name
+		_tex[name] = load(path) if ResourceLoader.exists(path) else null
+	return _tex[name]
 
 
 static func spot(part: String) -> Vector2:
@@ -52,243 +81,181 @@ static func spot(part: String) -> Vector2:
 	return SPOT.get(part, Vector2(150, 200))
 
 
-## Worst damage to the part itself: fractures for bones, internal damage for organs
-## (cuts, bruises and burns are marked on the body instead).
-func _worst(part: String) -> Dictionary:
+## Top-left of the film in film coordinates (each draw function scales by S first).
+func _origin() -> Vector2:
+	return ((size / S - Vector2(W, H)) * 0.5).floor()
+
+
+## Worst injury of one kind on a part.
+func _worst(part: String, kind: String) -> Dictionary:
 	var w := {}
 	if person == null:
 		return w
-	var kind := "fracture" if Medical.PARTS.get(part, {}).get("type", "") == "bone" else "organ"
 	for inj: Dictionary in person.injuries:
 		if inj["part"] == part and inj["kind"] == kind and (w.is_empty() or float(inj["sev"]) > float(w["sev"])):
 			w = inj
 	return w
 
 
-func _hurt_col(part: String, base: Color) -> Color:
-	var w := _worst(part)
-	if w.is_empty():
-		return base
-	var pulse := 0.75 + 0.25 * sin(_t * 5.0)
-	var c := SET if w["treated"] else HURT
-	return base.lerp(c, clampf(0.45 + float(w["sev"]) * 0.6, 0.0, 1.0) * (pulse if not w["treated"] else 1.0))
-
+# ---------------------------------------------------------------- the film (normal blend)
 
 func _draw() -> void:
-	var o := (size - Vector2(W, H)) * 0.5
-	draw_set_transform(o, 0.0, Vector2.ONE)
-	# Film: dark blue with a faint grid and scanlines
-	draw_rect(Rect2(Vector2.ZERO, Vector2(W, H)), Color(0.02, 0.045, 0.07))
-	for y in range(0, int(H), 28):
-		draw_line(Vector2(0, y), Vector2(W, y), Color(0.3, 0.5, 0.7, 0.06), 1.0)
-	for x in range(0, int(W), 28):
-		draw_line(Vector2(x, 0), Vector2(x, H), Color(0.3, 0.5, 0.7, 0.06), 1.0)
-	if person == null:
-		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
-		return
-	_draw_flesh()
-	_draw_organs()
-	_draw_skeleton()
-	_draw_wounds()
-	# Scan line sweeping down
-	var sy := fmod(_t * 90.0, H + 60.0) - 30.0
-	draw_rect(Rect2(Vector2(0, sy), Vector2(W, 3)), Color(0.5, 0.85, 1.0, 0.12))
-	draw_rect(Rect2(Vector2.ZERO, Vector2(W, H)), Color(0.6, 0.8, 1.0, 0.35), false, 1.0)
-	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
-
-
-## Soft tissue: a faint glow around the body.
-func _draw_flesh() -> void:
-	var c := Color(0.45, 0.65, 0.85, 0.09)
-	draw_circle(Vector2(150, 56), 40, c)
-	draw_rect(Rect2(Vector2(136, 90), Vector2(28, 22)), c)
-	var torso := PackedVector2Array([Vector2(92, 110), Vector2(208, 110), Vector2(214, 160), Vector2(204, 250),
-		Vector2(196, 300), Vector2(204, 335), Vector2(96, 335), Vector2(104, 300), Vector2(96, 250), Vector2(86, 160)])
-	draw_colored_polygon(torso, c)
-	for seg: Array in BONES.values():
-		draw_line(seg[0], seg[1], c, 30.0)
-	for x in [116.0, 184.0]:
-		draw_circle(Vector2(x if x < 150 else x, 120), 18, c)
-
-
-func _organ(part: String, pts: PackedVector2Array, base: Color) -> void:
-	var col := _hurt_col(part, base)
-	var fill := col
-	fill.a = 0.28 if _worst(part).is_empty() else 0.55
-	draw_colored_polygon(pts, fill)
-	var loop := pts.duplicate()
-	loop.append(pts[0])
-	draw_polyline(loop, Color(col, 0.7), 1.2, true)
-
-
-static func _ellipse(c: Vector2, r: Vector2, n: int = 18, rot: float = 0.0) -> PackedVector2Array:
-	var out := PackedVector2Array()
-	for i in n:
-		var a := TAU * i / n
-		out.append(c + Vector2(cos(a) * r.x, sin(a) * r.y).rotated(rot))
-	return out
-
-
-func _draw_organs() -> void:
-	_organ("brain", _ellipse(Vector2(150, 50), Vector2(24, 19)), Color(0.75, 0.7, 0.85))
-	_organ("lung_r", PackedVector2Array([Vector2(140, 122), Vector2(118, 126), Vector2(104, 150), Vector2(102, 192),
-		Vector2(112, 204), Vector2(138, 196), Vector2(142, 150)]), ORGAN)
-	_organ("lung_l", PackedVector2Array([Vector2(160, 122), Vector2(182, 126), Vector2(196, 150), Vector2(198, 192),
-		Vector2(188, 204), Vector2(166, 198), Vector2(170, 178), Vector2(158, 150)]), ORGAN)
-	_organ("heart", _ellipse(Vector2(160, 172), Vector2(15, 19), 16, -0.5), Color(0.85, 0.55, 0.6))
-	_organ("liver", PackedVector2Array([Vector2(104, 208), Vector2(150, 206), Vector2(158, 214), Vector2(140, 236),
-		Vector2(112, 240), Vector2(102, 226)]), Color(0.7, 0.55, 0.5))
-	_organ("stomach", _ellipse(Vector2(170, 226), Vector2(18, 13), 16, 0.4), Color(0.75, 0.65, 0.55))
-	_organ("kidneys", _ellipse(Vector2(130, 262), Vector2(8, 13)), Color(0.75, 0.55, 0.55))
-	_organ("kidneys", _ellipse(Vector2(170, 262), Vector2(8, 13)), Color(0.75, 0.55, 0.55))
-	# Intestines: a loose coil, no injuries of their own (counted as stomach)
-	var col := Color(ORGAN, 0.18)
-	for k in 4:
-		draw_arc(Vector2(150, 272 + k * 6), 30 - k * 3, PI * 0.1, PI * 0.9 + k * 0.1, 16, col, 3.0, true)
-
-
-## A bone as a glowing line: wide soft pass, then a bright core.
-func _bone_line(a: Vector2, b: Vector2, wpx: float, col: Color) -> void:
-	draw_line(a, b, Color(col, 0.18), wpx + 6.0, true)
-	draw_line(a, b, Color(col, 0.85), wpx, true)
-	draw_circle(a, wpx * 0.75, Color(col, 0.85))
-	draw_circle(b, wpx * 0.75, Color(col, 0.85))
-
-
-func _long_bone(part: String, wpx: float, twin: bool = false) -> void:
-	var seg: Array = BONES[part]
-	var a: Vector2 = seg[0]
-	var b: Vector2 = seg[1]
-	var col := _hurt_col(part, BONE)
-	var fr := Medical.has_fracture(person, part)
-	var lines: Array = [[a, b]]
-	if twin:
-		var n := (b - a).normalized().orthogonal() * 3.5
-		lines = [[a + n, b + n], [a - n, b - n]]
-	for ln: Array in lines:
-		var p0: Vector2 = ln[0]
-		var p1: Vector2 = ln[1]
-		if fr.is_empty():
-			_bone_line(p0, p1, wpx * (0.6 if twin else 1.0), col)
-			continue
-		# Broken in the middle: a gap and, while untreated, the lower half knocked out of line
-		var mid := p0.lerp(p1, 0.52)
-		var dir := (p1 - p0).normalized()
-		var shift := Vector2.ZERO if fr["treated"] else dir.orthogonal() * 5.0 * float(fr["sev"])
-		_bone_line(p0, mid - dir * 3.0, wpx * (0.6 if twin else 1.0), col)
-		_bone_line(mid + dir * 3.0 + shift, p1 + shift * 0.5, wpx * (0.6 if twin else 1.0), col)
-		var crack := PackedVector2Array()
-		for k in 5:
-			crack.append(mid + dir * (-3.0 + k * 1.5) + dir.orthogonal() * (4.0 if k % 2 == 0 else -4.0))
-		draw_polyline(crack, Color(1, 0.9, 0.85, 0.9), 1.2, true)
-	if not fr.is_empty() and fr["treated"]:
-		# Splint: two straps across the break
-		var mid2 := a.lerp(b, 0.52)
-		var d2 := (b - a).normalized()
-		for s in [-9.0, 9.0]:
-			var c: Vector2 = mid2 + d2 * s
-			draw_line(c - d2.orthogonal() * 9.0, c + d2.orthogonal() * 9.0, Color(SET, 0.9), 3.0)
-
-
-func _draw_skeleton() -> void:
-	# Skull and jaw
-	var sc := _hurt_col("skull", BONE)
-	draw_arc(Vector2(150, 54), 30, 0, TAU, 40, Color(sc, 0.2), 9.0, true)
-	draw_arc(Vector2(150, 54), 30, 0, TAU, 40, Color(sc, 0.9), 3.0, true)
-	draw_circle(Vector2(139, 60), 6, Color(0.02, 0.045, 0.07))
-	draw_circle(Vector2(161, 60), 6, Color(0.02, 0.045, 0.07))
-	draw_arc(Vector2(139, 60), 6, 0, TAU, 16, Color(sc, 0.6), 1.2, true)
-	draw_arc(Vector2(161, 60), 6, 0, TAU, 16, Color(sc, 0.6), 1.2, true)
-	draw_arc(Vector2(150, 76), 16, 0.15, PI - 0.15, 16, Color(sc, 0.85), 3.0, true)
-	for k in 6:
-		draw_line(Vector2(140 + k * 4, 82), Vector2(140 + k * 4, 86), Color(sc, 0.7), 1.5)
-	if not Medical.has_fracture(person, "skull").is_empty():
-		draw_polyline(PackedVector2Array([Vector2(160, 26), Vector2(156, 34), Vector2(163, 40), Vector2(158, 48)]),
-			Color(1, 0.9, 0.85), 1.4, true)
-	# Spine: vertebrae from the neck to the pelvis
-	var spc := _hurt_col("spine", BONE)
-	var broken_spine := not Medical.has_fracture(person, "spine").is_empty()
-	for k in 22:
-		var y := 94.0 + k * 9.6
-		var wv := 7.0 + minf(k, 14) * 0.25
-		var off := 4.0 if broken_spine and k > 15 and not Medical.has_fracture(person, "spine")["treated"] else 0.0
-		draw_rect(Rect2(Vector2(150 - wv * 0.5 + off, y), Vector2(wv, 6.5)), Color(spc, 0.85))
-	# Collarbones and shoulder blades
-	draw_line(Vector2(150, 110), Vector2(108, 112), Color(BONE, 0.85), 3.5, true)
-	draw_line(Vector2(150, 110), Vector2(192, 112), Color(BONE, 0.85), 3.5, true)
-	draw_circle(Vector2(106, 116), 7, Color(BONE, 0.8))
-	draw_circle(Vector2(194, 116), 7, Color(BONE, 0.8))
-	# Ribs: six pairs curving round from the spine, and the sternum
-	var rc := _hurt_col("ribs", BONE)
-	var broken_ribs := Medical.has_fracture(person, "ribs")
-	for k in 7:
-		var y := 122.0 + k * 13.0
-		var span := 40.0 + sin(PI * (k + 1) / 8.0) * 16.0
-		for side in [-1.0, 1.0]:
-			var pts := PackedVector2Array()
-			for s in 9:
-				var u := s / 8.0
-				pts.append(Vector2(150 + side * (6 + span * sin(u * PI * 0.62)), y - 4 + u * u * 22.0 - sin(u * PI) * 8.0))
-			var rib_col := rc
-			if not broken_ribs.is_empty() and k == 3 and side > 0:
-				# The cracked rib
-				rib_col = HURT if not broken_ribs["treated"] else SET
-				draw_polyline(pts.slice(0, 5), Color(rib_col, 0.9), 2.6, true)
-				draw_polyline(pts.slice(5), Color(rib_col, 0.9), 2.6, true)
-				continue
-			draw_polyline(pts, Color(rib_col, 0.18), 6.0, true)
-			draw_polyline(pts, Color(rib_col, 0.85), 2.4, true)
-	draw_line(Vector2(150, 118), Vector2(150, 200), Color(rc, 0.85), 5.0, true)
-	# Pelvis
-	var pc := _hurt_col("pelvis", BONE)
-	var pelvis := PackedVector2Array([Vector2(150, 292), Vector2(176, 286), Vector2(196, 296), Vector2(190, 318),
-		Vector2(172, 330), Vector2(160, 322), Vector2(150, 330), Vector2(140, 322), Vector2(128, 330), Vector2(110, 318),
-		Vector2(104, 296), Vector2(124, 286)])
-	draw_colored_polygon(pelvis, Color(pc, 0.35))
-	var loop := pelvis.duplicate()
-	loop.append(pelvis[0])
-	draw_polyline(loop, Color(pc, 0.9), 2.4, true)
-	draw_circle(Vector2(130, 312), 8, Color(0.02, 0.045, 0.07))
-	draw_circle(Vector2(170, 312), 8, Color(0.02, 0.045, 0.07))
-	if not Medical.has_fracture(person, "pelvis").is_empty():
-		draw_polyline(PackedVector2Array([Vector2(180, 292), Vector2(176, 300), Vector2(184, 306)]), Color(1, 0.9, 0.85), 1.4)
-	# Limbs
-	for part in ["l_humerus", "r_humerus", "l_femur", "r_femur"]:
-		_long_bone(part, 5.0 if part.ends_with("femur") else 4.2)
-	for part in ["l_forearm", "r_forearm", "l_tibia", "r_tibia"]:
-		_long_bone(part, 4.0, true)
-	# Hands and feet: a few small bones
-	for side in [-1.0, 1.0]:
-		var wrist := Vector2(150 + side * 62, 302)
-		for f in 4:
-			var tip := wrist + Vector2(side * (f - 1.5) * 4.0, 26 + (2 - absf(f - 1.5)) * 4.0)
-			draw_line(wrist, tip, Color(BONE, 0.7), 1.6, true)
-		var ankle := Vector2(150 + side * 26, 536)
-		draw_line(ankle, ankle + Vector2(-side * 2, 12), Color(BONE, 0.8), 4.0, true)
-		draw_line(ankle + Vector2(0, 10), ankle + Vector2(side * 14, 14), Color(BONE, 0.7), 3.0, true)
-
-
-## Wounds on the body, numbered like the list beside the film.
-func _draw_wounds() -> void:
+	draw_set_transform(Vector2.ZERO, 0.0, Vector2(S, S))
+	var o := _origin()
+	draw_rect(Rect2(o, Vector2(W, H)), Color(0.015, 0.03, 0.045))
+	# Faint light-box glow toward the middle
+	for k in 10:
+		draw_rect(Rect2(o + Vector2(k * 6, k * 9), Vector2(W - k * 12, H - k * 18)), Color(0.12, 0.2, 0.26, 0.006 * (10 - k)))
+	draw_rect(Rect2(o, Vector2(W, H)), Color(0.55, 0.75, 0.9, 0.35), false, 1.0)
+	# Film markers: side letters and a scale bar, like a real radiograph
 	var font := ThemeDB.fallback_font
+	draw_string(font, o + Vector2(W - 22, 22), "L", HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color(0.8, 0.9, 1.0, 0.7))
+	draw_string(font, o + Vector2(10, 22), "R", HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color(0.8, 0.9, 1.0, 0.7))
+	for k in 6:
+		draw_line(o + Vector2(12, H - 60 + k * 8), o + Vector2(18 if k % 5 else 22, H - 60 + k * 8), Color(0.7, 0.85, 1.0, 0.5), 1.0)
+
+
+# ---------------------------------------------------------------- the film (additive)
+
+func _layer_rect(tex: Texture2D, col: Color, shift: Vector2 = Vector2.ZERO) -> void:
+	_film.draw_texture_rect(tex, Rect2(_origin() + shift, Vector2(W, H)), false, col)
+
+
+## Draws only rows y0..y1 (film coordinates) of a layer, moved by shift.
+func _layer_part(tex: Texture2D, y0: float, y1: float, col: Color, shift: Vector2) -> void:
+	var k := tex.get_height() / H
+	_film.draw_texture_rect_region(tex, Rect2(_origin() + Vector2(0, y0) + shift, Vector2(W, y1 - y0)),
+		Rect2(0, y0 * k, tex.get_width(), (y1 - y0) * k), col)
+
+
+func _draw_film() -> void:
+	if person == null:
+		return
+	_film.draw_set_transform(Vector2.ZERO, 0.0, Vector2(S, S))
+	var pulse := 0.75 + 0.25 * sin(_t * 5.0)
+	var bone_col := Color(0.86, 0.94, 1.0)
+	var fl := layer("flesh")
+	if fl:
+		_layer_rect(fl, Color(0.42, 0.6, 0.72))
+	for organ: String in ORGANS:
+		var tex := layer("organ_" + organ)
+		if tex == null:
+			continue
+		var w := _worst(organ, "organ")
+		var c := Color(0.55, 0.72, 0.85)
+		if not w.is_empty():
+			var k := clampf(0.5 + float(w["sev"]), 0.0, 1.4)
+			c = Color(HURT.r * k * 1.6, HURT.g * k, HURT.b * k) * (pulse if not w["treated"] else 0.8)
+			_layer_rect(tex, c)          # twice: damaged organs stand out
+		_layer_rect(tex, c)
+	for part: String in FLAT_BONES:
+		var tex := layer("bone_" + part)
+		if tex:
+			_layer_rect(tex, bone_col)
+	for part: String in BONES:
+		var tex := layer("bone_" + part)
+		if tex == null:
+			continue
+		var fr := _worst(part, "fracture")
+		if fr.is_empty():
+			_layer_rect(tex, bone_col)
+			continue
+		# Broken: two pieces with a gap; out of line until a doctor sets it
+		var seg: Array = BONES[part]
+		var a: Vector2 = seg[0]
+		var b: Vector2 = seg[1]
+		var mid := a.lerp(b, 0.5).y
+		var shift := Vector2.ZERO
+		if not fr["treated"]:
+			var side := 1.0 if (b - a).x >= 0.0 else -1.0
+			shift = Vector2(side * (3.0 + 6.0 * float(fr["sev"])), 1.5 + 3.0 * float(fr["sev"]))
+		_layer_part(tex, 0.0, mid - 0.5, bone_col, Vector2.ZERO)
+		_layer_part(tex, mid + 1.0, H, bone_col, shift + Vector2(0, 1.5))
+	# Bullets and their fragments: bright metal
 	var n := 0
 	for inj: Dictionary in person.injuries:
 		n += 1
-		var at := spot(String(inj["part"])) + Vector2(((n * 7) % 9) - 4, ((n * 5) % 7) - 3)
+		if inj["kind"] != "gunshot":
+			continue
+		var at := _origin() + _wound_at(inj, n)
+		var rng := RandomNumberGenerator.new()
+		rng.seed = n * 977 + int(float(inj["sev"]) * 1000)
+		var slug := PackedVector2Array()
+		for k in 8:
+			slug.append(at + Vector2.from_angle(TAU * k / 8.0) * rng.randf_range(2.8, 4.6) * Vector2(1.0, 1.4))
+		_film.draw_circle(at, 9.0, Color(0.25, 0.3, 0.35))
+		_film.draw_colored_polygon(slug, Color(1, 1, 1))
+		_film.draw_colored_polygon(slug, Color(1, 1, 1))
+		for k in 5 + int(float(inj["sev"]) * 6):
+			var d := Vector2.from_angle(rng.randf() * TAU) * rng.randf_range(4.0, 12.0)
+			_film.draw_circle(at + d, rng.randf_range(0.6, 1.2), Color(0.9, 0.95, 1.0))
+
+
+## Where a wound is marked (slightly spread out so tags don't overlap).
+func _wound_at(inj: Dictionary, n: int) -> Vector2:
+	return spot(String(inj["part"])) + Vector2(((n * 7) % 9) - 4, ((n * 5) % 7) - 3)
+
+
+# ---------------------------------------------------------------- marks (normal blend)
+
+func _draw_marks() -> void:
+	if person == null:
+		return
+	_marks.draw_set_transform(Vector2.ZERO, 0.0, Vector2(S, S))
+	var o := _origin()
+	var font := ThemeDB.fallback_font
+	var pulse := 0.6 + 0.4 * sin(_t * 5.0)
+	# Fractures: a red halo at the break; a plate and screws once set
+	for inj: Dictionary in person.injuries:
+		if inj["kind"] != "fracture":
+			continue
+		var part := String(inj["part"])
+		var at := o + spot(part)
+		if inj["treated"]:
+			if BONES.has(part):
+				var seg: Array = BONES[part]
+				var dir := (Vector2(seg[1]) - Vector2(seg[0])).normalized()
+				var c := o + Vector2(seg[0]).lerp(Vector2(seg[1]), 0.5)
+				_marks.draw_line(c - dir * 18.0, c + dir * 18.0, Color(0.92, 0.96, 1.0), 3.2)
+				for k in [-14.0, -7.0, 7.0, 14.0]:
+					var sp: Vector2 = c + dir * k
+					_marks.draw_line(sp - dir.orthogonal() * 5.0, sp + dir.orthogonal() * 5.0, Color(1, 1, 1), 1.6)
+			else:
+				_marks.draw_arc(at, 10.0, 0, TAU, 24, Color(0.95, 0.8, 0.35, 0.8), 1.5, true)
+		else:
+			for r in [16.0, 11.0, 7.0]:
+				_marks.draw_circle(at, r, Color(HURT, 0.09 * pulse))
+			if not BONES.has(part):
+				# Crack line on a flat bone
+				var crack := PackedVector2Array()
+				for k in 6:
+					crack.append(at + Vector2(-8.0 + k * 3.2, (4.0 if k % 2 == 0 else -4.0)))
+				_marks.draw_polyline(crack, Color(1.0, 0.35, 0.25, 0.95), 1.6, true)
+	# Wounds on soft tissue, then numbered tags for every injury
+	var n := 0
+	for inj: Dictionary in person.injuries:
+		n += 1
+		var at := o + _wound_at(inj, n)
 		var sev := float(inj["sev"])
-		var col := HURT if not inj["treated"] else SET
+		var col := HURT if not inj["treated"] else Color(0.95, 0.8, 0.35)
 		match String(inj["kind"]):
 			"gunshot":
-				draw_circle(at, 3.5, col)
-				draw_arc(at, 7.0 + sev * 4.0, 0, TAU, 20, Color(col, 0.6), 1.4, true)
+				_marks.draw_arc(at, 7.0 + sev * 4.0, 0, TAU, 20, Color(col, 0.7), 1.2, true)
 			"laceration":
-				draw_line(at - Vector2(7, -5), at + Vector2(7, -5), col, 2.4, true)
+				_marks.draw_line(at + Vector2(-8, 4), at + Vector2(8, -4), Color(col, 0.85), 2.0, true)
+				for k in 4:
+					var p: Vector2 = at + Vector2(-6 + k * 4, 3 - k * 2)
+					_marks.draw_line(p + Vector2(-1.5, -2), p + Vector2(1.5, 2), Color(col, 0.7), 1.0)
 			"burn":
-				draw_circle(at, 7.0 + sev * 6.0, Color(1.0, 0.55, 0.15, 0.35 if not inj["treated"] else 0.2))
+				_marks.draw_circle(at, 8.0 + sev * 7.0, Color(1.0, 0.55, 0.15, 0.22 * (pulse if not inj["treated"] else 0.6)))
 			"bruise":
-				draw_circle(at, 6.0 + sev * 5.0, Color(0.6, 0.35, 0.8, 0.35))
-		# Number tag
-		var tag := at + Vector2(12, -10)
-		draw_circle(tag, 7.5, Color(0, 0, 0, 0.75))
-		draw_arc(tag, 7.5, 0, TAU, 16, col, 1.2, true)
-		draw_string(font, tag + Vector2(-3.5 if n < 10 else -7.0, 4.5), str(n), HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color.WHITE)
+				_marks.draw_circle(at, 6.0 + sev * 6.0, Color(0.65, 0.4, 0.95, 0.22))
+		var tag := at + Vector2(13, -11)
+		_marks.draw_line(at, tag, Color(col, 0.6), 1.0)
+		_marks.draw_circle(tag, 8.0, Color(0, 0, 0, 0.8))
+		_marks.draw_arc(tag, 8.0, 0, TAU, 18, col, 1.4, true)
+		_marks.draw_string(font, tag + Vector2(-3.6 if n < 10 else -7.0, 4.6), str(n), HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color.WHITE)
+	# Scan line sweeping down the film
+	var sy := fmod(_t * 90.0, H + 60.0) - 30.0
+	if sy > 0.0 and sy < H - 3.0:
+		_marks.draw_rect(Rect2(o + Vector2(0, sy), Vector2(W, 2)), Color(0.55, 0.85, 1.0, 0.1))

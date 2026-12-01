@@ -30,7 +30,9 @@ var _tex := {}
 var _goal := {}                       ## person id -> {"activity", "duration", "look", "job"}
 var _jobs := {}                       ## person id -> running repair/treatment job (finishes when their wait runs out)
 var dirt := {}                        ## level -> {cell index: 0..1}
-var _blood := []                      ## [{level, pos, r, seed}]
+var _blood := []                      ## [{level, pos, r, seed, kind: "splat"|"drop"}]
+var _drip_t := {}                     ## person id -> seconds to the next drip
+static var _blood_tex := {}
 var _shots := []                      ## [{level, from, to, t}]
 const ROGUE_DOORS := [Defs.Door.STANDARD, Defs.Door.KEYCARD, Defs.Door.SECURITY]
 const SIGHT := 8.0
@@ -195,11 +197,23 @@ func random_of(role: int) -> Person:
 
 func kill(p: Person, msg: String) -> void:
 	died.emit(p)
-	_blood.append({"level": p.level, "pos": p.pos, "r": _rng.randf_range(0.3, 0.45), "seed": _rng.randi()})
-	if _blood.size() > 80:
-		_blood.pop_front()
+	add_blood(p.level, p.pos, "splat", _rng.randf_range(0.75, 1.0))
 	remove(p)
 	alert.emit(msg)
+
+
+## A blood decal on the floor. kind: "splat" (a kill or a hit) or "drop" (a drip).
+func add_blood(level: int, pos: Vector2, kind: String, r: float) -> void:
+	_blood.append({"level": level, "pos": pos, "r": r, "seed": _rng.randi(), "kind": kind})
+	if _blood.size() > 220:
+		_blood.pop_front()
+
+
+static func blood_tex(name: String) -> Texture2D:
+	if not _blood_tex.has(name):
+		var path := "res://assets/fx/%s.png" % name
+		_blood_tex[name] = load(path) if ResourceLoader.exists(path) else null
+	return _blood_tex[name]
 
 
 func go_rogue(p: Person) -> void:
@@ -307,6 +321,9 @@ func _arrive(p: Person) -> void:
 				var q := p.cell() + Vector2i(dx, dy)
 				if f.in_bounds(q):
 					d.erase(f.idx(q))
+		# Mop up blood too
+		_blood = _blood.filter(func(bl: Dictionary) -> bool:
+			return int(bl["level"]) != p.level or Vector2(bl["pos"]).distance_to(p.pos) > float(r) + 0.8)
 	_goal.erase(p.id)
 
 
@@ -779,6 +796,13 @@ func _update_person(p: Person, delta: float) -> void:
 			kill(p, "%s died of their injuries" % p.name)
 			return
 	p.melee_cd = maxf(0.0, p.melee_cd - delta)
+	if p.moving and delta > 0.0 and Medical.bleeding(p) > 0.0:
+		var dt := float(_drip_t.get(p.id, 0.0)) - delta
+		if dt <= 0.0:
+			dt = clampf(0.03 / Medical.bleeding(p), 0.4, 3.0)
+			add_blood(p.level, p.pos + Vector2(_rng.randf_range(-0.15, 0.15), _rng.randf_range(0.0, 0.2)), "drop",
+				_rng.randf_range(0.8, 1.3))
+		_drip_t[p.id] = dt
 	if p.is_downed():
 		# Collapsed: lies where they fell until a doctor gets to them
 		p.path.clear()
@@ -897,6 +921,7 @@ func hit(q: Person, by: Person, how: String) -> void:
 			Medical.random_injury(q, kind, sev, _rng, region)
 		"gunshot":
 			Medical.random_injury(q, "gunshot", _rng.randf_range(0.3, 0.85), _rng)
+			add_blood(q.level, q.pos, "splat", _rng.randf_range(0.35, 0.55))
 		"baton":
 			Medical.random_injury(q, "bruise" if _rng.randf() < 0.75 else "fracture", _rng.randf_range(0.2, 0.5) * lerpf(0.4, 1.0, strength), _rng)
 	if Medical.is_dead(q):
@@ -1143,18 +1168,19 @@ func _draw() -> void:
 			draw_set_transform(pos, hx * 3.0, Vector2(1.0, 0.6))
 			draw_circle(Vector2.ZERO, t * (0.16 + 0.12 * hy), Color(0.22, 0.17, 0.1, 0.3 * v))
 		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
-	# Blood where someone was shot
+	# Blood: splatter where people were hurt or killed, drips where the wounded walked
 	for bl: Dictionary in _blood:
 		if int(bl["level"]) != lvl:
 			continue
+		var seed_i := int(bl["seed"])
+		var kind := String(bl.get("kind", "splat"))
+		var tex := blood_tex("blood_%s_%d" % [kind, seed_i % (3 if kind == "drop" else 4)])
+		var bsz := float(bl["r"]) * t * (2.4 if kind == "splat" else 0.55)
 		var bc := Vector2(bl["pos"]) * t
-		var br := float(bl["r"]) * t
-		var bseed := int(bl["seed"])
-		draw_circle(bc, br, Color(0.35, 0.03, 0.03, 0.85))
-		for k in 6:
-			var ang := float((bseed >> k) & 63) / 63.0 * TAU
-			var dd := br * (0.7 + float((bseed >> (k + 6)) & 15) / 15.0 * 0.6)
-			draw_circle(bc + Vector2.from_angle(ang) * dd, br * 0.25, Color(0.32, 0.02, 0.02, 0.8))
+		if tex:
+			draw_set_transform(bc, float(seed_i % 628) / 100.0, Vector2.ONE)
+			draw_texture_rect(tex, Rect2(-Vector2(bsz, bsz) / 2.0, Vector2(bsz, bsz)), false)
+	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 	# Wet floor where the janitor mopped
 	for wspot: Dictionary in _wet:
 		if int(wspot["level"]) != lvl:
@@ -1185,11 +1211,14 @@ func _draw() -> void:
 		var downed := p.is_downed()
 		if (downed or p.is_resting()) and not p.moving and p.path.is_empty():
 			# Lying down: in a medical bed, or collapsed on the floor
-			if downed and Medical.bleeding(p) > 0.0:
-				var pool := clampf((1.0 - p.blood) * 1.6, 0.25, 0.75)
-				draw_set_transform(ground + Vector2(t * 0.05, -t * 0.05), 0.3, Vector2(1.0, 0.55))
-				draw_circle(Vector2.ZERO, t * pool, Color(0.4, 0.03, 0.03, 0.85))
-				draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+			if downed and (Medical.bleeding(p) > 0.0 or p.blood < 0.8):
+				# A pool that spreads as they lose blood
+				var pool := clampf((1.0 - p.blood) * 3.4, 0.8, 2.6) * t
+				var ptex := blood_tex("blood_pool_%d" % (p.id % 4))
+				if ptex:
+					draw_set_transform(ground + Vector2(t * 0.3, t * 0.05), float(p.id % 7), Vector2(1.0, 0.8))
+					draw_texture_rect(ptex, Rect2(-Vector2(pool, pool) / 2.0, Vector2(pool, pool)), false)
+					draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 			var lie := ground + Vector2(t * 0.38, -t * 0.12)
 			draw_set_transform(lie, -PI / 2.0 if not downed else -PI / 2.0 + 0.25, Vector2.ONE)
 			var tex0 := _sprite(p, "s")

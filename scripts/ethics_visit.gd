@@ -413,51 +413,63 @@ func _draw() -> void:
 	_draw_heli(pos, height, heading, t)
 
 
+const HELI_SIZE := 6.4         ## tiles across the helicopter sprite (rotor mast in the middle)
+static var _heli_tex: Texture2D
+
+
 func _draw_heli(at: Vector2, height: float, heading: float, t: float) -> void:
-	var scale := 1.0 + height * 0.35
-	# Shadow on the ground, further off the higher it is
-	var sh := at + Vector2(t * 0.6, t * 0.9) * (0.25 + height * 3.0)
-	draw_set_transform(sh, heading, Vector2(scale, scale) * (1.0 - height * 0.2))
-	_heli_shape(t, Color(0, 0, 0, 0.35 * (1.0 - height * 0.5)), true)
+	if _heli_tex == null and ResourceLoader.exists("res://assets/fx/helicopter.png"):
+		_heli_tex = load("res://assets/fx/helicopter.png")
+	var scale := 1.0 + height * 0.3
+	var sz := HELI_SIZE * t
+	# Shadow on the ground: further off and fainter the higher it is
+	var sh := at + Vector2(t * 0.7, t * 1.0) * (0.3 + height * 3.0)
+	draw_set_transform(sh, heading, Vector2(scale, scale) * (1.0 - height * 0.15))
+	if _heli_tex:
+		draw_texture_rect(_heli_tex, Rect2(-Vector2(sz, sz) / 2.0, Vector2(sz, sz)), false, Color(0, 0, 0, 0.4 * (1.0 - height * 0.5)))
+	_draw_rotor(t, true, 0.4 * (1.0 - height * 0.5))
+	# The machine itself
 	draw_set_transform(at - Vector2(0, height * t * 1.5), heading, Vector2(scale, scale))
-	_heli_shape(t, Color.WHITE, false)
+	if _heli_tex:
+		draw_texture_rect(_heli_tex, Rect2(-Vector2(sz, sz) / 2.0, Vector2(sz, sz)), false)
+	_draw_rotor(t, false, 1.0)
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 
-## Top-down utility helicopter, nose to the right. shadow: one flat colour.
-func _heli_shape(t: float, tint: Color, shadow: bool) -> void:
-	var body := Color(0.16, 0.18, 0.2) if not shadow else tint
-	var light := Color(0.3, 0.33, 0.36) if not shadow else tint
-	# Tail boom, tail fin and tail rotor
-	draw_rect(Rect2(Vector2(-t * 3.2, -t * 0.16), Vector2(t * 2.4, t * 0.32)), body)
-	draw_rect(Rect2(Vector2(-t * 3.35, -t * 0.55), Vector2(t * 0.3, t * 1.1)), body)
-	if not shadow:
-		var tr := _rotor * 1.7
-		for k in 2:
-			var d := Vector2.from_angle(tr + k * PI * 0.5) * t * 0.42
-			draw_line(Vector2(-t * 3.2, -t * 0.62) - d * 0.0 + Vector2(0, 0), Vector2(-t * 3.2, -t * 0.62) + d,
-				Color(0.08, 0.08, 0.09, 0.8), 2.0)
-	# Fuselage
-	var hull := PackedVector2Array([Vector2(-t * 1.0, -t * 0.62), Vector2(t * 0.8, -t * 0.7), Vector2(t * 1.45, -t * 0.4),
-		Vector2(t * 1.6, 0), Vector2(t * 1.45, t * 0.4), Vector2(t * 0.8, t * 0.7), Vector2(-t * 1.0, t * 0.62),
-		Vector2(-t * 1.3, 0)])
-	draw_colored_polygon(hull, body)
-	if not shadow:
-		# Roof panel, white Foundation stripe, cockpit glass, skids
-		draw_rect(Rect2(Vector2(-t * 0.7, -t * 0.32), Vector2(t * 1.2, t * 0.64)), light)
-		draw_rect(Rect2(Vector2(-t * 0.95, -t * 0.66), Vector2(t * 0.22, t * 1.32)), Color(0.85, 0.85, 0.82))
-		var glass := PackedVector2Array([Vector2(t * 0.85, -t * 0.55), Vector2(t * 1.38, -t * 0.32), Vector2(t * 1.5, 0),
-			Vector2(t * 1.38, t * 0.32), Vector2(t * 0.85, t * 0.55)])
-		draw_colored_polygon(glass, Color(0.35, 0.55, 0.7))
-		draw_line(Vector2(t * 1.0, -t * 0.35), Vector2(t * 1.3, -t * 0.12), Color(0.8, 0.9, 1.0, 0.6), 2.0)
-		for s in [-1.0, 1.0]:
-			draw_line(Vector2(-t * 0.8, s * t * 0.82), Vector2(t * 1.1, s * t * 0.82), Color(0.1, 0.1, 0.11), 3.0)
-		# Main rotor: blurred disc when spinning fast, four blades on top
-		var blur := clampf(_spin, 0.0, 1.0)
-		draw_circle(Vector2(t * 0.1, 0), t * 2.3, Color(0.1, 0.1, 0.11, 0.12 * blur))
+## Main rotor (four long blades, blurred into a disc when spinning fast) and tail rotor.
+func _draw_rotor(t: float, shadow: bool, alpha: float) -> void:
+	var blur := clampf(_spin, 0.0, 1.0)
+	var r := t * 2.55
+	var hub := Vector2.ZERO
+	if blur > 0.1:
+		# Motion blur: a faint disc with a brighter ring where the blade tips are
 		for k in 4:
-			var d := Vector2.from_angle(_rotor + k * PI * 0.5)
-			draw_line(Vector2(t * 0.1, 0), Vector2(t * 0.1, 0) + d * t * 2.3, Color(0.07, 0.07, 0.08, 0.95 - 0.5 * blur), 4.0)
-		draw_circle(Vector2(t * 0.1, 0), t * 0.16, Color(0.4, 0.4, 0.42))
-	else:
-		draw_circle(Vector2(t * 0.1, 0), t * 2.2, Color(tint, tint.a * 0.25))
+			draw_circle(hub, r * (1.0 - k * 0.22), Color(0, 0, 0, 0.07 * blur * alpha) if shadow else Color(0.08, 0.09, 0.1, 0.09 * blur * alpha))
+		if not shadow:
+			draw_arc(hub, r * 0.97, 0, TAU, 64, Color(0.85, 0.85, 0.8, 0.12 * blur), 2.0, true)
+	for k in 4:
+		var a := _rotor + k * PI * 0.5
+		var d := Vector2.from_angle(a)
+		var n := d.orthogonal()
+		# Smear each blade over a short arc when it's turning fast
+		for s in (3 if blur > 0.3 else 1):
+			var a2 := a - s * 0.09 * blur
+			var d2 := Vector2.from_angle(a2)
+			var n2 := d2.orthogonal()
+			var fade := (1.0 - 0.55 * blur) / (1.0 + s * 1.5)
+			var blade := PackedVector2Array([hub + n2 * t * 0.14, hub + d2 * r + n2 * t * 0.11, hub + d2 * r - n2 * t * 0.11,
+				hub - n2 * t * 0.14])
+			draw_colored_polygon(blade, Color(0, 0, 0, alpha * fade * 0.8) if shadow else Color(0.1, 0.1, 0.11, fade))
+			if not shadow and s == 0:
+				draw_line(hub + d2 * r * 0.88 + n2 * t * 0.07, hub + d2 * r * 0.88 - n2 * t * 0.07, Color(0.9, 0.9, 0.85, fade), 3.0)
+		if not shadow:
+			draw_line(hub + d * t * 0.25 + n * t * 0.05, hub + d * r * 0.85 + n * t * 0.05, Color(0.4, 0.42, 0.45, 0.4 * (1.0 - blur)), 1.0)
+	if not shadow:
+		draw_circle(hub, t * 0.2, Color(0.12, 0.12, 0.13))
+		draw_circle(hub, t * 0.09, Color(0.45, 0.46, 0.48))
+		# Tail rotor
+		var tr := Vector2(-2.95, 0.12) * t
+		draw_circle(tr, t * 0.42, Color(0.1, 0.1, 0.11, 0.18 * blur))
+		for k in 2:
+			var d := Vector2.from_angle(_rotor * 2.3 + k * PI * 0.5) * t * 0.42
+			draw_line(tr - d, tr + d, Color(0.08, 0.08, 0.09, 0.9 - 0.6 * blur), 2.5)
