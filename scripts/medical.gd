@@ -63,6 +63,10 @@ const KINDS := {
 const HEAL := {"fracture": 1.0 / 420.0, "gunshot": 1.0 / 260.0, "laceration": 1.0 / 160.0,
 	"bruise": 1.0 / 90.0, "burn": 1.0 / 300.0, "organ": 1.0 / 360.0}
 const BLOOD_REGEN := 1.0 / 240.0
+## Research effects (set by Research): guards' wound severity, pain and healing multipliers.
+static var armor_factor := 1.0
+static var pain_factor := 1.0
+static var heal_factor := 1.0
 
 
 static func part_name(part: String) -> String:
@@ -96,6 +100,8 @@ static func severity_word(sev: float) -> String:
 ## Adds an injury. Bones hit hard enough break; torso and head hits can go through
 ## to an organ. Returns the injury.
 static func injure(p: Person, part: String, kind: String, sev: float, rng: RandomNumberGenerator) -> Dictionary:
+	if p.role == Defs.Role.GUARD:
+		sev *= armor_factor
 	sev = clampf(sev, 0.05, 1.0)
 	var inj := {"part": part, "kind": kind, "sev": sev, "treated": false,
 		"bleed": float(KINDS[kind]["bleed"]) * sev}
@@ -170,7 +176,7 @@ static func pain(p: Person) -> float:
 	var s := 0.0
 	for inj: Dictionary in p.injuries:
 		s += float(KINDS[inj["kind"]]["pain"]) * float(inj["sev"]) * (0.4 if inj["treated"] else 1.0)
-	return clampf(s, 0.0, 1.0)
+	return clampf(s * pain_factor, 0.0, 1.0)
 
 
 static func consciousness(p: Person) -> float:
@@ -273,7 +279,7 @@ static func tick(p: Person, delta: float, in_bed: bool, rng: RandomNumberGenerat
 	p.blood = maxf(0.0, p.blood - bleed * delta)
 	if bleed <= 0.0:
 		p.blood = minf(1.0, p.blood + BLOOD_REGEN * delta * (2.0 if in_bed else 1.0))
-	var speed := 3.0 if in_bed else 1.0
+	var speed := (3.0 if in_bed else 1.0) * heal_factor
 	var keep: Array = []
 	for inj: Dictionary in p.injuries:
 		var k := String(inj["kind"])

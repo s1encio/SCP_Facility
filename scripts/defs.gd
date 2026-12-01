@@ -67,7 +67,8 @@ static func gen_output(obj: int) -> int:
 
 static func gen_cost(obj: int) -> int:
 	return MEGA_GEN_COST if obj == Obj.MEGA_GEN else GENERATOR_COST
-const LAMP_POWER := 1
+## Power a lamp draws (LED Lighting research makes it 0).
+static var lamp_power := 1
 const LAMP_RADIUS := 5.5
 ## Caged bulkhead light on a wall face; lights the floor in front of the wall.
 const WALL_LAMP_COST := 60
@@ -229,7 +230,7 @@ const FURN_PART := 255
 
 enum Furn { NONE, DESK, CHAIR, TABLE, COMPUTER, CABINET, BED, LOCKER, SERVER, PLANT, VENDING,
 	LAB_BENCH, CRATE, SOFA, TOILET, SHELF, MED_BED, CONSOLE, COOLER, BARREL, BOX106,
-	OPERATING_TABLE, MED_CABINET, XRAY, WORKBENCH, TOOL_RACK }
+	OPERATING_TABLE, MED_CABINET, XRAY, WORKBENCH, TOOL_RACK, TESLA }
 
 ## size: tiles at rotation 0 (x across, y down). power: units drawn when connected.
 const FURNITURE := {
@@ -276,6 +277,9 @@ const FURNITURE := {
 		"desc": "Steel bench with a vice and tools. Engineering workshops need one."},
 	Furn.TOOL_RACK: {"name": "Tool Rack", "size": Vector2i(1, 1), "cost": 120, "power": 0, "sprite": "tool_rack",
 		"desc": "Pegboard of spanners, cable and spare parts."},
+	Furn.TESLA: {"name": "Tesla Coil", "size": Vector2i(1, 1), "cost": 2400, "power": 8, "sprite": "tesla",
+		"research": "tesla",
+		"desc": "Arcs lightning into loose anomalies and rioting D-Class within 3 tiles. Needs power. Unlocked by research."},
 	Furn.CONSOLE: {"name": "Control Console", "size": Vector2i(2, 1), "cost": 900, "power": 3, "sprite": "console",
 		"desc": "CCTV monitors and door controls. Security posts need one."},
 	Furn.COOLER: {"name": "Water Cooler", "size": Vector2i(1, 1), "cost": 40, "power": 0, "sprite": "cooler",
@@ -289,7 +293,7 @@ const FURNITURE := {
 const FURN_ORDER := [Furn.DESK, Furn.CHAIR, Furn.COMPUTER, Furn.CABINET, Furn.TABLE, Furn.SOFA, Furn.PLANT,
 	Furn.COOLER, Furn.VENDING, Furn.LOCKER, Furn.BED, Furn.TOILET, Furn.MED_BED, Furn.MED_CABINET,
 	Furn.OPERATING_TABLE, Furn.XRAY, Furn.LAB_BENCH, Furn.SERVER, Furn.CONSOLE, Furn.WORKBENCH, Furn.TOOL_RACK,
-	Furn.SHELF, Furn.CRATE, Furn.BARREL, Furn.BOX106]
+	Furn.TESLA, Furn.SHELF, Furn.CRATE, Furn.BARREL, Furn.BOX106]
 
 ## Furniture each room type needs to be operational: list of alternatives per requirement.
 ## e.g. Office needs a desk AND a computer AND a chair.

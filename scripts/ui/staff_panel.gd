@@ -85,7 +85,7 @@ func _ready() -> void:
 		fire.pressed.connect(func() -> void: fire_requested.emit(rr))
 		r.add_child(fire)
 		v.add_child(r)
-		_rows[role] = {"count": cnt, "fire": fire}
+		_rows[role] = {"count": cnt, "fire": fire, "hire": hire_l}
 	var rule2 := ColorRect.new()
 	rule2.color = Color(1, 1, 1, 0.2)
 	rule2.custom_minimum_size.y = 1
@@ -130,6 +130,8 @@ func refresh(staff: Staff, forecast: Dictionary, report: Dictionary) -> void:
 		var n := staff.count(role)
 		(_rows[role]["count"] as Label).text = str(n)
 		(_rows[role]["fire"] as Button).disabled = n == 0
+		var cost := int(round(float(Defs.ROLES[role]["hire"]) * float(forecast.get("hire_factor", 1.0))))
+		(_rows[role]["hire"] as Label).text = "$%d" % cost
 	var net := int(forecast["grant"]) - int(forecast["wages"])
 	_summary.text = "[color=#8c8c87]TODAY'S FORECAST[/color]   grant [b]+$%d[/b]   wages [b]-$%d[/b]   net [b][color=%s]%s$%d[/color][/b]" % [
 		forecast["grant"], forecast["wages"], "#8fd98f" if net >= 0 else "#f0605a", "+" if net >= 0 else "-", absi(net)]

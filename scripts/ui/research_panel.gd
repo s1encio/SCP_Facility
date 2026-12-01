@@ -16,6 +16,11 @@ var _file: RichTextLabel
 var _test_row: VBoxContainer
 var _status: Label
 var _projects: VBoxContainer
+var _tree: ResearchTree
+var _detail: RichTextLabel
+var _start: Button
+var _detail_id := ""
+var _hover_id := ""
 var _selected := 0
 var _refresh_t := 0.0
 
@@ -23,10 +28,10 @@ var _refresh_t := 0.0
 func _ready() -> void:
 	add_theme_stylebox_override("panel", UiStyle.box(BG, LINE, 1, 18))
 	set_anchors_preset(Control.PRESET_CENTER)
-	offset_left = -460
-	offset_right = 460
-	offset_top = -300
-	offset_bottom = 300
+	offset_left = -620
+	offset_right = 620
+	offset_top = -410
+	offset_bottom = 410
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	visible = false
 	var v := VBoxContainer.new()
@@ -86,12 +91,53 @@ func _build_scp_tab() -> void:
 func _build_facility_tab() -> void:
 	var v := VBoxContainer.new()
 	v.name = "Facility Research"
-	v.add_theme_constant_override("separation", 10)
-	v.add_child(UiStyle.label("Research tree. Each project unlocks the one to its right. Hover a project for details.", 14,
-		DIM, UiStyle.FONT_TYPE))
+	v.add_theme_constant_override("separation", 8)
 	_projects = VBoxContainer.new()
-	_projects.add_theme_constant_override("separation", 10)
 	v.add_child(_projects)
+	var scroll := ScrollContainer.new()
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	_tree = ResearchTree.new()
+	_tree.research = research
+	_tree.selected.connect(func(id: String) -> void:
+		_detail_id = id
+		_refresh_detail())
+	_tree.hovered.connect(func(id: String) -> void:
+		_hover_id = id
+		_refresh_detail())
+	scroll.add_child(_tree)
+	v.add_child(scroll)
+	# Details of the hovered (or selected) project, with the button to research it
+	var det := PanelContainer.new()
+	det.add_theme_stylebox_override("panel", UiStyle.box(Color(0.06, 0.06, 0.06, 1), Color(0.3, 0.3, 0.29), 1, 10))
+	det.custom_minimum_size.y = 112
+	var dh := HBoxContainer.new()
+	dh.add_theme_constant_override("separation", 14)
+	det.add_child(dh)
+	_detail = RichTextLabel.new()
+	_detail.bbcode_enabled = true
+	_detail.fit_content = false
+	_detail.scroll_active = false
+	_detail.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_detail.add_theme_font_override("normal_font", UiStyle.FONT_TYPE)
+	_detail.add_theme_font_override("bold_font", UiStyle.FONT_TYPE_BOLD)
+	_detail.add_theme_font_size_override("normal_font_size", 14)
+	_detail.add_theme_font_size_override("bold_font_size", 16)
+	dh.add_child(_detail)
+	_start = Button.new()
+	_start.focus_mode = Control.FOCUS_NONE
+	_start.custom_minimum_size = Vector2(190, 0)
+	_start.add_theme_font_override("font", UiStyle.FONT_TYPE_BOLD)
+	_start.pressed.connect(func() -> void:
+		if _detail_id == "":
+			return
+		if research.active_project == _detail_id:
+			research.cancel_project()
+		else:
+			research.start_project(_detail_id)
+		refresh())
+	dh.add_child(_start)
+	v.add_child(det)
 	_tabs.add_child(v)
 
 
@@ -198,73 +244,88 @@ func _refresh_file() -> void:
 func _refresh_projects() -> void:
 	for c in _projects.get_children():
 		c.queue_free()
-	# What's being researched now
-	var head := VBoxContainer.new()
+	if _tree.research == null:
+		_tree.research = research
+	var n_done := research.done.size()
+	var head := HBoxContainer.new()
+	head.add_theme_constant_override("separation", 12)
 	if research.active_project != "":
 		var ap := research.project(research.active_project)
-		head.add_child(UiStyle.label("RESEARCHING: %s   %d s left" % [String(ap["name"]).to_upper(),
-			int(ceilf(research.project_time_left()))], 15, Color(0.95, 0.75, 0.3), UiStyle.FONT_TYPE_BOLD))
+		head.add_child(UiStyle.label("RESEARCHING: %s" % String(ap["name"]).to_upper(), 15, Color(0.95, 0.75, 0.3),
+			UiStyle.FONT_TYPE_BOLD))
 		var bar := ProgressBar.new()
 		bar.max_value = float(ap["time"])
 		bar.value = float(research.project_points.get(research.active_project, 0.0))
 		bar.show_percentage = false
-		bar.custom_minimum_size = Vector2(0, 8)
+		bar.custom_minimum_size = Vector2(260, 10)
+		bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		head.add_child(bar)
+		head.add_child(UiStyle.label("%d s left" % int(ceilf(research.project_time_left())), 14, Color(0.95, 0.75, 0.3),
+			UiStyle.FONT_TYPE))
 	else:
-		head.add_child(UiStyle.label("Pick a project to research. It completes on its own over time; one at a time.",
+		head.add_child(UiStyle.label("NO ACTIVE PROJECT. Click a white node, then RESEARCH. One project at a time; it finishes on its own.",
 			14, Color(0.95, 0.75, 0.3), UiStyle.FONT_TYPE))
+	var sp := Control.new()
+	sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	head.add_child(sp)
+	head.add_child(UiStyle.label("%d / %d COMPLETE" % [n_done, Research.PROJECTS.size()], 14, DIM, UiStyle.FONT_TYPE_BOLD))
 	_projects.add_child(head)
-	# The tree: one row per branch, prerequisites to the left
-	for branch: String in Research.BRANCHES:
-		var row := HBoxContainer.new()
-		row.add_theme_constant_override("separation", 6)
-		var bl := UiStyle.label(branch.to_upper(), 13, DIM, UiStyle.FONT_TYPE_BOLD)
-		bl.custom_minimum_size.x = 118
-		bl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-		row.add_child(bl)
-		var first := true
-		for p: Dictionary in Research.PROJECTS:
-			if p["branch"] != branch:
-				continue
-			if not first:
-				var arrow := UiStyle.label("->", 14, DIM, UiStyle.FONT_MONO)
-				arrow.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-				row.add_child(arrow)
-			first = false
-			row.add_child(_project_node(p))
-		_projects.add_child(row)
+	_tree.queue_redraw()
+	_refresh_detail()
 
 
-## One node of the tree: name, time and state; click to start.
-func _project_node(p: Dictionary) -> Button:
-	var id: String = p["id"]
-	var b := Button.new()
-	b.focus_mode = Control.FOCUS_NONE
-	b.custom_minimum_size = Vector2(212, 50)
-	b.clip_text = true
-	var why := research.project_blocker(id)
-	var state := ""
-	var col := WHITE
-	if research.is_done(id):
-		state = "DONE"
-		col = Color(0.55, 0.85, 0.55)
-		b.disabled = true
-	elif research.active_project == id:
-		state = "%d s LEFT" % int(ceilf(research.project_time_left()))
-		col = Color(0.95, 0.75, 0.3)
-		b.disabled = true
+func _refresh_detail() -> void:
+	if _detail == null or research == null:
+		return
+	var id := _hover_id if _hover_id != "" else _detail_id
+	if id == "" and research.active_project != "":
+		id = research.active_project
+	if id == "":
+		_detail.text = "[color=#8c8c87]Hover a project to see what it does. Lines run from each prerequisite to what it opens up; [b]NEW[/b] marks projects that add something to the build menu. Green: complete. White: available. Grey: locked.[/color]"
+		_start.visible = false
+		return
+	var p := research.project(id)
+	var bc: Color = Research.BRANCH_COLORS.get(p["branch"], WHITE)
+	var t := "[b][color=#%s]%s[/color][/b]   [color=#8c8c87]%s  //  %d s[/color]\n" % [bc.to_html(false),
+		String(p["name"]).to_upper(), String(p["branch"]).to_upper(), int(p["time"])]
+	t += String(p["desc"]) + "\n"
+	if p.has("unlocks"):
+		t += "[color=#%s]UNLOCKS:[/color] %s\n" % [bc.to_html(false), p["unlocks"]]
+	var req: Array = []
+	for a: String in p.get("after", []):
+		var nm := String(research.project(a)["name"])
+		req.append(("[color=#7fd97f]%s[/color]" if research.is_done(a) else "[color=#f0605a]%s[/color]") % nm)
+	if String(p.get("needs", "")) != "":
+		req.append(("[color=#7fd97f]%s[/color]" if research.documented(p["needs"]) else "[color=#f0605a]%s[/color]")
+			% ("SCP-%s fully documented" % p["needs"]))
+	var leads: Array = []
+	for d: String in research.dependents(id):
+		leads.append(String(research.project(d)["name"]))
+	var meta: Array = []
+	if not req.is_empty():
+		meta.append("[color=#8c8c87]REQUIRES:[/color] " + ", ".join(req))
+	if not leads.is_empty():
+		meta.append("[color=#8c8c87]LEADS TO:[/color] " + ", ".join(leads))
+	t += "   ".join(meta)
+	_detail.text = t
+	# The button acts on the selected project (hovering only previews)
+	var sel := _detail_id
+	_start.visible = sel != "" and id == sel
+	if not _start.visible:
+		return
+	var why := research.project_blocker(sel)
+	_start.disabled = false
+	if research.is_done(sel):
+		_start.text = "COMPLETE"
+		_start.disabled = true
+	elif research.active_project == sel:
+		_start.text = "PAUSE"
 	elif why != "":
-		state = "LOCKED"
-		col = Color(0.5, 0.5, 0.48)
-		b.disabled = true
+		_start.text = "LOCKED"
+		_start.disabled = true
+	elif research.active_project != "":
+		_start.text = "SWITCH TO THIS"
 	else:
-		state = "%d s" % int(p["time"])
-		b.pressed.connect(func() -> void:
-			research.start_project(id)
-			refresh())
-	b.text = "%s\n%s" % [String(p["name"]).to_upper(), state]
-	b.add_theme_color_override("font_color", col)
-	b.add_theme_color_override("font_disabled_color", col)
-	b.add_theme_font_size_override("font_size", 13)
-	b.tooltip_text = String(p["desc"]) + ("\n" + why if why != "" and not research.is_done(id) else "")
-	return b
+		_start.text = "RESEARCH"
+	_start.tooltip_text = why if why != "" and not research.is_done(sel) else \
+		"Progress on a project is kept if you switch away from it."

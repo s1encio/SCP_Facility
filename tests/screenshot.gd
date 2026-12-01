@@ -152,11 +152,14 @@ func _initialize() -> void:
 	game.research_panel.toggle()
 	await create_timer(0.6).timeout
 	await _shot("game_research.png")
-	rs.start_project("generators")
-	rs.done.append("fieldmed")
-	rs.done.append("maintenance")
-	rs.project_points["generators"] = 35.0
+	rs.done.append_array(["generators", "megagen", "fieldmed", "imaging", "maintenance", "cameras", "marksman", "mop"])
+	rs.reapply()
+	rs.start_project("surge")
+	rs.project_points["surge"] = 35.0
+	rs.project_points["toolkits"] = 20.0
 	game.research_panel._tabs.current_tab = 1
+	game.research_panel._detail_id = "rifles"
+	game.research_panel._tree.selected_id = "rifles"
 	game.research_panel.refresh()
 	await create_timer(0.6).timeout
 	await _shot("game_research_facility.png")
@@ -322,6 +325,29 @@ func _initialize() -> void:
 	ex.camera.zoom = Vector2(1.6, 1.6)
 	await create_timer(0.6).timeout
 	await _shot("game_mega_generator.png")
+	# Tesla coil (research unlock) arcing into a rioting D-Class
+	ex.research.done.append_array(["cameras", "marksman", "rifles", "tesla"])
+	var tcell := c0 + Vector2i(44, -1)
+	ex.select_tool(ex.Tool.FLOOR)
+	ex.select_subtype(Defs.Floor.HAZARD)
+	ex.build(tcell + Vector2i(-4, -1), tcell + Vector2i(0, 4))
+	ex.select_tool(ex.Tool.FURNITURE)
+	ex.select_subtype(Defs.Furn.TESLA)
+	ex.build(tcell, tcell)
+	ex.select_tool(ex.Tool.INSPECT)
+	var rioter: Person = ex.staff.spawn(Defs.Role.DCLASS, 0, tcell + Vector2i(-2, 2))
+	if rioter:
+		rioter.rogue = true
+		ex.tesla.invalidate()
+		ex.tesla._discharge(0, Vector2(tcell) + Vector2(0.5, 0.5))
+		rioter.rogue = true
+		for a: Dictionary in ex.tesla._arcs:
+			a["t"] = 30.0
+	ex.camera.position = Vector2(tcell + Vector2i(-2, 1)) * Defs.TILE
+	ex.camera.zoom = Vector2(2.6, 2.6)
+	await create_timer(0.6).timeout
+	await _shot("game_tesla.png")
+	ex.tesla._arcs.clear()
 	# The Ethics Committee lands
 	ex.day = 3
 	ex.events.start("ethics")

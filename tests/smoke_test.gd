@@ -212,7 +212,7 @@ func _run(game: Node2D) -> void:
 	check(game.build(Vector2i(22, 21), Vector2i(22, 21)), "supply crate placed in the storage room")
 	store = b1.room_for_cell(Vector2i(21, 21))
 	check(store["issues"].is_empty(), "underground room fully operational: %s" % [store["issues"]])
-	check(int(PowerGrid.last_summary["demand"]) == Defs.LIFTS[Defs.LIFT_PERSONNEL]["power"] + 1 + Defs.LAMP_POWER,
+	check(int(PowerGrid.last_summary["demand"]) == Defs.LIFTS[Defs.LIFT_PERSONNEL]["power"] + 1 + Defs.lamp_power,
 		"demand adds up: %s" % [PowerGrid.last_summary])
 	game.set_level(0)
 	game.select_tool(T.WALL)
@@ -809,6 +809,144 @@ func _example_site() -> void:
 	g.research.done.erase("generators")
 	g.research.done.erase("megagen")
 	g.research.reapply()
+
+	print("Research tree:")
+	var rsch: Research = g.research
+	var pids := {}
+	for p: Dictionary in Research.PROJECTS:
+		pids[p["id"]] = p
+	var tree_ok := true
+	for p: Dictionary in Research.PROJECTS:
+		if not Research.BRANCHES.has(p["branch"]) or not p.has("col") or not p.has("lane"):
+			tree_ok = false
+		for a: String in p.get("after", []):
+			# Every prerequisite exists and sits in an earlier column, so lines always run left to right
+			if not pids.has(a) or int(pids[a]["col"]) >= int(p["col"]):
+				tree_ok = false
+				print("  bad prerequisite ", a, " -> ", p["id"])
+	check(tree_ok and Research.PROJECTS.size() >= 30, "research tree is well formed (%d projects)" % Research.PROJECTS.size())
+	var cross := 0
+	for p: Dictionary in Research.PROJECTS:
+		for a: String in p.get("after", []):
+			cross += int(pids[a]["branch"] != p["branch"])
+	check(cross >= 4, "branches feed into each other (%d cross-branch links)" % cross)
+	var tv := ResearchTree.new()
+	tv.research = rsch
+	g.add_child(tv)
+	var overlap := false
+	var rk: Array = tv._rects.keys()
+	for i in rk.size():
+		for j in range(i + 1, rk.size()):
+			if (tv._rects[rk[i]] as Rect2).grow(2).intersects(tv._rects[rk[j]]):
+				overlap = true
+	check(not overlap and tv._rects.size() == Research.PROJECTS.size(), "tree view lays every node out without overlaps")
+	tv.queue_free()
+	check(rsch.missing_prereqs("turbo").size() == 2 and rsch.project_blocker("turbo").begins_with("Requires"),
+		"turbo generators wait on two prerequisites")
+	check(rsch.dependents("generators").has("megagen") and rsch.dependents("generators").has("led"), "generators lead to two projects")
+	# Switching keeps progress
+	rsch.start_project("cameras")
+	rsch._process(10.0)
+	rsch.start_project("fieldmed")
+	check(float(rsch.project_points.get("cameras", 0.0)) >= 9.9 and rsch.active_project == "fieldmed", "switching projects keeps progress")
+	rsch.cancel_project()
+	rsch.project_points.clear()
+	# Upgrades of what exists
+	rsch.done.append_array(["generators", "megagen", "surge", "maintenance", "toolkits"])
+	rsch.reapply()
+	var o1 := Defs.generator_output()
+	check(rsch.start_project("turbo"), "turbo available once both prerequisites are done")
+	rsch.project_points["turbo"] = 1000.0
+	rsch._process(0.1)
+	check(rsch.is_done("turbo") and Defs.generator_output() == 80 and o1 == 60, "turbocharged generators: 40 -> 60 -> 80 power")
+	var d0 := int(PowerGrid.last_summary["demand"])
+	rsch.done.append("led")
+	rsch.reapply()
+	check(Defs.lamp_power == 0 and int(PowerGrid.last_summary["demand"]) < d0, "LED lamps draw no power (%d -> %d)" % [d0, int(PowerGrid.last_summary["demand"])])
+	# Emergency lighting: an unpowered lamp still glows
+	var lf: Facility = g.levels[0]
+	var lamp_i := lf.objects.find(Defs.Obj.LAMP)
+	lf.power_state[lamp_i] = 2
+	PowerGrid._compute_light(lf)
+	var dark := int(lf.light[lamp_i])
+	PowerGrid.emergency_light = 0.3
+	PowerGrid._compute_light(lf)
+	check(dark == 0 and int(lf.light[lamp_i]) > 30, "emergency lighting keeps unpowered lamps glowing (%d)" % lf.light[lamp_i])
+	PowerGrid.emergency_light = 0.0
+	g._after_change()
+	# Medical upgrades
+	var pk: Person = g.staff.random_of(Defs.Role.RESEARCHER)
+	var pk_inj: Array = pk.injuries.duplicate(true)
+	pk.injuries = [{"part": "l_femur", "kind": "fracture", "sev": 0.8, "treated": false, "bleed": 0.0}]
+	var pain0 := Medical.pain(pk)
+	rsch.done.append("painkillers")
+	rsch.reapply()
+	check(is_equal_approx(Medical.pain(pk), pain0 * 0.5), "analgesics halve pain")
+	pk.injuries = pk_inj
+	var gd: Person = g.staff.random_of(Defs.Role.GUARD)
+	var gd_inj: Array = gd.injuries.duplicate(true)
+	rsch.done.append("armor")
+	rsch.reapply()
+	var rr := RandomNumberGenerator.new()
+	var ai := Medical.injure(gd, "ribs", "bruise", 0.5, rr)
+	check(is_equal_approx(float(ai["sev"]), 0.3), "body armour softens hits on guards")
+	gd.injuries = gd_inj
+	# Economy
+	var gr0: int = g.grant_per_day()["total"]
+	rsch.done.append("grants")
+	check(g.grant_per_day()["total"] == int(round(gr0 * 1.2)), "liaison office: grant +20%")
+	var mh: int = g.money
+	rsch.done.append("recruiting")
+	var hired: Person = g.hire(Defs.Role.JANITOR)
+	check(hired != null and mh - g.money == 225, "recruitment pipeline: janitor hire $300 -> $%d" % (mh - g.money))
+	# Automatic lockdown and rapid MTF
+	rsch.done.append_array(["cameras", "autodoors", "autolockdown", "rapidmtf"])
+	g.research.held = [{"idx": idx_of.call("049"), "known": []}, {"idx": idx_of.call("173"), "known": []}]
+	cont.entities.clear()
+	cont.sync()
+	cont.set_lockdown(false)
+	cont.start_breach(0)
+	check(cont.lockdown and is_equal_approx(float(cont.entities[0]["mtf"]), 40.0), "breach seals the site automatically; MTF due in 40 s")
+	var mm1: int = g.money
+	cont.entities[0]["mtf"] = 0.1
+	cont._process(0.5)
+	check(not cont.lockdown and mm1 - g.money == 2500, "lockdown lifts itself after the breach; rapid MTF fee $2500")
+	# Tesla coil: unlocked by research, zaps loose anomalies and rioting D-Class
+	check(Defs.FURNITURE[Defs.Furn.TESLA]["research"] == "tesla" and ResourceLoader.exists("res://assets/furniture/tesla_on_r0.png"),
+		"tesla coil is a research unlock with a sprite")
+	var tc: TeslaCoils = g.tesla
+	cont.start_breach(0)
+	var e0: Dictionary = cont.entities[0]
+	var hp0 := int(e0["hp"])
+	check(tc._discharge(int(e0["level"]), Vector2(e0["pos"]) + Vector2(1.5, 0)), "tesla coil fires at a loose anomaly in range")
+	check(int(e0["hp"]) == hp0 - TeslaCoils.DAMAGE and float(e0["stun"]) > 0.0, "the arc hurts and pins 049")
+	var pos0: Vector2 = e0["pos"]
+	cont._process(0.5)
+	check(Vector2(e0["pos"]) == pos0, "a stunned anomaly stays put")
+	check(not tc._discharge(int(e0["level"]), Vector2(e0["pos"]) + Vector2(9, 0)), "nothing out of range is hit")
+	cont.recontain(0, false)
+	var dx: Person = g.staff.random_of(Defs.Role.DCLASS)
+	dx.rogue = true
+	var n_inj := dx.injuries.size()
+	tc._discharge(dx.level, dx.pos + Vector2(0, 2))
+	check(dx.injuries.size() > n_inj, "tesla coil burns a rioting D-Class")
+	dx.rogue = false
+	tc.invalidate()
+	var tl: Facility = g.levels[0]
+	var free_c := Vector2i(-1, -1)
+	for i in tl.floors.size():
+		if tl.floors[i] != 0 and tl.furniture[i] == 0 and tl.objects[i] == 0 and tl.doors[i] == 0 and tl.walls[i] == 0:
+			free_c = Vector2i(i % tl.width, i / tl.width)
+			break
+	tl.furniture[tl.idx(free_c)] = Defs.Furn.TESLA
+	tc.invalidate()
+	check(tc.coils(0).size() == 1, "placed coil is found on the map")
+	tl.furniture[tl.idx(free_c)] = 0
+	tc.invalidate()
+	rsch.done.clear()
+	rsch.reapply()
+	check(Defs.generator_output() == 40 and Defs.lamp_power == 1 and Medical.pain_factor == 1.0, "effects cleared when research is reset")
+	cont.set_lockdown(false)
 
 	print("Site events:")
 	var ev: SiteEvents = g.events

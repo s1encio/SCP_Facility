@@ -15,6 +15,8 @@ const DIRS: Array[Vector2i] = [Vector2i.LEFT, Vector2i.RIGHT, Vector2i.UP, Vecto
 static var last_summary := {}
 ## Broken generators and lamps (Maintenance): level * width * height + index -> true.
 static var broken := {}
+## Emergency Lighting research: glow of a lamp that has no power (0 = none).
+static var emergency_light := 0.0
 
 
 static func compute(levels: Array) -> Dictionary:
@@ -92,7 +94,7 @@ static func compute(levels: Array) -> Dictionary:
 				else:
 					devices.append({"tiles": [[li, i]], "demand": int(Defs.DOORS[door]["power"])})
 			if (f.objects[i] == Defs.Obj.LAMP or f.objects[i] == Defs.Obj.WALL_LAMP) and not broken.has(li * n + i):
-				devices.append({"tiles": [[li, i]], "demand": Defs.LAMP_POWER})
+				devices.append({"tiles": [[li, i]], "demand": Defs.lamp_power})
 			var fv := int(f.furniture[i])
 			if fv != 0 and fv != Defs.FURN_PART:
 				var fid := Defs.furn_id(fv)
@@ -236,8 +238,14 @@ static func _compute_light(f: Facility) -> void:
 	acc.fill(0.0)
 	for i in w * h:
 		var obj := int(f.objects[i])
-		if (obj != Defs.Obj.LAMP and obj != Defs.Obj.WALL_LAMP) or f.power_state[i] != 1:
+		if obj != Defs.Obj.LAMP and obj != Defs.Obj.WALL_LAMP:
 			continue
+		var glow := 1.0
+		if f.power_state[i] != 1:
+			# Unpowered (but not broken: broken lamps aren't devices, so they stay at 0)
+			if emergency_light <= 0.0 or f.power_state[i] != 2:
+				continue
+			glow = emergency_light
 		var lc := Vector2i(i % w, i / w)
 		var r := Defs.LAMP_RADIUS
 		if obj == Defs.Obj.WALL_LAMP:
@@ -254,7 +262,7 @@ static func _compute_light(f: Facility) -> void:
 			var c: Vector2i = queue.pop_back()
 			var dist := Vector2(c - lc).length()
 			var k := c.y * w + c.x
-			acc[k] = acc[k] + pow(clampf(1.0 - dist / r, 0.0, 1.0), 0.7)
+			acc[k] = acc[k] + glow * pow(clampf(1.0 - dist / r, 0.0, 1.0), 0.7)
 			for d in DIRS:
 				var nc := c + d
 				if visited.has(nc) or not f.in_bounds(nc):

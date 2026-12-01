@@ -100,7 +100,23 @@ You lay floors, raise walls, install doors and zone rooms, then keep the site ru
 | `F3` | Show/hide the debug panel (when Debug mode is on in Settings) |
 | `F5` | Save (in game) |
 
-## Current features (v0.10)
+## Current features (v0.11)
+
+**New in v0.11: the research tree**
+- **31 projects in six branches** (Power, Engineering, Security, Medical, Containment, Facilities), laid out as a real tree in the Research window's Facility tab: lines run from every prerequisite to what it opens up, including across branches (Turbocharged Generators need Power Tool Kits; the Tesla Gate needs the Mega Generator; Automatic Lockdown needs Hydraulic Door Actuators; Class-A Amnestics need Analgesics)
+- Hover a node for its details (what it does, what it unlocks, what it requires, what it leads to), click it, then **RESEARCH**. One project runs at a time; switching keeps the progress made so far
+- **Unlocks new things**: Mega Generator, X-Ray Scanner, Operating Table, SCP-106 Containment Box and the new **Tesla Coil**: a powered coil that arcs lightning into loose anomalies (pinning them in place and hurting the ones bullets can hurt) and rioting D-Class within 3 tiles. Nodes that add something to the build menu are tagged NEW
+- **Upgrades what exists**:
+  - Power: Turbocharged Generators (+100% output instead of +50%), LED Lighting (lamps draw no power), Emergency Lighting (lamps keep a dim glow without power)
+  - Engineering: Hydraulic Door Actuators (doors open 70% faster)
+  - Security: Carbine Rifles (guards fire faster and do 50% more damage to anomalies), Body Armour (guards' wounds 40% less severe), Automatic Lockdown (the site seals itself on a breach and reopens when it's over), MTF Rapid Response (Epsilon-11 in 40 s for $2,500)
+  - Medical: Analgesics (pain halved), Blood Bank (treated patients topped up to 80% blood), Recovery Ward Protocols (treated injuries heal 50% faster)
+  - Containment: Special Containment Procedures (30% fewer breaches), Cognitive Test Batteries (anomaly tests 30% faster), Class-A Amnestics (D-Class riot half as often)
+  - Facilities: Air Scrubbers (floors get dirty half as fast), Overseer Liaison Office (+20% daily grant), Recruitment Pipeline (hiring 25% cheaper)
+
+![Facility research tree](docs/research_facility.png)
+
+![Tesla coil](docs/tesla.png)
 
 **v0.10.1: better looks**
 - **X-ray** rebuilt as a real film: soft tissue, organs and every bone group are separate density layers (rendered by `tools/gen_xray.py`) that add up on a dark radiograph; lungs with vessel markings, dense heart and liver shadows, cortical bone walls and marrow, skull with orbits and teeth, a hooped ribcage, vertebrae, pelvis, hands and feet. Broken long bones are drawn in two pieces, out of line until they're set; set bones show a metal plate and screws; bullets show as bright metal fragments
@@ -255,9 +271,6 @@ Obstacles block building until you clear them with **Erase → Clear** ($40 per 
 - Anomaly summaries are paraphrased from the SCP Wiki, licensed CC BY-SA 3.0
 
 ![SCP research](docs/research.png)
-
-![Facility research](docs/research_facility.png)
-
 ![Escaped D-Class pursued by a guard](docs/combat.png)
 
 **Debug mode** (Settings > Debug): shows a debug panel in game (`F3` hides it) to set or add funds and spawn personnel. Events: make a D-Class go rogue, deliver an unknown SCP, dirty the floors. Pick a role and click the map; shift-click places several, right-click stops.

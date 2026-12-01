@@ -56,6 +56,15 @@ func _ready() -> void:
 	z_index = 1
 
 
+## MTF Rapid Response research: they come sooner and cost less.
+func mtf_time() -> float:
+	return 40.0 if game and game.research.is_done("rapidmtf") else MTF_TIME
+
+
+func mtf_cost() -> int:
+	return 2500 if game and game.research.is_done("rapidmtf") else MTF_COST
+
+
 func invalidate() -> void:
 	_grids.clear()
 
@@ -207,7 +216,7 @@ func start_breach(slot: int, target_id: int = -1) -> bool:
 		return false
 	e["state"] = "breach"
 	e["hp"] = int(behaviour(e["id"]).get("hp", 0))
-	e["mtf"] = MTF_TIME
+	e["mtf"] = mtf_time()
 	e["path"] = []
 	e["repath"] = 0.0
 	e["target"] = target_id
@@ -229,9 +238,9 @@ func recontain(slot: int, by_mtf: bool) -> void:
 	e["pos"] = _rest_spot(e)
 	var name: String = game.research.display_name(slot)
 	if by_mtf:
-		game.money -= MTF_COST
+		game.money -= mtf_cost()
 		game.hud.set_money(game.money)
-		game.hud.flash("MTF Epsilon-11 recontained %s (-%s)" % [name, UiStyle.format_money(MTF_COST)], UiStyle.ACCENT)
+		game.hud.flash("MTF Epsilon-11 recontained %s (-%s)" % [name, UiStyle.format_money(mtf_cost())], UiStyle.ACCENT)
 	else:
 		game.hud.flash("Security drove %s back into containment" % name, UiStyle.GOOD)
 		repelled.emit(e["id"])
@@ -336,7 +345,7 @@ func _process(delta: float) -> void:
 func _update_contained(e: Dictionary, delta: float) -> void:
 	var b := behaviour(e["id"])
 	if b.get("hostile", false) and game.staff.random_events:
-		var rate := float(b.get("rate", 0.0)) * cell_risk(e)
+		var rate := float(b.get("rate", 0.0)) * cell_risk(e) * (0.7 if game.research.is_done("protocols") else 1.0)
 		if _rng.randf() < rate * delta:
 			start_breach(int(e["slot"]))
 			return
@@ -362,6 +371,10 @@ func _update_breach(e: Dictionary, delta: float) -> void:
 		recontain(int(e["slot"]), true)
 		return
 	e["kill_cd"] = maxf(0.0, float(e["kill_cd"]) - delta)
+	# Pinned by a Tesla Coil discharge
+	if float(e.get("stun", 0.0)) > 0.0:
+		e["stun"] = float(e["stun"]) - delta
+		return
 	if b.has("regen"):
 		e["hp"] = mini(int(b["hp"]), int(e["hp"]) + int(_rng.randf() < float(b["regen"]) * delta))
 	# Who to hunt

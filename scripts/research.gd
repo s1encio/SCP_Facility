@@ -105,36 +105,88 @@ const ANOMALIES := [
 ]
 
 ## Facility research tree. Pick a project and it is researched over time (sim seconds);
-## no staff needed. after: projects that must be finished first. needs: an anomaly that
-## must be fully documented.
-const BRANCHES := ["Power", "Engineering", "Security", "Medical", "Facilities", "Containment"]
+## no staff needed. after: projects that must be finished first (any branch). needs: an
+## anomaly that must be fully documented. col/lane: where the node sits in the tree view
+## (column = tier, lane = row inside its branch). unlocks: things it adds to the build menu.
+const BRANCHES := ["Power", "Engineering", "Security", "Medical", "Containment", "Facilities"]
+const BRANCH_COLORS := {
+	"Power": Color(0.95, 0.75, 0.25), "Engineering": Color(0.95, 0.55, 0.2), "Security": Color(0.45, 0.6, 0.95),
+	"Medical": Color(0.4, 0.85, 0.75), "Containment": Color(0.9, 0.35, 0.3), "Facilities": Color(0.65, 0.8, 0.45),
+}
 const PROJECTS := [
-	{"id": "generators", "name": "High-Output Generators", "branch": "Power", "time": 60.0, "after": [],
-		"desc": "Retuned diesel generators: +50% power output."},
-	{"id": "megagen", "name": "Mega Generator", "branch": "Power", "time": 120.0, "after": ["generators"],
+	# ---- Power
+	{"id": "generators", "name": "High-Output Generators", "branch": "Power", "col": 0, "lane": 0, "time": 60.0,
+		"after": [], "desc": "Retuned diesel generators: +50% power output."},
+	{"id": "megagen", "name": "Mega Generator", "branch": "Power", "col": 1, "lane": 0, "time": 120.0,
+		"after": ["generators"], "unlocks": "Mega Generator (Power tool)",
 		"desc": "Unlocks the 3x3 Mega Generator: three times the output of a diesel generator."},
-	{"id": "surge", "name": "Surge Protection", "branch": "Power", "time": 90.0, "after": ["megagen"],
-		"desc": "Generators break down half as often."},
-	{"id": "maintenance", "name": "Maintenance Schedules", "branch": "Engineering", "time": 80.0, "after": [],
-		"desc": "Regular servicing: everything breaks down 40% less often."},
-	{"id": "toolkits", "name": "Power Tool Kits", "branch": "Engineering", "time": 70.0, "after": ["maintenance"],
-		"desc": "Engineers repair things 40% faster."},
-	{"id": "servos", "name": "Sealed Door Servos", "branch": "Engineering", "time": 100.0, "after": ["toolkits"],
-		"desc": "Doors jam half as often."},
-	{"id": "cameras", "name": "Motion-Tracked Cameras", "branch": "Security", "time": 80.0, "after": [],
-		"desc": "Guards spot escapees and anomalies from 50% farther away."},
-	{"id": "marksman", "name": "Marksman Training", "branch": "Security", "time": 90.0, "after": ["cameras"],
-		"desc": "Guards hit 25% more often."},
-	{"id": "fieldmed", "name": "Field Medicine", "branch": "Medical", "time": 70.0, "after": [],
-		"desc": "Doctors treat wounds 50% faster."},
-	{"id": "imaging", "name": "Diagnostic Imaging", "branch": "Medical", "time": 100.0, "after": ["fieldmed"],
+	{"id": "surge", "name": "Surge Protection", "branch": "Power", "col": 2, "lane": 0, "time": 90.0,
+		"after": ["megagen"], "desc": "Generators break down half as often."},
+	{"id": "turbo", "name": "Turbocharged Generators", "branch": "Power", "col": 3, "lane": 0, "time": 160.0,
+		"after": ["surge", "toolkits"], "desc": "Upgrades High-Output Generators: +100% power output instead of +50%."},
+	{"id": "led", "name": "LED Lighting", "branch": "Power", "col": 1, "lane": 1, "time": 60.0,
+		"after": ["generators"], "desc": "Ceiling and wall lamps draw no power (they still need a cable)."},
+	{"id": "emergency", "name": "Emergency Lighting", "branch": "Power", "col": 2, "lane": 1, "time": 80.0,
+		"after": ["led"], "desc": "Lamps keep a dim battery glow when their power is cut, so blackouts are never pitch dark."},
+	# ---- Engineering
+	{"id": "maintenance", "name": "Maintenance Schedules", "branch": "Engineering", "col": 0, "lane": 0, "time": 80.0,
+		"after": [], "desc": "Regular servicing: everything breaks down 40% less often."},
+	{"id": "toolkits", "name": "Power Tool Kits", "branch": "Engineering", "col": 1, "lane": 0, "time": 70.0,
+		"after": ["maintenance"], "desc": "Engineers repair things 40% faster."},
+	{"id": "servos", "name": "Sealed Door Servos", "branch": "Engineering", "col": 2, "lane": 0, "time": 100.0,
+		"after": ["toolkits"], "desc": "Doors jam half as often."},
+	{"id": "autodoors", "name": "Hydraulic Door Actuators", "branch": "Engineering", "col": 1, "lane": 1, "time": 70.0,
+		"after": ["maintenance"], "desc": "Doors open and close 70% faster, so people wait less at every door."},
+	# ---- Security
+	{"id": "cameras", "name": "Motion-Tracked Cameras", "branch": "Security", "col": 0, "lane": 0, "time": 80.0,
+		"after": [], "desc": "Guards spot escapees and anomalies from 50% farther away."},
+	{"id": "marksman", "name": "Marksman Training", "branch": "Security", "col": 1, "lane": 0, "time": 90.0,
+		"after": ["cameras"], "desc": "Guards hit 25% more often."},
+	{"id": "rifles", "name": "Carbine Rifles", "branch": "Security", "col": 2, "lane": 0, "time": 120.0,
+		"after": ["marksman"], "desc": "Upgrades guard sidearms: they fire faster and each hit on an anomaly does 50% more damage."},
+	{"id": "tesla", "name": "Tesla Gate", "branch": "Security", "col": 3, "lane": 0, "time": 180.0,
+		"after": ["rifles", "megagen"], "unlocks": "Tesla Coil (Furniture)",
+		"desc": "Unlocks the Tesla Coil: a powered coil that arcs lightning into loose anomalies and rioting D-Class nearby."},
+	{"id": "armor", "name": "Body Armour", "branch": "Security", "col": 1, "lane": 1, "time": 90.0,
+		"after": ["cameras"], "desc": "Guards wear plate carriers and helmets: wounds they take are 40% less severe."},
+	{"id": "autolockdown", "name": "Automatic Lockdown", "branch": "Security", "col": 2, "lane": 1, "time": 100.0,
+		"after": ["armor", "autodoors"], "desc": "The site seals itself the moment an anomaly breaches, and opens again once every breach is over."},
+	{"id": "rapidmtf", "name": "MTF Rapid Response", "branch": "Security", "col": 3, "lane": 1, "time": 140.0,
+		"after": ["autolockdown"], "desc": "A standby contract with Epsilon-11: they arrive in 40 s instead of 70 s and charge less."},
+	# ---- Medical
+	{"id": "fieldmed", "name": "Field Medicine", "branch": "Medical", "col": 0, "lane": 0, "time": 70.0,
+		"after": [], "desc": "Doctors treat wounds 50% faster."},
+	{"id": "imaging", "name": "Diagnostic Imaging", "branch": "Medical", "col": 1, "lane": 0, "time": 100.0,
+		"after": ["fieldmed"], "unlocks": "X-Ray Scanner (Furniture)",
 		"desc": "Unlocks the X-Ray Scanner: doctors in a bay with one treat twice as fast."},
-	{"id": "surgery", "name": "Trauma Surgery", "branch": "Medical", "time": 140.0, "after": ["imaging"],
+	{"id": "surgery", "name": "Trauma Surgery", "branch": "Medical", "col": 2, "lane": 0, "time": 140.0,
+		"after": ["imaging"], "unlocks": "Operating Table (Furniture)",
 		"desc": "Unlocks the Operating Table: with one powered on the level, doctors repair damaged organs properly."},
-	{"id": "mop", "name": "Industrial Floor Cleaner", "branch": "Facilities", "time": 50.0, "after": [],
-		"desc": "Janitors clean a wider area at once."},
-	{"id": "box106", "name": "SCP-106 Containment Box", "branch": "Containment", "time": 150.0, "after": [],
-		"needs": "106", "desc": "Layered, suspended containment unit for SCP-106. Unlocks it in the Furniture tool."},
+	{"id": "recovery", "name": "Recovery Ward Protocols", "branch": "Medical", "col": 3, "lane": 0, "time": 120.0,
+		"after": ["surgery", "bloodbank"], "desc": "Treated wounds and broken bones heal 50% faster."},
+	{"id": "painkillers", "name": "Analgesics", "branch": "Medical", "col": 1, "lane": 1, "time": 60.0,
+		"after": ["fieldmed"], "desc": "Pain is halved, so the wounded stay on their feet and keep working."},
+	{"id": "bloodbank", "name": "Blood Bank", "branch": "Medical", "col": 2, "lane": 1, "time": 90.0,
+		"after": ["painkillers"], "desc": "Doctors give transfusions: every treated patient is topped up to at least 80% blood."},
+	# ---- Containment
+	{"id": "protocols", "name": "Special Containment Procedures", "branch": "Containment", "col": 0, "lane": 0, "time": 90.0,
+		"after": [], "desc": "Written procedures for every cell: anomalies breach 30% less often."},
+	{"id": "box106", "name": "SCP-106 Containment Box", "branch": "Containment", "col": 1, "lane": 0, "time": 150.0,
+		"after": ["protocols"], "needs": "106", "unlocks": "SCP-106 Containment Box (Furniture)",
+		"desc": "Layered, suspended containment unit for SCP-106. Unlocks it in the Furniture tool."},
+	{"id": "cognitive", "name": "Cognitive Test Batteries", "branch": "Containment", "col": 1, "lane": 1, "time": 80.0,
+		"after": ["protocols"], "desc": "Standardised test plans: anomaly tests finish 30% faster."},
+	{"id": "amnestics", "name": "Class-A Amnestics", "branch": "Containment", "col": 2, "lane": 1, "time": 110.0,
+		"after": ["cognitive", "painkillers"], "desc": "D-Class are dosed after every test: they riot half as often and panic less after exposures."},
+	# ---- Facilities
+	{"id": "mop", "name": "Industrial Floor Cleaner", "branch": "Facilities", "col": 0, "lane": 0, "time": 50.0,
+		"after": [], "desc": "Janitors clean a wider area at once."},
+	{"id": "drones", "name": "Air Scrubbers", "branch": "Facilities", "col": 1, "lane": 0, "time": 80.0,
+		"after": ["mop"], "desc": "Floors get dirty half as fast."},
+	{"id": "grants", "name": "Overseer Liaison Office", "branch": "Facilities", "col": 0, "lane": 1, "time": 90.0,
+		"after": [], "desc": "Better reporting to the O5 Council: the daily Foundation grant is 20% larger."},
+	{"id": "recruiting", "name": "Recruitment Pipeline", "branch": "Facilities", "col": 1, "lane": 1, "time": 80.0,
+		"after": ["grants"], "desc": "Hiring any staff costs 25% less."},
 ]
 
 var game: Node
@@ -279,7 +331,8 @@ func _test_speed() -> float:
 		for p: Person in game.staff.people:
 			if p.role == Defs.Role.RESEARCHER and not p.is_resting() and not p.is_downed():
 				n += p.efficiency()
-	return 1.0 + 0.5 * maxf(n - 1.0, 0.0) if n >= 1.0 else maxf(n, 0.2)
+	var s := 1.0 + 0.5 * maxf(n - 1.0, 0.0) if n >= 1.0 else maxf(n, 0.2)
+	return s * (1.3 if is_done("cognitive") else 1.0)
 
 
 func _finish_test() -> void:
@@ -300,7 +353,7 @@ func _finish_test() -> void:
 		if victim:
 			if a["lethal"]:
 				game.staff.kill(victim, "%s died during the exposure test" % victim.name)
-			elif _rng.randf() < float(a["panic"]) + 0.1:
+			elif _rng.randf() < (float(a["panic"]) + 0.1) * (0.5 if is_done("amnestics") else 1.0):
 				game.staff.go_rogue(victim)
 	if (h["known"] as Array).size() >= TESTS.size():
 		notify.emit("SCP-%s fully documented: \"%s\" (%s)" % [a["id"], a["name"], a["class"]], Color(0.95, 0.75, 0.3))
@@ -347,12 +400,11 @@ func _process(delta: float) -> void:
 	if game and game.get("sim_speed") != null:
 		delta *= float(game.get("sim_speed"))
 	if not current.is_empty():
-		if researchers() == 0:
-			return
-		var t: float = TESTS[int(current["test"])]["time"]
-		current["progress"] = float(current["progress"]) + delta * _test_speed() / t
-		if float(current["progress"]) >= 1.0:
-			_finish_test()
+		if researchers() > 0:
+			var t: float = TESTS[int(current["test"])]["time"]
+			current["progress"] = float(current["progress"]) + delta * _test_speed() / t
+			if float(current["progress"]) >= 1.0:
+				_finish_test()
 	if active_project != "" and delta > 0.0:
 		var p := project(active_project)
 		var pts := float(project_points.get(active_project, 0.0)) + delta
@@ -367,10 +419,48 @@ func _process(delta: float) -> void:
 
 ## Effects that need refreshing when a project completes or a save loads.
 func _apply(_id: String) -> void:
-	Defs.generator_bonus = 0.5 if done.has("generators") else 0.0
+	Defs.generator_bonus = 1.0 if done.has("turbo") else (0.5 if done.has("generators") else 0.0)
+	Defs.lamp_power = 0 if done.has("led") else 1
+	PowerGrid.emergency_light = 0.3 if done.has("emergency") else 0.0
+	Medical.armor_factor = 0.6 if done.has("armor") else 1.0
+	Medical.pain_factor = 0.5 if done.has("painkillers") else 1.0
+	Medical.heal_factor = 1.5 if done.has("recovery") else 1.0
 	if game:
 		game._after_change()
 		game.hud.set_subtypes(game._subtype_options(game.tool), game.subtype)
+
+
+## Back to no research (static effects outlive a game otherwise).
+static func reset_effects() -> void:
+	Defs.generator_bonus = 0.0
+	Defs.lamp_power = 1
+	PowerGrid.emergency_light = 0.0
+	Medical.armor_factor = 1.0
+	Medical.pain_factor = 1.0
+	Medical.heal_factor = 1.0
+
+
+## Everything a project needs that isn't finished yet (ids).
+func missing_prereqs(id: String) -> Array:
+	var out: Array = []
+	for a: String in project(id).get("after", []):
+		if not done.has(a):
+			out.append(a)
+	return out
+
+
+## Projects that list this one as a prerequisite.
+func dependents(id: String) -> Array:
+	var out: Array = []
+	for p: Dictionary in PROJECTS:
+		if (p.get("after", []) as Array).has(id):
+			out.append(p["id"])
+	return out
+
+
+func cancel_project() -> void:
+	active_project = ""
+	changed.emit()
 
 
 func reapply() -> void:

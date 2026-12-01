@@ -65,6 +65,9 @@ var containment: Containment
 var directives: Directives
 var events: SiteEvents
 var maintenance: Maintenance
+var tesla: TeslaCoils
+## Lockdown engaged by the Automatic Lockdown research (lifted again by it).
+var _auto_lockdown := false
 var ethics: EthicsVisit
 var medical_panel: MedicalPanel
 ## Doctors also treat D-Class (Medical window toggle).
@@ -118,6 +121,9 @@ func _ready() -> void:
 	maintenance = Maintenance.new()
 	maintenance.game = self
 	add_child(maintenance)
+	tesla = TeslaCoils.new()
+	tesla.game = self
+	add_child(tesla)
 	ethics = EthicsVisit.new()
 	ethics.game = self
 	add_child(ethics)
@@ -210,6 +216,18 @@ func _ready() -> void:
 	hud.set_lockdown(containment.lockdown)
 	containment.breach_started.connect(func(_id: String) -> void: _update_alarm())
 	containment.breach_ended.connect(func(_id: String) -> void: _update_alarm())
+	# Automatic Lockdown research: seal on a breach, reopen when every breach is over
+	containment.breach_started.connect(func(_id: String) -> void:
+		if research.is_done("autolockdown") and not containment.lockdown:
+			_auto_lockdown = true
+			containment.set_lockdown(true)
+			hud.set_lockdown(true))
+	containment.breach_ended.connect(func(_id: String) -> void:
+		if _auto_lockdown and not containment.breach_active():
+			_auto_lockdown = false
+			if containment.lockdown:
+				containment.set_lockdown(false)
+				hud.set_lockdown(false))
 
 	pause_menu = PauseMenu.new()
 	pause_menu.is_dirty = func() -> bool: return _dirty
@@ -406,7 +424,7 @@ const BUILD_GROUPS := {
 	Tool.FURNITURE: [
 		["Office", [Defs.Furn.DESK, Defs.Furn.CHAIR, Defs.Furn.COMPUTER, Defs.Furn.CABINET]],
 		["Research", [Defs.Furn.LAB_BENCH, Defs.Furn.SERVER]],
-		["Security", [Defs.Furn.CONSOLE, Defs.Furn.LOCKER]],
+		["Security", [Defs.Furn.CONSOLE, Defs.Furn.LOCKER, Defs.Furn.TESLA]],
 		["Cells", [Defs.Furn.BED, Defs.Furn.TOILET]],
 		["Medical", [Defs.Furn.MED_BED, Defs.Furn.MED_CABINET, Defs.Furn.OPERATING_TABLE, Defs.Furn.XRAY]],
 		["Engineering", [Defs.Furn.WORKBENCH, Defs.Furn.TOOL_RACK]],
@@ -526,15 +544,15 @@ func _raw_subtype_options(t: int) -> Array:
 					"preview": ["cable", 0], "title": "Power Cable", "stats": [["Cost", "$%d / tile" % Defs.CABLE_COST]],
 					"desc": "Drag to lay cable. Runs under floors and walls, and between levels through lift shafts."},
 				{"id": Defs.PowerTool.LAMP, "label": "Lamp  $%d" % Defs.LAMP_COST, "color": Color(1.0, 0.92, 0.7),
-					"tooltip": "Ceiling light. Place on a built floor and connect a cable. Uses %d power." % Defs.LAMP_POWER,
+					"tooltip": "Ceiling light. Place on a built floor and connect a cable. Uses %d power." % Defs.lamp_power,
 					"preview": ["lamp", 0], "title": "Ceiling Lamp",
-					"stats": [["Cost", "$%d" % Defs.LAMP_COST], ["Power", "%d" % Defs.LAMP_POWER], ["Radius", "%.1f tiles" % Defs.LAMP_RADIUS]],
+					"stats": [["Cost", "$%d" % Defs.LAMP_COST], ["Power", "%d" % Defs.lamp_power], ["Radius", "%.1f tiles" % Defs.LAMP_RADIUS]],
 					"desc": "Place on a built floor and connect a cable. Lit rooms keep staff working."},
 				{"id": Defs.PowerTool.WALL_LAMP, "label": "Wall Light  $%d" % Defs.WALL_LAMP_COST,
 					"color": Color(1.0, 0.75, 0.45),
-					"tooltip": "Caged light mounted on a wall face (a wall with open floor below it). Lights the floor in front. Uses %d power." % Defs.LAMP_POWER,
+					"tooltip": "Caged light mounted on a wall face (a wall with open floor below it). Lights the floor in front. Uses %d power." % Defs.lamp_power,
 					"preview": ["wall_lamp", 0], "title": "Wall Light",
-					"stats": [["Cost", "$%d" % Defs.WALL_LAMP_COST], ["Power", "%d" % Defs.LAMP_POWER], ["Radius", "%.1f tiles" % Defs.WALL_LAMP_RADIUS]],
+					"stats": [["Cost", "$%d" % Defs.WALL_LAMP_COST], ["Power", "%d" % Defs.lamp_power], ["Radius", "%.1f tiles" % Defs.WALL_LAMP_RADIUS]],
 					"desc": "Caged light on a wall face (a wall with open floor below it)."},
 				{"id": Defs.PowerTool.GENERATOR, "label": "Generator 2x2  $%d" % Defs.GENERATOR_COST,
 					"color": Color(0.8, 0.3, 0.2),
@@ -1032,6 +1050,8 @@ func _after_change() -> void:
 		staff.invalidate()
 	if maintenance:
 		maintenance.invalidate()
+	if tesla:
+		tesla.invalidate()
 	PowerGrid.compute(levels)
 	var ready_cells := 0
 	for f in levels:
@@ -1158,6 +1178,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		elif k.keycode == KEY_T:
 			research_panel.toggle()
 		elif k.keycode == KEY_L:
+			_auto_lockdown = false
 			containment.set_lockdown(not containment.lockdown)
 			hud.set_lockdown(containment.lockdown)
 		elif k.keycode == KEY_O:
@@ -1204,6 +1225,7 @@ func _on_action(action: String) -> void:
 		"research":
 			research_panel.toggle()
 		"lockdown":
+			_auto_lockdown = false
 			containment.set_lockdown(not containment.lockdown)
 			hud.set_lockdown(containment.lockdown)
 		"directives":
@@ -1685,6 +1707,8 @@ func grant_per_day() -> Dictionary:
 			documented += 1
 	var total := Defs.DAILY_GRANT + rooms * Defs.GRANT_PER_ROOM + held * Defs.GRANT_PER_HELD \
 		+ documented * Defs.GRANT_PER_DOCUMENTED
+	if research.is_done("grants"):
+		total = int(round(total * 1.2))
 	return {"total": total, "rooms": rooms, "held": held, "documented": documented}
 
 
@@ -1712,7 +1736,7 @@ func end_of_day() -> void:
 
 func _refresh_staff_panel() -> void:
 	if staff_panel and staff_panel.visible:
-		staff_panel.refresh(staff, {"grant": grant_per_day()["total"], "wages": wages_per_day()}, last_report)
+		staff_panel.refresh(staff, {"grant": grant_per_day()["total"], "wages": wages_per_day(), "hire_factor": hire_factor()}, last_report)
 
 
 ## Where new hires walk in: the surface personnel lift, else any surface floor near the middle.
@@ -1767,9 +1791,14 @@ func arrival_point(role: int) -> Dictionary:
 	return out
 
 
+## Recruitment Pipeline research: hiring is cheaper.
+func hire_factor() -> float:
+	return 0.75 if research and research.is_done("recruiting") else 1.0
+
+
 func hire(role: int) -> Person:
 	var d: Dictionary = Defs.ROLES[role]
-	var cost := int(d["hire"])
+	var cost := int(round(float(d["hire"]) * hire_factor()))
 	if cost > money:
 		hud.flash("Insufficient funds to hire a %s ($%d)" % [d["name"], cost], UiStyle.DANGER)
 		return null
@@ -1812,3 +1841,4 @@ func _exit_tree() -> void:
 	Audio.set_alarm(false)
 	Defs.power_penalty = 0.0
 	PowerGrid.broken = {}
+	Research.reset_effects()

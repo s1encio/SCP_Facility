@@ -313,7 +313,7 @@ func _arrive(p: Person) -> void:
 		_start_job(p, goal["job"])
 	if p.role == Defs.Role.JANITOR and (p.activity.begins_with("Mopping") or p.activity.begins_with("Cleaning")):
 		_wet.append({"level": p.level, "pos": p.pos, "age": 0.0, "r": _rng.randf_range(0.45, 0.7)})
-		var r := 2 if game.research and game.research.is_done("mop") else 1
+		var r := 2 if _tech("mop") else 1
 		var d: Dictionary = dirt.get(p.level, {})
 		var f: Facility = _levels()[p.level]
 		for dy in range(-r, r + 1):
@@ -669,7 +669,7 @@ func _start_job(p: Person, job: Dictionary) -> void:
 			if maint == null or not maint.is_broken(int(job["level"]), int(job["i"])):
 				return
 			var t: float = Maintenance.REPAIR_TIME[job["kind"]]
-			if game.research and game.research.is_done("toolkits"):
+			if _tech("toolkits"):
 				t *= 0.6
 			p.wait = t / p.efficiency()
 			_jobs[p.id] = job
@@ -693,7 +693,7 @@ func _start_job(p: Person, job: Dictionary) -> void:
 ## Doctors work faster with steady hands, an X-ray scanner in their bay and research.
 func _treat_speed(p: Person) -> float:
 	var s := p.efficiency()
-	if game.research and game.research.is_done("fieldmed"):
+	if _tech("fieldmed"):
 		s *= 1.5
 	var f: Facility = _levels()[p.level]
 	var room := f.room_for_cell(p.cell())
@@ -708,7 +708,7 @@ func _treat_speed(p: Person) -> float:
 
 ## A powered operating table on the level and the Surgery research: organs can be repaired.
 func _can_operate(level: int) -> bool:
-	if not (game.research and game.research.is_done("surgery")):
+	if not (_tech("surgery")):
 		return false
 	var f: Facility = _levels()[level]
 	for i in f.furniture.size():
@@ -736,11 +736,18 @@ func _finish_job(p: Person) -> void:
 			var surgery := _can_operate(q.level)
 			for inj: Dictionary in Medical.untreated(q):
 				Medical.treat(inj, surgery)
+			if _tech("bloodbank"):
+				q.blood = maxf(q.blood, 0.8)
 			if q.role == Defs.Role.DCLASS and not q.rogue:
 				_return_to_cell(q)
 			if q != p:
 				q.wait = 0.0
 			changed.emit()
+
+
+## Finished facility research.
+func _tech(id: String) -> bool:
+	return game != null and game.get("research") != null and game.research.is_done(id)
 
 
 ## A treated D-Class found outside the cell blocks is escorted back to one.
@@ -814,7 +821,7 @@ func _update_person(p: Person, delta: float) -> void:
 			alert.emit("%s collapsed and has been subdued" % p.name)
 		p.activity = "Unconscious"
 		return
-	if random_events and p.role == Defs.Role.DCLASS and not p.rogue and _rng.randf() < delta * ROGUE_CHANCE:
+	if random_events and p.role == Defs.Role.DCLASS and not p.rogue and _rng.randf() < delta * ROGUE_CHANCE * (0.5 if _tech("amnestics") else 1.0):
 		go_rogue(p)
 	if p.rogue and _melee(p, delta):
 		return
@@ -828,6 +835,8 @@ func _update_person(p: Person, delta: float) -> void:
 		var amt := delta * (0.02 if p.moving else 0.0)
 		if p.role == Defs.Role.DCLASS:
 			amt += delta * 0.006
+		if _tech("drones"):
+			amt *= 0.5
 		if amt > 0.0:
 			if not dirt.has(p.level):
 				dirt[p.level] = {}
@@ -931,7 +940,7 @@ func hit(q: Person, by: Person, how: String) -> void:
 ## Guard accuracy: steady hands shoot straighter; research helps.
 func _accuracy(p: Person, base: float) -> float:
 	var a := base * lerpf(0.35, 1.0, Medical.manipulation(p))
-	if game.research and game.research.is_done("marksman"):
+	if _tech("marksman"):
 		a = minf(0.95, a * 1.25)
 	return a
 
@@ -941,7 +950,7 @@ func _accuracy(p: Person, base: float) -> float:
 func _guard_combat(p: Person, delta: float) -> bool:
 	p.shoot_cd -= delta
 	p.scan_t -= delta
-	var sight := SIGHT * (1.5 if game.research and game.research.is_done("cameras") else 1.0)
+	var sight := SIGHT * (1.5 if _tech("cameras") else 1.0)
 	# Loose anomalies first
 	var cont: Containment = game.get("containment")
 	if cont and cont.breach_active():
@@ -963,10 +972,11 @@ func _guard_combat(p: Person, delta: float) -> bool:
 			_turn(p, Vector2(th["pos"]) - p.pos, delta * 2.0)
 			p.activity = "Engaging %s" % game.research.display_name(int(th["slot"]))
 			if p.shoot_cd <= 0.0:
-				p.shoot_cd = 0.45
+				var rifle := _tech("rifles")
+				p.shoot_cd = 0.3 if rifle else 0.45
 				_shots.append({"level": p.level, "from": p.pos, "to": th["pos"], "t": 0.12})
 				if _rng.randf() < _accuracy(p, 0.7):
-					cont.damage(th, 2)
+					cont.damage(th, 3 if rifle else 2)
 			return true
 		var near := cont.nearest_threat(p.level, p.pos)
 		if not near.is_empty() and p.scan_t <= 0.0:
@@ -1007,7 +1017,7 @@ func _guard_combat(p: Person, delta: float) -> bool:
 				p.activity = "Subduing %s" % target.name
 				hit(target, p, "baton")
 			else:
-				p.shoot_cd = 0.55
+				p.shoot_cd = 0.4 if _tech("rifles") else 0.55
 				_shots.append({"level": p.level, "from": p.pos, "to": target.pos, "t": 0.12})
 				if _rng.randf() < _accuracy(p, 0.6):
 					hit(target, p, "gunshot")
@@ -1089,6 +1099,7 @@ func _door_amount(level: int, i: int) -> float:
 
 func _update_doors(delta: float) -> void:
 	var view_changed := false
+	var door_k := 1.7 if _tech("autodoors") else 1.0
 	for level in _door_want:
 		if not _door_open.has(level):
 			_door_open[level] = {}
@@ -1100,7 +1111,7 @@ func _update_doors(delta: float) -> void:
 				st[i] = 0.0
 		for i in st.keys():
 			var v: float = st[i]
-			var nv := minf(1.0, v + delta * DOOR_OPEN_SPEED) if want.has(i) else maxf(0.0, v - delta * DOOR_CLOSE_SPEED)
+			var nv := minf(1.0, v + delta * DOOR_OPEN_SPEED * door_k) if want.has(i) else maxf(0.0, v - delta * DOOR_CLOSE_SPEED * door_k)
 			if nv != v:
 				if level == game.level:
 					view_changed = true
