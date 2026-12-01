@@ -469,7 +469,7 @@ func _run(game: Node2D) -> void:
 	check(not st.find_path(dc, Vector2i(15, 16)).is_empty(), "rogue D-Class can force doors")
 	for _i in 1200:
 		st._process(1.0 / 30.0)
-	check(st.count(Defs.Role.DCLASS) == 0, "guard shot the escaping D-Class (%s)" % gd2.activity)
+	check(st.count(Defs.Role.DCLASS) == 0 or not dc.rogue, "guard stopped the escaping D-Class: shot dead or wounded and subdued (%s)" % gd2.activity)
 	st.reset()
 	var jan := st.spawn(Defs.Role.JANITOR, 0, Vector2i(12, 21))
 	var dirty_i := pf.idx(Vector2i(18, 21))
