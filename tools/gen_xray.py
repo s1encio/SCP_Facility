@@ -135,7 +135,7 @@ def save(name, dens, blur=0.45):
     print("wrote", name)
 
 
-SHOULDER = 11.0                          # how far the arms sit out from the narrow original frame
+SHOULDER = 20.0                          # how far the arms sit out from the narrow original frame
 
 
 def side_x(s):
@@ -157,11 +157,13 @@ def lung_shape(s):
 def flesh():
     head = ell(150, 54, 37, 44)
     neck = cap((150, 90), (150, 114), 17, 19)
-    tw = np.interp(yy, [106, 116, 130, 165, 215, 250, 290, 335, 348], [42, 76, 74, 69, 62, 56, 60, 62, 52])
+    tw = np.interp(yy, [106, 116, 130, 165, 215, 250, 290, 335, 348], [44, 86, 80, 70, 62, 56, 60, 62, 52])
     torso = np.maximum(np.abs(xx - 150) - tw, np.maximum(106 - yy, yy - 348))
-    arms = U(*[cap((150 + s * 71, 118), (150 + s * 69, 212), 16, 11) for s in (-1, 1)],
-             *[cap((150 + s * 69, 212), (150 + s * 74, 300), 11, 8) for s in (-1, 1)],
-             *[cap((150 + s * 74, 300), (150 + s * 75, 344), 9, 6) for s in (-1, 1)])
+    arms = U(*[cap((150 + s * 80, 118), (150 + s * 78, 212), 16, 11) for s in (-1, 1)],
+             *[cap((150 + s * 78, 212), (150 + s * 83, 300), 11, 8) for s in (-1, 1)],
+             *[ell(150 + s * 82, 320, 13, 17) for s in (-1, 1)],
+             *[cap((150 + s * (78 + f * 6.5), 330), (150 + s * (77 + f * 8.0), 360), 3.4, 2.6) for s in (-1, 1) for f in (-1, 0, 1, 2)],
+             *[cap((150 + s * 88, 312), (150 + s * 99, 336), 4, 3) for s in (-1, 1)])
     legs = U(*[cap((150 + s * 24, 334), (150 + s * 26, 440), 21, 12) for s in (-1, 1)],
              *[cap((150 + s * 26, 440), (150 + s * 26, 532), 13, 7) for s in (-1, 1)],
              *[cap((150 + s * 26, 532), (150 + s * 30, 556), 8, 6) for s in (-1, 1)])
@@ -172,10 +174,10 @@ def flesh():
     # Muscle bellies and fat planes in the limbs and on the chest
     for s in (-1, 1):
         dens += 0.035 * smooth(9, 0, seg(150 + s * 22, 340, 150 + s * 25, 430)[0]) * inside
-        dens += 0.03 * smooth(7, 0, seg(150 + s * 68, 130, 150 + s * 67, 200)[0]) * inside
-        dens += 0.035 * smooth(10, 0, ell(150 + s * 64, 122, 13, 12)) * inside             # deltoid
+        dens += 0.03 * smooth(7, 0, seg(150 + s * 77, 130, 150 + s * 76, 200)[0]) * inside
+        dens += 0.035 * smooth(10, 0, ell(150 + s * 73, 122, 14, 12)) * inside             # deltoid
         dens += 0.03 * smooth(8, 0, seg(150 + s * 25, 452, 150 + s * 26, 500)[0]) * inside
-        dens += 0.03 * smooth(14, 0, ell(150 + s * 38, 138, 30, 14)) * inside           # pectorals
+        dens += 0.03 * smooth(14, 0, ell(150 + s * 44, 136, 34, 14)) * inside           # pectorals
     # Mediastinum and below the diaphragm domes: denser
     dens += 0.06 * smooth(4, -4, np.maximum(np.abs(xx - 150) - 14, np.maximum(110 - yy, yy - 200))) * inside
     dome = np.minimum(ell(124, 218, 30, 14), ell(176, 222, 28, 12))
@@ -341,17 +343,17 @@ def ribs():
     dens = np.maximum(dens, bone(st, 1.2, 0.2) * 0.45)
     for s in (-1, 1):
         # Clavicle: an S-curve from the sternum to the acromion
-        cl = polyline_d([(150 + s * 6, 113), (150 + s * 20, 109), (150 + s * 36, 107), (150 + s * 51, 111),
-                         (150 + s * 59, 113)], 3.0)
+        cl = polyline_d([(150 + s * 6, 113), (150 + s * 22, 108), (150 + s * 41, 106), (150 + s * 58, 110),
+                         (150 + s * 68, 112)], 3.1)
         dens = np.maximum(dens, long_bone(cl, np.full_like(cl, 0.5), wall_mid=1.0, canal=0.32))
         # Scapula over the lateral ribs: thin plate, dense rims, its spine, coracoid, glenoid
-        tri = np.maximum(np.maximum((150 - xx) * s + 24, (xx - 150) * s - 58 + (yy - 116) * 0.42),
-                         np.maximum(114 - yy, yy - 188 + np.abs(xx - 150 - s * 40) * 0.7))
+        tri = np.maximum(np.maximum((150 - xx) * s + 28, (xx - 150) * s - 66 + (yy - 116) * 0.42),
+                         np.maximum(114 - yy, yy - 190 + np.abs(xx - 150 - s * 46) * 0.7))
         dens = np.maximum(dens, smooth(1, -1, tri) * 0.1 + edge(tri, 1.0) * 0.32)
-        spn = polyline_d([(150 + s * 28, 128), (150 + s * 45, 121), (150 + s * 59, 115)], 1.6)
+        spn = polyline_d([(150 + s * 32, 128), (150 + s * 51, 121), (150 + s * 68, 114)], 1.7)
         dens = np.maximum(dens, bone(spn, 0.8, 0.4) * 0.6)
-        dens = np.maximum(dens, edge(ell(150 + s * 54, 122, 3.6, 7), 0.9) * 0.7)
-        dens = np.maximum(dens, bone(ell(150 + s * 47, 118, 2.6, 2.2), 0.7, 0.4) * 0.6)
+        dens = np.maximum(dens, edge(ell(150 + s * 63, 122, 3.6, 7), 0.9) * 0.7)
+        dens = np.maximum(dens, bone(ell(150 + s * 55, 118, 2.6, 2.2), 0.7, 0.4) * 0.6)
     save("bone_ribs", dens)
 
 
@@ -411,32 +413,73 @@ def forearm(s):
     a = long_bone(ul_d, ul_t, wall_mid=1.6, ends=0.45)
     b = long_bone(ra_d, ra_t, wall_mid=1.6, ends=0.45)
     dens = np.clip(np.maximum(a, b) + a * b * 0.35, 0, 1)
-    # Wrist: eight carpals in two rows with joint gaps
-    for cx, cy in [(84, 302), (88.5, 301), (93, 301.5), (97, 303), (83, 307), (87.5, 307), (92, 307), (96.5, 308)]:
-        dens = np.maximum(dens, bone(ell(x(cx), cy, 2.1, 2.0), 0.6, 0.42, 0.4))
-    # Fingers: metacarpals with heads, three phalanges with joint gaps
-    for f in range(4):
-        bx = x(83.5 + f * 3.9)
-        ang = (f - 1.5) * 0.1 * (-s)
-        px_, py_ = bx, 310.5
-        for k, ln in enumerate((13.0, 7.5, 5.0, 3.6)):
-            if f == 3:
-                ln *= 0.82
-            nx_ = px_ + np.sin(ang) * ln
-            ny_ = py_ + np.cos(ang) * ln
-            rr = 1.55 - k * 0.17
-            bd = U(cap((px_, py_), (nx_, ny_), rr, rr * 0.8), ell(nx_, ny_, rr * 1.15, rr * 0.9), k=0.8)
-            dens = np.maximum(dens, long_bone(bd, seg(px_, py_, nx_, ny_)[1], wall_mid=0.6, wall_end=0.45, canal=0.3, ends=0.45))
-            px_, py_ = nx_ + np.sin(ang) * 1.2, ny_ + np.cos(ang) * 1.2
-    # Thumb, angled out to the side
-    tx0, ty0 = x(98.5), 306.0
-    tang = 0.55 * s
-    for k, ln in enumerate((9.0, 6.0, 4.2)):
-        tx1, ty1 = tx0 - np.sin(tang) * ln * -1, ty0 + np.cos(tang) * ln
-        tx1 = tx0 + np.sin(tang) * ln * (-1)
-        bd = U(cap((tx0, ty0), (tx1, ty1), 1.7 - k * 0.2, 1.4 - k * 0.2), ell(tx1, ty1, 1.6, 1.2), k=0.8)
-        dens = np.maximum(dens, long_bone(bd, seg(tx0, ty0, tx1, ty1)[1], wall_mid=0.6, wall_end=0.45, canal=0.3))
-        tx0, ty0 = tx1 + (tx1 - tx0) / ln * 1.2, ty1 + np.cos(tang) * 1.2
+    dens = np.maximum(dens, hand(x))
+    return dens
+
+
+HAND = 1.5                     # hand drawn this much bigger than the sketch coordinates below
+WRIST = (89.0, 299.0)
+
+
+def _hs(p):
+    return (WRIST[0] + (p[0] - WRIST[0]) * HAND, WRIST[1] + (p[1] - WRIST[1]) * HAND)
+
+
+def _finger(x, pts, radii):
+    """A chain of small long bones through pts (patient-right sketch coordinates), with joint gaps."""
+    dens = np.zeros_like(xx)
+    pts = [_hs(p) for p in pts]
+    for k in range(len(pts) - 1):
+        (ax_, ay_), (bx_, by_) = pts[k], pts[k + 1]
+        ln = np.hypot(bx_ - ax_, by_ - ay_)
+        ux, uy = (bx_ - ax_) / ln, (by_ - ay_) / ln
+        a = (ax_ + ux * 0.8, ay_ + uy * 0.8)                   # leave a joint gap at each end
+        b = (bx_ - ux * 0.8, by_ - uy * 0.8)
+        r0, r1 = radii[k][0] * HAND, radii[k][1] * HAND
+        shaft = cap((x(a[0]), a[1]), (x(b[0]), b[1]), r0 * 0.78, r1 * 0.72)
+        base = ell(x(a[0] + ux * r0 * 0.5), a[1] + uy * r0 * 0.5, r0, r0 * 0.8)
+        head = ell(x(b[0] - ux * r1 * 0.5), b[1] - uy * r1 * 0.5, r1 * 0.95, r1 * 0.85)
+        d = U(shaft, base, head, k=1.0)
+        t = seg(x(a[0]), a[1], x(b[0]), b[1])[1]
+        dens = np.maximum(dens, long_bone(d, t, wall_mid=0.9, wall_end=0.5, canal=0.26, ends=0.46, end_len=0.2))
+    return dens
+
+
+def hand(x):
+    """Palm toward the film, thumb out to the side (lateral). Sketch coordinates for the right
+    hand, scaled up by HAND round the wrist."""
+    dens = np.zeros_like(xx)
+    # Carpals: two rows of small rounded bones, packed, with thin gaps
+    carpals = [(83.5, 301.5, 2.5, 2.1), (88.3, 301, 2.4, 2.2), (92.6, 301.5, 2.1, 1.9), (96.2, 302, 1.5, 1.5),
+               (81.8, 306.5, 2.1, 2.3), (85.8, 306.8, 1.9, 2.2), (90.3, 306.8, 2.3, 2.3), (94.7, 306.6, 2.3, 2.2)]
+    rng = np.random.default_rng(77)
+    for cx, cy, rx, ry in carpals:
+        c = _hs((cx, cy))
+        cd = ell(x(c[0]), c[1], rx * HAND * 1.08, ry * HAND * 1.02, rng.uniform(-0.5, 0.5))
+        cd = cd + (noise(6, 80 + int(cx))[..., ] - 0.5) * 1.2
+        dens = np.maximum(dens, bone(cd, 0.8, 0.4, 0.6))
+    # Metacarpals: five long bones fanning out across the palm
+    mc = [((80.5, 308.5), (74.5, 319)),                               # thumb, angled out
+          ((83.5, 309.5), (81.8, 324)), ((88, 309.5), (87.8, 325)), ((92.4, 309.5), (93.6, 324)), ((96, 309), (98.6, 322))]
+    for k, (a, b) in enumerate(mc):
+        r = (1.8, 1.5) if k == 0 else (1.6, 1.45)
+        dens = np.maximum(dens, _finger(x, [a, b], [r]))
+    # Phalanges: three per finger, two for the thumb
+    dens = np.maximum(dens, _finger(x, [(74.5, 319), (71.6, 324.5), (69.8, 329)], [(1.35, 1.15), (1.15, 0.9)]))
+    lengths = [(7.5, 4.6, 3.4), (8.2, 5.2, 3.6), (7.8, 5.0, 3.5), (6.2, 3.8, 3.0)]
+    for f, (a, b) in enumerate(mc[1:]):
+        dx, dy = b[0] - a[0], b[1] - a[1]
+        n = np.hypot(dx, dy)
+        dx, dy = dx / n, dy / n
+        pts = [b]
+        p = b
+        for ln in lengths[f]:
+            p = (p[0] + dx * ln, p[1] + dy * ln)
+            pts.append(p)
+        dens = np.maximum(dens, _finger(x, pts, [(1.3, 1.15), (1.1, 0.95), (0.9, 0.7)]))
+    # Sesamoid at the thumb joint
+    c = _hs((75.6, 318.2))
+    dens = np.maximum(dens, bone(ell(x(c[0]), c[1], 1.2, 1.2), 0.5, 0.5))
     return dens
 
 
