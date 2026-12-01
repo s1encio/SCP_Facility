@@ -15,10 +15,10 @@ const S := 1.18
 
 ## Long bones: [top, bottom] in the 300 x 560 film coordinates.
 const BONES := {
-	"l_humerus": [Vector2(192, 120), Vector2(205, 210)],
-	"l_forearm": [Vector2(206, 216), Vector2(212, 298)],
-	"r_humerus": [Vector2(108, 120), Vector2(95, 210)],
-	"r_forearm": [Vector2(94, 216), Vector2(88, 298)],
+	"l_humerus": [Vector2(203, 120), Vector2(216, 210)],
+	"l_forearm": [Vector2(217, 216), Vector2(223, 298)],
+	"r_humerus": [Vector2(97, 120), Vector2(84, 210)],
+	"r_forearm": [Vector2(83, 216), Vector2(77, 298)],
 	"l_femur": [Vector2(180, 336), Vector2(174, 436)],
 	"l_tibia": [Vector2(174, 450), Vector2(176, 530)],
 	"r_femur": [Vector2(120, 336), Vector2(126, 436)],

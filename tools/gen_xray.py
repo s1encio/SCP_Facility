@@ -135,6 +135,9 @@ def save(name, dens, blur=0.45):
     print("wrote", name)
 
 
+SHOULDER = 11.0                          # how far the arms sit out from the narrow original frame
+
+
 def side_x(s):
     """Coordinates are written for the patient's right (viewer's left); s = -1 mirrors."""
     return lambda v: 150 - s * (150 - v)
@@ -154,11 +157,11 @@ def lung_shape(s):
 def flesh():
     head = ell(150, 54, 37, 44)
     neck = cap((150, 90), (150, 114), 17, 19)
-    tw = np.interp(yy, [106, 118, 160, 215, 250, 290, 335, 348], [40, 66, 68, 62, 56, 60, 62, 52])
+    tw = np.interp(yy, [106, 116, 130, 165, 215, 250, 290, 335, 348], [42, 76, 74, 69, 62, 56, 60, 62, 52])
     torso = np.maximum(np.abs(xx - 150) - tw, np.maximum(106 - yy, yy - 348))
-    arms = U(*[cap((150 + s * 60, 118), (150 + s * 58, 212), 16, 11) for s in (-1, 1)],
-             *[cap((150 + s * 58, 212), (150 + s * 63, 300), 11, 8) for s in (-1, 1)],
-             *[cap((150 + s * 63, 300), (150 + s * 64, 344), 9, 6) for s in (-1, 1)])
+    arms = U(*[cap((150 + s * 71, 118), (150 + s * 69, 212), 16, 11) for s in (-1, 1)],
+             *[cap((150 + s * 69, 212), (150 + s * 74, 300), 11, 8) for s in (-1, 1)],
+             *[cap((150 + s * 74, 300), (150 + s * 75, 344), 9, 6) for s in (-1, 1)])
     legs = U(*[cap((150 + s * 24, 334), (150 + s * 26, 440), 21, 12) for s in (-1, 1)],
              *[cap((150 + s * 26, 440), (150 + s * 26, 532), 13, 7) for s in (-1, 1)],
              *[cap((150 + s * 26, 532), (150 + s * 30, 556), 8, 6) for s in (-1, 1)])
@@ -169,9 +172,10 @@ def flesh():
     # Muscle bellies and fat planes in the limbs and on the chest
     for s in (-1, 1):
         dens += 0.035 * smooth(9, 0, seg(150 + s * 22, 340, 150 + s * 25, 430)[0]) * inside
-        dens += 0.03 * smooth(7, 0, seg(150 + s * 57, 130, 150 + s * 56, 200)[0]) * inside
+        dens += 0.03 * smooth(7, 0, seg(150 + s * 68, 130, 150 + s * 67, 200)[0]) * inside
+        dens += 0.035 * smooth(10, 0, ell(150 + s * 64, 122, 13, 12)) * inside             # deltoid
         dens += 0.03 * smooth(8, 0, seg(150 + s * 25, 452, 150 + s * 26, 500)[0]) * inside
-        dens += 0.03 * smooth(14, 0, ell(150 + s * 34, 140, 26, 14)) * inside           # pectorals
+        dens += 0.03 * smooth(14, 0, ell(150 + s * 38, 138, 30, 14)) * inside           # pectorals
     # Mediastinum and below the diaphragm domes: denser
     dens += 0.06 * smooth(4, -4, np.maximum(np.abs(xx - 150) - 14, np.maximum(110 - yy, yy - 200))) * inside
     dome = np.minimum(ell(124, 218, 30, 14), ell(176, 222, 28, 12))
@@ -337,17 +341,17 @@ def ribs():
     dens = np.maximum(dens, bone(st, 1.2, 0.2) * 0.45)
     for s in (-1, 1):
         # Clavicle: an S-curve from the sternum to the acromion
-        cl = polyline_d([(150 + s * 6, 113), (150 + s * 18, 109), (150 + s * 32, 108), (150 + s * 44, 112),
-                         (150 + s * 49, 114)], 3.0)
+        cl = polyline_d([(150 + s * 6, 113), (150 + s * 20, 109), (150 + s * 36, 107), (150 + s * 51, 111),
+                         (150 + s * 59, 113)], 3.0)
         dens = np.maximum(dens, long_bone(cl, np.full_like(cl, 0.5), wall_mid=1.0, canal=0.32))
         # Scapula over the lateral ribs: thin plate, dense rims, its spine, coracoid, glenoid
-        tri = np.maximum(np.maximum((150 - xx) * s + 22, (xx - 150) * s - 50 + (yy - 116) * 0.42),
-                         np.maximum(114 - yy, yy - 186 + np.abs(xx - 150 - s * 34) * 0.7))
+        tri = np.maximum(np.maximum((150 - xx) * s + 24, (xx - 150) * s - 58 + (yy - 116) * 0.42),
+                         np.maximum(114 - yy, yy - 188 + np.abs(xx - 150 - s * 40) * 0.7))
         dens = np.maximum(dens, smooth(1, -1, tri) * 0.1 + edge(tri, 1.0) * 0.32)
-        spn = polyline_d([(150 + s * 26, 128), (150 + s * 40, 122), (150 + s * 50, 116)], 1.6)
+        spn = polyline_d([(150 + s * 28, 128), (150 + s * 45, 121), (150 + s * 59, 115)], 1.6)
         dens = np.maximum(dens, bone(spn, 0.8, 0.4) * 0.6)
-        dens = np.maximum(dens, edge(ell(150 + s * 47, 122, 3.6, 7), 0.9) * 0.7)
-        dens = np.maximum(dens, bone(ell(150 + s * 40, 118, 2.6, 2.2), 0.7, 0.4) * 0.6)
+        dens = np.maximum(dens, edge(ell(150 + s * 54, 122, 3.6, 7), 0.9) * 0.7)
+        dens = np.maximum(dens, bone(ell(150 + s * 47, 118, 2.6, 2.2), 0.7, 0.4) * 0.6)
     save("bone_ribs", dens)
 
 
@@ -384,7 +388,8 @@ def pelvis():
 
 
 def humerus(s):
-    x = side_x(s)
+    x0 = side_x(s)
+    x = lambda v: x0(v - SHOULDER)                        # noqa: E731
     shaft = cap((x(106), 128), (x(96), 202), 5.6, 4.8)
     t = seg(x(106), 128, x(96), 202)[1]
     head = ell(x(110), 121, 10, 10.5)
@@ -397,7 +402,8 @@ def humerus(s):
 
 
 def forearm(s):
-    x = side_x(s)
+    x0 = side_x(s)
+    x = lambda v: x0(v - SHOULDER)                        # noqa: E731
     ul_d = U(cap((x(100), 216), (x(94), 296), 4.6, 2.8), ell(x(100), 214, 5, 4), k=3)
     ul_t = seg(x(100), 216, x(94), 296)[1]
     ra_d = U(cap((x(90), 220), (x(84), 294), 3.0, 5.0), ell(x(90), 219, 3.6, 2.4), k=2)

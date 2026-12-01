@@ -58,8 +58,9 @@ def shade(h, rng, sheen=1.0):
     # Thin films let the floor through; thick blood is opaque
     alpha = present * np.clip(0.55 + h * 1.4, 0, 0.97)
     thick = smooth(0.0, 0.55, h)
-    fresh = np.array([0.62, 0.05, 0.035])
-    deep = np.array([0.2, 0.012, 0.012])
+    hue = fbm(n, rng, (30, 10))[..., None]
+    fresh = np.array([0.46, 0.035, 0.03]) * (1 - hue) + np.array([0.56, 0.08, 0.05]) * hue
+    deep = np.array([0.17, 0.012, 0.012])
     col = fresh * (1 - thick[..., None]) + deep * thick[..., None]
     # Drying rim (coffee ring) and dry, browner patches
     rim = smooth(0.12, 0.0, h) * present
@@ -79,7 +80,7 @@ def shade(h, rng, sheen=1.0):
     half /= np.linalg.norm(half)
     ndh = np.clip(nn @ half, 0, 1)
     wet = present * (1 - dry * 0.8)
-    spec = (ndh ** 28 * 0.35 + ndh ** 220 * 1.4) * wet * sheen
+    spec = (ndh ** 18 * 0.22 + ndh ** 160 * 0.55 * thick) * wet * sheen
     rgb = col * (0.62 + 0.5 * diff[..., None]) + spec[..., None] * np.array([1.0, 0.86, 0.82])
     out = np.zeros((n, n, 4), np.uint8)
     out[..., :3] = (np.clip(rgb, 0, 1) * 255).astype(np.uint8)
@@ -113,63 +114,70 @@ def pool(seed, n=384):
     level = np.clip(np.log(np.maximum(f, 1e-6)) * 0.55, -1, 1)
     h = np.where(level > 0, 0.3 + 0.16 * np.sqrt(np.clip(level, 0, 1)), level * 0.5)
     # A thin translucent film that spread a little further than the pool itself
-    film = np.clip(np.log(np.maximum(f, 1e-6)) * 0.55 + 0.16, -1, 1)
+    film = np.clip(np.log(np.maximum(f, 1e-6)) * 0.55 + 0.05 + 0.1 * fbm(n, rng, (24, 8)), -1, 1)
     h = np.maximum(h, np.where(film > 0, 0.02 + film * 0.12, -1))
-    # Runnels where it crept along floor seams
-    for _ in range(3):
+    # A short runnel or two where it crept along the floor
+    for _ in range(rng.integers(0, 3)):
         ang = rng.uniform(0, 2 * np.pi)
-        ln = rng.uniform(0.12, 0.2)
+        ln = rng.uniform(0.05, 0.1)
         ex = 0.5 + np.cos(ang) * 0.24
         ey = 0.5 + np.sin(ang) * 0.2
         t = np.clip(((xx - ex) * np.cos(ang) + (yy - ey) * np.sin(ang)) / ln, 0, 1)
         d = np.hypot(xx - (ex + np.cos(ang) * ln * t), yy - (ey + np.sin(ang) * ln * t))
-        h = np.maximum(h, (0.012 * (1 - t) + 0.004 - d) * 14)
+        h = np.maximum(h, (0.02 * (1 - t) + 0.006 - d) * 10)
     h += (fbm(n, rng, (30, 12)) - 0.5) * 0.025 * (h > 0)
     return shade(h, rng)
 
 
 def splat(seed, n=384):
+    """An impact from one side: the blood is thrown mostly one way, so the splash is
+    lopsided, the spines and droplets fan out in that direction and stretch with
+    distance; a little back-spatter goes the other way."""
     rng = np.random.default_rng(seed)
-    xx, yy = warp_coords(n, rng, 0.05)
-    # Impact: an irregular central splash
-    balls = [(0.5, 0.5, 0.07)]
-    for _ in range(9):
-        ang = rng.uniform(0, 2 * np.pi)
-        d = rng.uniform(0.02, 0.08)
-        balls.append((0.5 + np.cos(ang) * d, 0.5 + np.sin(ang) * d, rng.uniform(0.015, 0.04)))
+    xx, yy = warp_coords(n, rng, 0.11)
+    a_dir = rng.uniform(-np.pi, np.pi)
+    dx, dy = np.cos(a_dir), np.sin(a_dir)
+    # Lopsided impact: a main blob pushed toward the throw, lobes trailing behind
+    balls = [(0.5, 0.5, 0.045), (0.5 + dx * 0.04, 0.5 + dy * 0.04, 0.035)]
+    for _ in range(12):
+        a = a_dir + rng.normal(0, 1.0)
+        d = rng.uniform(0.02, 0.12)
+        balls.append((0.5 + np.cos(a) * d, 0.5 + np.sin(a) * d, rng.uniform(0.01, 0.03)))
     f = metaballs(xx, yy, balls)
     h = np.clip(np.log(np.maximum(f, 1e-6)) * 0.6, -1, 1)
-    h = np.where(h > 0, 0.15 + 0.4 * np.sqrt(np.clip(h, 0, 1)), h * 0.5)
+    h = np.where(h > 0, 0.1 + 0.18 * np.sqrt(np.clip(h, 0, 1)), h * 0.5)
     ang = np.arctan2(yy - 0.5, xx - 0.5)
     rad = np.hypot(xx - 0.5, yy - 0.5)
-    # Spines: tapering streaks from the splash, each ending in a bead
-    for _ in range(rng.integers(9, 15)):
-        a0 = rng.uniform(-np.pi, np.pi)
-        ln = rng.uniform(0.13, 0.32)
-        w0 = rng.uniform(0.012, 0.026)
-        da = np.abs(np.angle(np.exp(1j * (ang - a0)))) * rad
-        taper = w0 * np.clip(1 - (rad - 0.05) / ln, 0.15, 1)
-        streak = (taper - da) * 20 * (rad < ln + 0.05)
-        h = np.maximum(h, np.clip(streak, -1, 0.3))
-        bx, by = 0.5 + np.cos(a0) * (ln + 0.05), 0.5 + np.sin(a0) * (ln + 0.05)
-        br = rng.uniform(0.008, 0.018)
-        h = np.maximum(h, (br - np.hypot(xx - bx, yy - by)) * 30)
-    # Flung droplets: elongated along their flight, with a thin tail behind
-    for _ in range(rng.integers(22, 34)):
-        a0 = rng.uniform(-np.pi, np.pi)
-        d = rng.uniform(0.15, 0.47)
+    # Streaks fanning out the way it was thrown, of uneven length, beaded at the ends
+    for _ in range(rng.integers(6, 11)):
+        a0 = a_dir + rng.normal(0, 0.55)
+        ln = rng.uniform(0.08, 0.28) * (0.6 + 0.4 * np.cos(a0 - a_dir))
+        w0 = rng.uniform(0.008, 0.02)
+        wob = 0.03 * np.sin(rad * rng.uniform(20, 40) + rng.uniform(0, 6))
+        da = np.abs(np.angle(np.exp(1j * (ang - a0 - wob)))) * rad
+        taper = w0 * np.clip(1 - (rad - 0.04) / ln, 0.12, 1)
+        h = np.maximum(h, np.clip((taper - da) * 20 * (rad < ln + 0.04), -1, 0.26))
+        if rng.random() < 0.7:
+            bx, by = 0.5 + np.cos(a0) * (ln + 0.04), 0.5 + np.sin(a0) * (ln + 0.04)
+            h = np.maximum(h, (rng.uniform(0.006, 0.014) - np.hypot(xx - bx, yy - by)) * 30)
+    # Droplets: most thrown in a cone, stretched along their flight with tails pointing back
+    for k in range(rng.integers(28, 42)):
+        back = k % 6 == 0
+        a0 = (a_dir + np.pi if back else a_dir) + rng.normal(0, 0.7 if not back else 0.4)
+        d = rng.uniform(0.12, 0.46) if not back else rng.uniform(0.08, 0.2)
         cx, cy = 0.5 + np.cos(a0) * d, 0.5 + np.sin(a0) * d
-        r = rng.uniform(0.004, 0.016) * (1.2 - d)
-        st = 1.0 + d * rng.uniform(1.0, 3.0)
+        r = rng.uniform(0.003, 0.014) * (1.25 - d)
+        st = 1.0 + d * rng.uniform(1.5, 4.0)
         u = (xx - cx) * np.cos(a0) + (yy - cy) * np.sin(a0)
         v = -(xx - cx) * np.sin(a0) + (yy - cy) * np.cos(a0)
         drop = (r - np.hypot(u / st, v)) * 40
-        tail = (r * 0.35 * np.clip(1 + u / (r * 6), 0, 1) - np.abs(v)) * 40 * (u < 0) * (u > -r * 6)
-        h = np.maximum(h, np.clip(np.maximum(drop, tail), -1, 0.45))
-    # Fine mist
-    mist = (vnoise(n, 1.6, rng) > 0.985) * smooth(0.45, 0.15, rad) * smooth(0.06, 0.12, rad)
-    h = np.maximum(h, mist * 0.08)
-    return shade(h, rng, 0.9)
+        tail = (r * 0.35 * np.clip(1 + u / (r * 7), 0, 1) - np.abs(v)) * 40 * (u < 0) * (u > -r * 7)
+        h = np.maximum(h, np.clip(np.maximum(drop, tail), -1, 0.4))
+    # Fine mist, thickest in the throw direction
+    cone = np.clip(np.cos(ang - a_dir), 0, 1)
+    mist = (vnoise(n, 1.5, rng) > 0.982 - 0.01 * cone) * smooth(0.42, 0.12, rad) * smooth(0.05, 0.1, rad)
+    h = np.maximum(h, mist * 0.07)
+    return shade(h, rng, 0.85)
 
 
 def drops(seed, n=96):
