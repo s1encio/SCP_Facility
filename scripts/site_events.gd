@@ -3,24 +3,20 @@ extends Node
 ## Things that happen to the site now and then, a few times a day:
 ##   brownout     generators lose half their output for a while; overloaded networks go dark
 ##   riot         a group of D-Class try to break out together
-##   inspection   an O5 inspector is on site; no breach and no deaths until they leave = bonus,
-##                otherwise a fine
+##   ethics       the Ethics Committee flies in by helicopter and walks the site (EthicsVisit):
+##                no breach, no deaths and few concerns = bonus, otherwise a fine
 ##   surplus      another site sends over spare budget
-##   food         bad batch in the cafeteria: staff get hungry all at once
-##   transfer     a Researcher or Guard is transferred in from another site, free of charge
+##   transfer     a Researcher, Guard, Engineer or Doctor is transferred in, free of charge
 
 signal changed
 
 const EVENTS := {
 	"brownout": {"title": "Power Fluctuation", "weight": 3.0, "time": 45.0},
 	"riot": {"title": "D-Class Unrest", "weight": 2.0},
-	"inspection": {"title": "O5 Inspection", "weight": 2.0, "time": 75.0},
+	"ethics": {"title": "Ethics Committee Visit", "weight": 2.0},
 	"surplus": {"title": "Budget Surplus", "weight": 1.5},
-	"food": {"title": "Cafeteria Incident", "weight": 1.5},
 	"transfer": {"title": "Staff Transfer", "weight": 1.5},
 }
-const INSPECTION_BONUS := 3500
-const INSPECTION_FINE := 2500
 const FIRST_EVENT := 150.0                ## sim seconds before the first event
 const GAP := Vector2(170.0, 320.0)        ## sim seconds between events
 
@@ -49,13 +45,6 @@ func load_dict(d: Dictionary) -> void:
 	changed.emit()
 
 
-func is_running(id: String) -> bool:
-	for r: Dictionary in running:
-		if r["id"] == id:
-			return true
-	return false
-
-
 ## Seconds left on a running event (0 if not running).
 func time_left(id: String) -> float:
 	for r: Dictionary in running:
@@ -77,11 +66,8 @@ func possible() -> Array:
 			"riot":
 				if game.staff.count(Defs.Role.DCLASS) < 3:
 					continue
-			"inspection":
-				if game.day < 2 or game.operational_rooms() < 3:
-					continue
-			"food":
-				if game.staff.count() - game.staff.count(Defs.Role.DCLASS) < 3:
+			"ethics":
+				if game.day < 2 or game.operational_rooms() < 3 or game.ethics.active():
 					continue
 			"transfer":
 				if game.arrival_point(Defs.Role.RESEARCHER).is_empty():
@@ -94,7 +80,7 @@ func _generators() -> int:
 	var n := 0
 	for f: Facility in game.levels:
 		for v in f.objects:
-			if v == Defs.Obj.GENERATOR:
+			if Defs.is_gen_anchor(int(v)):
 				n += 1
 	return n
 
@@ -148,23 +134,16 @@ func start(id: String) -> void:
 			for i in mini(n, pool.size()):
 				game.staff.go_rogue(pool[i])
 			_say("D-CLASS UNREST: %d D-Class have rushed the guards and are trying to escape!" % mini(n, pool.size()), true)
-		"inspection":
-			_say("O5 INSPECTION: an inspector is on site for %d s. No breaches, no deaths: +%s. Otherwise a fine of %s." % [
-				int(ev["time"]), UiStyle.format_money(INSPECTION_BONUS), UiStyle.format_money(INSPECTION_FINE)], false)
-			if game.containment.breach_active():
-				_fail_inspection("an anomaly is loose")
+		"ethics":
+			if game.ethics.begin():
+				_say("ETHICS COMMITTEE: a delegation is flying in to inspect the site. Keep everything contained and treat your wounded.", false)
 		"surplus":
 			var amount := _rng.randi_range(3, 8) * 500
 			game.money += amount
 			game.hud.set_money(game.money)
 			_say("BUDGET SURPLUS: Site-19 has passed on %s of unspent funds." % UiStyle.format_money(amount), false, true)
-		"food":
-			for p: Person in game.staff.people:
-				if p.role != Defs.Role.DCLASS:
-					p.hunger = minf(p.hunger, _rng.randf_range(0.05, 0.2))
-			_say("CAFETERIA INCIDENT: a bad batch went out. Staff are starving and heading for food.", true)
 		"transfer":
-			var role: int = Defs.Role.RESEARCHER if _rng.randf() < 0.5 else Defs.Role.GUARD
+			var role: int = [Defs.Role.RESEARCHER, Defs.Role.GUARD, Defs.Role.ENGINEER, Defs.Role.DOCTOR][_rng.randi() % 4]
 			var at: Dictionary = game.arrival_point(role)
 			var p: Person = game.staff.spawn(role, int(at["level"]), at["cell"]) if not at.is_empty() else null
 			if p:
@@ -177,33 +156,27 @@ func _finish(r: Dictionary) -> void:
 		"brownout":
 			_apply_power()
 			_say("Generator output back to normal.", false, true)
-		"inspection":
-			if not bool(r["failed"]):
-				game.money += INSPECTION_BONUS
-				game.hud.set_money(game.money)
-				_say("O5 INSPECTION PASSED. The inspector was impressed: +%s" % UiStyle.format_money(INSPECTION_BONUS), false, true)
-				if game.directives:
-					game.directives.on_inspection_passed()
 	changed.emit()
 
 
-## Breaches and deaths during an inspection fail it straight away.
+## Breaches and deaths while the Ethics Committee is here end the visit with a fine.
 func on_breach() -> void:
-	_fail_inspection("a containment breach")
+	if game.ethics:
+		game.ethics.fail("a containment breach")
 
 
 func on_death() -> void:
-	_fail_inspection("a death on site")
+	if game.ethics:
+		game.ethics.fail("a death on site")
 
 
-func _fail_inspection(why: String) -> void:
+func is_running(id: String) -> bool:
+	if id == "ethics":
+		return game != null and game.ethics != null and game.ethics.active()
 	for r: Dictionary in running:
-		if r["id"] == "inspection" and not bool(r["failed"]):
-			r["failed"] = true
-			r["left"] = minf(float(r["left"]), 3.0)
-			game.money -= INSPECTION_FINE
-			game.hud.set_money(game.money)
-			_say("O5 INSPECTION FAILED: the inspector witnessed %s. Fine: -%s" % [why, UiStyle.format_money(INSPECTION_FINE)], true)
+		if r["id"] == id:
+			return true
+	return false
 
 
 func _apply_power() -> void:

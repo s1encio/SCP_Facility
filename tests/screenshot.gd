@@ -98,8 +98,8 @@ func _initialize() -> void:
 	for sp in [[Defs.Role.RESEARCHER, Vector2i(2, 3)], [Defs.Role.RESEARCHER, Vector2i(4, 3)],
 			[Defs.Role.RESEARCHER, Vector2i(10, 3)], [Defs.Role.GUARD, Vector2i(-4, 3)],
 			[Defs.Role.GUARD, Vector2i(14, 3)], [Defs.Role.JANITOR, Vector2i(6, 3)],
-			[Defs.Role.JANITOR, Vector2i(-7, 3)], [Defs.Role.EMPLOYEE, Vector2i(11, 3)],
-			[Defs.Role.EMPLOYEE, Vector2i(12, 3)]]:
+			[Defs.Role.JANITOR, Vector2i(-7, 3)], [Defs.Role.ENGINEER, Vector2i(11, 3)],
+			[Defs.Role.DOCTOR, Vector2i(12, 3)]]:
 		game.staff.spawn(sp[0], 0, c + sp[1])
 	game.camera.position = Vector2(c + Vector2i(5, 0)) * Defs.TILE
 	game.camera.zoom = Vector2(1.7, 1.7)
@@ -146,14 +146,16 @@ func _initialize() -> void:
 		rs.deliver()
 	rs.held[0]["known"] = [Research.Test.OBSERVE, Research.Test.MATERIAL]
 	game.staff.spawn(Defs.Role.RESEARCHER, 0, c + Vector2i(2, -3))
-	game.staff.spawn(Defs.Role.EMPLOYEE, 0, c + Vector2i(10, -2))
+	game.staff.spawn(Defs.Role.ENGINEER, 0, c + Vector2i(10, -2))
 	if rs.start_test(0, Research.Test.INTERVIEW):
 		rs.current["progress"] = 0.4
 	game.research_panel.toggle()
 	await create_timer(0.6).timeout
 	await _shot("game_research.png")
 	rs.start_project("generators")
-	rs.project_points["generators"] = 70.0
+	rs.done.append("fieldmed")
+	rs.done.append("maintenance")
+	rs.project_points["generators"] = 35.0
 	game.research_panel._tabs.current_tab = 1
 	game.research_panel.refresh()
 	await create_timer(0.6).timeout
@@ -218,7 +220,7 @@ func _initialize() -> void:
 	root.add_child(ex)
 	await process_frame
 	ex.staff.random_events = false
-	var ids := ["049", "106", "682", "529"]
+	var ids := ["049", "106", "529"]
 	ex.research.held = []
 	for id in ids:
 		for i in Research.ANOMALIES.size():
@@ -241,20 +243,105 @@ func _initialize() -> void:
 	ex.camera.zoom = Vector2(1.6, 1.6)
 	await create_timer(0.5).timeout
 	await _shot("game_anomaly_cell.png")
-	for k in [2, 3]:
+	for k in [2]:
 		var ek: Dictionary = ex.containment.entities[k]
 		ex.set_level(int(ek["level"]))
 		ex.camera.position = Vector2(ek["pos"]) * Defs.TILE
 		ex.camera.zoom = Vector2(1.6, 1.6)
 		await create_timer(0.5).timeout
 		await _shot("game_scp%s.png" % ek["id"])
-	# O5 directives with an inspection under way
-	ex.events.start("inspection")
+	# Medical: a guard with a broken arm and a gunshot wound, on the x-ray
+	var mrng := RandomNumberGenerator.new()
+	mrng.seed = 11
+	var hurt: Person = ex.staff.random_of(Defs.Role.GUARD)
+	Medical.injure(hurt, "r_forearm", "fracture", 0.7, mrng)
+	Medical.injure(hurt, "l_femur", "gunshot", 0.6, mrng)
+	Medical.injure(hurt, "ribs", "bruise", 0.5, mrng)
+	hurt.injuries[0]["treated"] = true
+	hurt.blood = 0.72
+	ex.medical_panel.show_person(hurt)
+	await create_timer(0.8).timeout
+	await _shot("game_medical.png")
+	ex.medical_panel.visible = false
+	# A downed D-Class and a doctor on the way; an engineer fixing a jammed door
+	ex.set_level(1)
+	var dc0: Person = ex.staff.random_of(Defs.Role.DCLASS)
+	Medical.injure(dc0, "ribs", "gunshot", 0.8, mrng)
+	dc0.blood = 0.45
+	var doc1: Person = null
+	for p: Person in ex.staff.people:
+		if p.role == Defs.Role.DOCTOR and p.level == 1:
+			doc1 = p
+	if doc1:
+		doc1.level = 1
+		doc1.pos = dc0.pos + Vector2(1.2, 0.6)
+		doc1.path.clear()
+		doc1.wait = 0.0
+	for k in 40:
+		ex.staff._process(0.1)
+	ex.camera.position = dc0.pos * Defs.TILE
+	ex.camera.zoom = Vector2(1.9, 1.9)
+	await create_timer(0.5).timeout
+	await _shot("game_doctor.png")
+	ex.set_level(0)
+	var fl: Facility = ex.levels[0]
+	var eng0: Person = null
+	for p: Person in ex.staff.people:
+		if p.role == Defs.Role.ENGINEER and p.level == 0:
+			eng0 = p
+	var di := -1
+	var ddist := INF
+	for i in fl.doors.size():
+		if fl.doors[i] == Defs.Door.STANDARD and eng0 and Vector2(i % fl.width, i / fl.width).distance_to(eng0.pos) < ddist:
+			ddist = Vector2(i % fl.width, i / fl.width).distance_to(eng0.pos)
+			di = i
+	ex.maintenance.break_device(0, di, "door")
+	for k in 600:
+		ex.staff._process(0.1)
+		if eng0 and ex.staff._jobs.has(eng0.id):
+			break
+	ex.camera.position = Vector2(di % fl.width, di / fl.width) * Defs.TILE
+	ex.camera.zoom = Vector2(2.0, 2.0)
+	await create_timer(0.5).timeout
+	await _shot("game_engineer.png")
+	ex.maintenance.repair(0, di)
+	# Mega generator next to the compound
+	ex.research.done.append_array(["generators", "megagen"])
+	ex.research.reapply()
+	ex.money = 1000000
+	ex.select_tool(ex.Tool.ERASE)
+	ex.select_subtype(ex.Erase.TERRAIN)
+	ex.build(c0 + Vector2i(38, -4), c0 + Vector2i(44, 4))
+	ex.select_tool(ex.Tool.POWER)
+	ex.select_subtype(Defs.PowerTool.MEGA_GENERATOR)
+	ex.build(c0 + Vector2i(39, -2), c0 + Vector2i(39, -2))
+	ex.select_subtype(Defs.PowerTool.CABLE)
+	ex.build(c0 + Vector2i(42, -1), c0 + Vector2i(43, -1))
+	ex.select_tool(ex.Tool.INSPECT)
+	ex.camera.position = Vector2(c0 + Vector2i(40, 0)) * Defs.TILE
+	ex.camera.zoom = Vector2(1.6, 1.6)
+	await create_timer(0.6).timeout
+	await _shot("game_mega_generator.png")
+	# The Ethics Committee lands
+	ex.day = 3
+	ex.events.start("ethics")
+	for k in 60:
+		ex.ethics._process(0.1)
+	for k in 40:
+		ex.staff._process(0.1)
+		ex.ethics._process(0.1)
+	ex.camera.position = ex.ethics.pad_center()
+	ex.camera.zoom = Vector2(1.2, 1.2)
+	await create_timer(0.4).timeout
+	await _shot("game_ethics.png")
 	ex.directives_panel.toggle()
 	await create_timer(0.6).timeout
 	await _shot("game_directives.png")
 	ex.directives_panel.toggle()
-	ex.events.running.clear()
+	for p in ex.ethics.members.duplicate():
+		ex.staff.remove(p)
+	ex.ethics.members.clear()
+	ex.ethics.stage = ""
 	ex.set_level(1)
 	ex.camera.position = Vector2(c0 + Vector2i(-24, 1)) * Defs.TILE
 	ex.camera.zoom = Vector2(1.0, 1.0)
@@ -263,14 +350,10 @@ func _initialize() -> void:
 	ex.camera.position = Vector2(c0 + Vector2i(16, 0)) * Defs.TILE
 	await create_timer(0.5).timeout
 	await _shot("game_hcz.png")
-	# Night: dark surface, lamps on, staff asleep
+	# Night: dark surface, lamps on
 	ex.set_level(0)
 	ex.day_time = 23.0 / 24.0
-	for p: Person in ex.staff.people:
-		p.energy = 0.2
-		p.path.clear()
-		p.wait = 0.0
-	for k in 300:
+	for k in 100:
 		ex.staff._process(0.1)
 	ex._advance_clock(0.01)
 	ex.camera.position = Vector2(c0 + Vector2i(-8, 0)) * Defs.TILE

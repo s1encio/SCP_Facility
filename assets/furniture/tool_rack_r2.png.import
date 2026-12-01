@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://buoj8i1qhx2fr"
-path="res://.godot/imported/682.png-882ec59c1142fafe7b3bed7ef23befed.ctex"
+uid="uid://dt0wh8q2b0lxw"
+path="res://.godot/imported/tool_rack_r2.png-c219a509a57a88e67331c13cfdce4e36.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/anomalies/682.png"
-dest_files=["res://.godot/imported/682.png-882ec59c1142fafe7b3bed7ef23befed.ctex"]
+source_file="res://assets/furniture/tool_rack_r2.png"
+dest_files=["res://.godot/imported/tool_rack_r2.png-c219a509a57a88e67331c13cfdce4e36.ctex"]
 
 [params]
 

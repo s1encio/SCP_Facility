@@ -5,7 +5,7 @@ from PIL import Image, ImageDraw, ImageFont
 ROOT = Path(__file__).resolve().parent.parent
 FONT = ImageFont.truetype("/usr/share/fonts/opentype/inter/Inter-Regular.otf", 11)
 # id: world width the sprite was rendered at (see MODELS in gen_anomalies.py)
-WIDTHS = {"173": 1.15, "106": 1.25, "096": 1.55, "049": 1.3, "682": 1.95, "131": 1.1, "999": 1.1,
+WIDTHS = {"173": 1.15, "106": 1.25, "096": 1.55, "049": 1.3, "131": 1.1, "999": 1.1,
           "529": 1.0, "500": 1.1}
 FEET_AT = {"999": 0.78, "682": 0.8}
 PX = 300            # pixels per world unit

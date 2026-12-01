@@ -11,6 +11,7 @@ game mirrors e for west.
 Files: <role>_<variant>_<dir>.png, 128x128, feet at about 93% of the height.
 """
 import os
+import sys
 
 import numpy as np
 from PIL import Image, ImageDraw, ImageFilter
@@ -905,14 +906,120 @@ def employee(f, v, view, skin, rng):
     eyes(f, view, glasses=v == 3)
 
 
-ROLES = {"dclass": dclass, "researcher": researcher, "janitor": janitor, "guard": guard, "employee": employee}
+def engineer(f, v, view, skin, rng):
+    # Navy work coverall, hi-vis orange vest with silver reflective bands, yellow hard
+    # hat with a brim, tool belt with pouches and a spanner, heavy boots
+    navy = [(46, 58, 84), (52, 56, 62), (46, 58, 84), (60, 66, 58)][v]
+    vest = (238, 118, 30)
+    band = (206, 210, 212)
+    split = BODY_TOP + 0.4
+    yy, xx = _rows()
+    bm = outfit(f, view, navy, navy, split)
+    trouser_legs(f, view, split, navy)
+    shoes(f, view, (34, 28, 22))
+    wrinkles(f, view, split)
+    # Vest over the top half
+    vm = bm * (yy < split - 0.01) * (yy > BODY_TOP + 0.02)
+    if view == "s":
+        vm = vm * (1 - f.mask(poly([(0.44, BODY_TOP), (0.56, BODY_TOP), (0.5, BODY_TOP + 0.17)])))
+    f.part(vm, vest, tex="cloth", drop=0.2)
+    for y0 in (BODY_TOP + 0.16, BODY_TOP + 0.27):
+        f.part(vm * (np.abs(yy - y0) < 0.017), band, outline=False, tex="hard")
+    if view == "s":
+        f.ink(line([(0.5, BODY_TOP + 0.17), (0.5, split - 0.01)], 0.008), darker(vest, 0.6))     # zip
+        f.part(poly([(0.44, BODY_TOP), (0.56, BODY_TOP), (0.5, BODY_TOP + 0.17)]), navy, outline=False)
+    # Tool belt: brown leather, two pouches and a spanner
+    belt(f, view, split + 0.005, (92, 62, 34), (180, 170, 140))
+    if view != "n":
+        px = [0.36, 0.62] if view == "s" else [0.4]
+        for x in px:
+            panel(f, rrect(x - 0.045, split + 0.02, x + 0.045, split + 0.1, 0.01), (112, 76, 42), edge=(60, 40, 20))
+            f.ink(line([(x - 0.01, split + 0.02), (x - 0.02, split - 0.02)], 0.012), (150, 152, 156))   # screwdriver
+        sx = 0.66 if view == "s" else 0.52
+        f.ink(line([(sx, split + 0.03), (sx + 0.02, split + 0.16)], 0.014), (170, 172, 178))           # spanner
+        f.ink(ell(sx + 0.022, split + 0.17, 0.02), (170, 172, 178))
+    # Head and a yellow hard hat with a brim and a ridge
+    head(f, skin, view)
+    hc = HAIR[[0, 2, 1, 3][v]]
+    face(f, view, skin, hc, rng, stubble=v in (0, 3))
+    if v == 1:
+        beard(f, hc, view)
+    eyes(f, view, glasses=v == 2)
+    hat = (240, 196, 40)
+    dome = f.mask(ell(HX, HY - 0.04, HR + 0.01, HR * 0.86)) * (yy < HY - 0.035)
+    f.part(dome, hat, tex="hard")
+    if view == "e":
+        f.part(rrect(HX - HR - 0.02, HY - 0.06, HX + HR + 0.07, HY - 0.03, 0.012), darker(hat, 0.9), tex="hard")
+    else:
+        f.part(rrect(HX - HR - 0.03, HY - 0.06, HX + HR + 0.03, HY - 0.03, 0.012), darker(hat, 0.9), tex="hard")
+    f.ink(f.mask(ell(HX, HY - 0.06, 0.02, HR * 0.8)) * (yy < HY - 0.06), darker(hat, 0.75))
+    if view == "s":
+        emblem(f, HX, HY - 0.12, 0.05, (60, 50, 20))
+
+
+def doctor(f, v, view, skin, rng):
+    # Scrubs (teal or blue), V-neck, stethoscope round the neck, ID badge, surgical cap on
+    # some, a mask pulled down under the chin on others, white clogs
+    scrub = [(70, 150, 150), (84, 120, 178), (70, 150, 150), (96, 140, 120)][v]
+    split = BODY_TOP + 0.36
+    yy, xx = _rows()
+    outfit(f, view, scrub, darker(scrub, 0.9), split)
+    trouser_legs(f, view, split, darker(scrub, 0.9))
+    shoes(f, view, (226, 228, 226))
+    wrinkles(f, view, split)
+    if view == "s":
+        f.ink(poly([(0.44, BODY_TOP + 0.01), (0.56, BODY_TOP + 0.01), (0.5, BODY_TOP + 0.12)]), skin)    # V-neck
+        seam(f, [(0.44, BODY_TOP + 0.01), (0.5, BODY_TOP + 0.12), (0.56, BODY_TOP + 0.01)], darker(scrub, 0.6))
+        pocket(f, 0.39, BODY_TOP + 0.13, 0.09, 0.08, scrub, flap=False)
+        f.ink(line([(0.37, BODY_TOP + 0.115), (0.37, BODY_TOP + 0.15)], 0.009), (40, 60, 150))    # pens
+        f.ink(line([(0.385, BODY_TOP + 0.115), (0.385, BODY_TOP + 0.15)], 0.009), (150, 40, 40))
+        # Stethoscope: tubing round the neck, hanging down both sides, chestpiece
+        tube = (56, 58, 64)
+        f.ink(line([(0.43, BODY_TOP + 0.0), (0.42, BODY_TOP + 0.1), (0.45, BODY_TOP + 0.2)], 0.016), tube)
+        f.ink(line([(0.57, BODY_TOP + 0.0), (0.58, BODY_TOP + 0.1), (0.56, BODY_TOP + 0.17)], 0.016), tube)
+        f.ink(ell(0.56, BODY_TOP + 0.19, 0.026), (40, 42, 46))
+        f.ink(ell(0.56, BODY_TOP + 0.19, 0.017), (200, 204, 210))
+        # ID badge on a clip
+        panel(f, rrect(0.58, BODY_TOP + 0.22, 0.66, BODY_TOP + 0.31, 0.008), (240, 240, 236), tex="hard")
+        f.ink(rrect(0.59, BODY_TOP + 0.235, 0.615, BODY_TOP + 0.265, 0.004), (150, 160, 175))
+        f.ink(rrect(0.59, BODY_TOP + 0.28, 0.65, BODY_TOP + 0.295, 0.003), (40, 120, 100))
+    elif view == "n":
+        f.ink(line([(0.42, BODY_TOP + 0.0), (0.58, BODY_TOP + 0.0)], 0.016), (56, 58, 64))
+    else:
+        f.ink(line([(0.58, BODY_TOP + 0.0), (0.62, BODY_TOP + 0.14)], 0.016), (56, 58, 64))
+        f.ink(ell(0.62, BODY_TOP + 0.16, 0.022), (40, 42, 46))
+        f.ink(ell(0.62, BODY_TOP + 0.16, 0.014), (200, 204, 210))
+    head(f, skin, view)
+    hc = HAIR[[2, 0, 4, 3][v]]
+    face(f, view, skin, hc, rng)
+    eyes(f, view, glasses=v == 3)
+    if v in (0, 2):
+        # Surgical cap
+        cap = lighter(scrub, 1.08)
+        f.part(f.mask(ell(HX, HY - 0.035, HR + 0.012, HR * 0.8)) * (yy < HY - 0.02), cap, tex="cloth")
+        f.ink(f.mask(ell(HX, HY - 0.035, HR + 0.012, HR * 0.8)) * (np.abs(yy - (HY - 0.025)) < 0.006), darker(cap, 0.7))
+    else:
+        hair(f, hc, [0, 1, 0, 3][v], view)
+    if v in (1, 2) and view != "n":
+        # Mask pulled down under the chin
+        mx = HX if view == "s" else HX + 0.06
+        panel(f, rrect(mx - 0.08, HY + 0.11, mx + 0.08, HY + 0.17, 0.02), (180, 214, 226), tex="cloth")
+        f.ink(line([(mx - 0.08, HY + 0.13), (mx - 0.14, HY + 0.05)], 0.006), (220, 230, 236))
+
+
+ROLES = {"dclass": dclass, "researcher": researcher, "janitor": janitor, "guard": guard, "employee": employee,
+         "engineer": engineer, "doctor": doctor}
 
 if __name__ == "__main__":
     os.makedirs(OUT, exist_ok=True)
-    for old in os.listdir(OUT):
-        if old.endswith(".png"):
-            os.remove(os.path.join(OUT, old))
+    if not sys.argv[1:]:
+        for old in os.listdir(OUT):
+            if old.endswith(".png"):
+                os.remove(os.path.join(OUT, old))
+    only = sys.argv[1:]
     for name, fn in ROLES.items():
+        if only and name not in only:
+            continue
         for v in range(VARIANTS):
             for view in ("s", "n", "e"):
                 person(fn, v, view).save("%s_%d_%s" % (name, v, view))

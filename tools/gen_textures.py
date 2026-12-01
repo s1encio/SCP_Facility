@@ -1166,6 +1166,153 @@ def generator_top():
     print("wrote generator.png 256 x 256")
 
 
+MEGA_FANS = [(92, 262, 46), (206, 262, 46)]
+MEGA_EXHAUSTS = [(330, 62, 14), (330, 122, 14)]
+
+
+def mega_generator_top():
+    """3x3-tile gas turbine plant seen from above (the Mega Generator).
+
+    Steel skid with a hazard-striped edge, slate-blue housing, a long ribbed turbine
+    casing with an intake bell, two radiator bays with round fan openings (fans are
+    animated in game), two exhaust stacks (animated smoke), a control cabinet with a
+    screen and lamps, a high-voltage sign. 384 x 384 (128 px per tile)."""
+    F = 3
+    N = 384
+    S = N * F
+    yy, xx = np.mgrid[0:S, 0:S].astype(np.float32) / F
+    grain = noise(S, S, 2.4, 950)
+    fine = noise(S, S, 0.8, 951)
+    h = np.zeros((S, S), np.float32)
+    alb = np.zeros((S, S, 3), np.float32)
+    alpha = np.zeros((S, S), np.float32)
+    aa = 1.0 / F
+
+    def rrect(x0, y0, x1, y1, r):
+        cx = np.clip(xx, x0 + r, x1 - r)
+        cy = np.clip(yy, y0 + r, y1 - r)
+        d = r - np.hypot(xx - cx, yy - cy)
+        return smoothstep(-aa, aa, d), d
+
+    def disc(cx, cy, r):
+        d = r - np.hypot(xx - cx, yy - cy)
+        return smoothstep(-aa, aa, d), d
+
+    def put(m, colour, height=None):
+        alb[:] = alb * (1 - m[..., None]) + np.asarray(colour, np.float32) * m[..., None]
+        if height is not None:
+            h[:] = h * (1 - m) + height * m
+
+    # Skid with a hazard-striped rim
+    skid, sd = rrect(4, 8, 380, 380, 8)
+    stripe = smoothstep(4.6, 5.4, (xx + yy) % 10) * (1 - smoothstep(9.4, 10.0, (xx + yy) % 10))
+    haz = col([0.85, 0.66, 0.12]) * (1 - stripe[..., None]) + col([0.06, 0.06, 0.06]) * stripe[..., None]
+    put(skid, haz * (0.85 + 0.2 * grain)[..., None], 0.25 + 0.1 * smoothstep(0, 3, sd))
+    alpha = np.maximum(alpha, skid)
+    for fx, fy in ((16, 20), (368, 20), (16, 368), (368, 368)):
+        m, d = disc(fx, fy, 6)
+        put(m, col([0.3, 0.3, 0.31]), 0.45 + 0.2 * np.sqrt(np.clip(d / 6, 0, 1)))
+    # Housing
+    body, bd = rrect(18, 26, 366, 362, 14)
+    slate = col([0.21, 0.26, 0.31]) * (0.82 + 0.22 * grain + 0.06 * (fine - 0.5))[..., None]
+    put(body, slate, 0.75 + 0.25 * smoothstep(0, 8, bd))
+    # Turbine casing: a long cylinder with rib bands and an intake bell
+    t0, t1, ty0, ty1 = 56, 300, 48, 140
+    cas, _ = rrect(t0, ty0, t1, ty1, 40)
+    v = np.clip((yy - ty0) / (ty1 - ty0), 0, 1)
+    cyl = np.sqrt(np.clip(1 - (2 * v - 1) ** 2, 0, 1))
+    metal = col([0.56, 0.58, 0.6]) * (0.75 + 0.3 * noise(S, S, 1.0, 952, ax=10))[..., None]
+    put(cas, metal, 1.0 + 0.7 * cyl)
+    for rx in range(70, 290, 26):
+        rib = cas * (1 - smoothstep(2.2, 3.2, np.abs(xx - rx)))
+        put(rib, col([0.34, 0.35, 0.37]), 1.05 + 0.72 * cyl)
+    bell, bdl = disc(64, 94, 44)
+    put(bell, col([0.42, 0.44, 0.46]), 1.2 + 0.4 * np.sqrt(np.clip(bdl / 44, 0, 1)))
+    inlet, _ = disc(64, 94, 30)
+    put(inlet, col([0.05, 0.05, 0.06]), 0.5)
+    for k in range(8):
+        ang = k * np.pi / 4
+        vane = inlet * smoothstep(1.6, 0.8, np.abs((xx - 64) * np.sin(ang) - (yy - 94) * np.cos(ang)))
+        put(vane, col([0.3, 0.31, 0.33]), 0.7)
+    # Radiator bays with fan openings
+    for fx, fy, fr in MEGA_FANS:
+        bay, _ = rrect(fx - 54, fy - 70, fx + 54, fy + 74, 6)
+        louvre = smoothstep(3.2, 3.8, (yy - (fy - 70)) % 7)
+        put(bay, col([0.1, 0.12, 0.13]) * (1 - louvre[..., None]) + col([0.25, 0.29, 0.32]) * louvre[..., None],
+            0.38 + 0.08 * louvre)
+        rfan = np.hypot(xx - fx, yy - fy)
+        ring = smoothstep(fr - aa, fr + aa, rfan) * (1 - smoothstep(fr + 6 - aa, fr + 6 + aa, rfan))
+        put(ring, col([0.22, 0.24, 0.26]), 0.62 + 0.1 * np.cos(np.clip((rfan - fr) / 6, 0, 1) * np.pi))
+        cav, _ = disc(fx, fy, fr)
+        put(cav, col([0.03, 0.03, 0.035]), 0.05)
+        hub, _ = disc(fx, fy, 9)
+        put(hub, col([0.25, 0.25, 0.26]), 0.3)
+    # Exhaust stacks
+    for ex, ey, er in MEGA_EXHAUSTS:
+        rex = np.hypot(xx - ex, yy - ey)
+        soot = smoothstep(er + 30, er + 2, rex) * (0.55 + 0.45 * noise(S, S, 1.6, 954 + ey))
+        alb[:] *= (1 - 0.55 * soot)[..., None]
+        fl, fd = rrect(ex - 21, ey - 21, ex + 21, ey + 21, 4)
+        put(fl, col([0.2, 0.2, 0.21]) * (0.8 + 0.3 * grain)[..., None], 1.5 + 0.15 * smoothstep(0, 3, fd))
+        wall = smoothstep(er - aa, er + aa, rex) * (1 - smoothstep(er + 6 - aa, er + 6 + aa, rex))
+        nx = (xx - ex) / np.maximum(rex, 1e-3)
+        ny = (yy - ey) / np.maximum(rex, 1e-3)
+        lit = np.clip(-(nx * 0.6 + ny * 0.8), -1, 1)
+        put(wall, col([0.5, 0.49, 0.47]) * (0.55 + 0.45 * lit)[..., None], 2.4)
+        bore = smoothstep(er + aa, er - aa, rex)
+        put(bore, col([0.015, 0.012, 0.01]) + col([0.08, 0.06, 0.05]) * (np.clip(rex / er, 0, 1) ** 3)[..., None], 0.6)
+    # Control cabinet
+    cp, cpd = rrect(280, 196, 356, 340, 4)
+    put(cp, col([0.1, 0.1, 0.11]) * (0.9 + 0.2 * grain)[..., None], 0.95 + 0.08 * smoothstep(0, 3, cpd))
+    scr, _ = rrect(290, 210, 346, 250, 2)
+    put(scr, col([0.12, 0.22, 0.2]) + col([0.06, 0.12, 0.08]) * (((yy - 210) % 4) < 1)[..., None], 0.9)
+    for k, colour in enumerate(([0.2, 0.75, 0.3], [0.85, 0.6, 0.1], [0.8, 0.12, 0.1])):
+        m, _ = disc(298 + k * 14, 268, 4)
+        put(m, col(colour), 1.05)
+    for gx in (300, 336):
+        m, _ = disc(gx, 300, 11)
+        put(m, col([0.2, 0.2, 0.21]), 1.0)
+        m, _ = disc(gx, 300, 9)
+        put(m, col([0.8, 0.78, 0.72]), 0.96)
+    hz = cp * (yy > 326) * (yy < 336)
+    put(hz, haz)
+    # Roof hatches and a nameplate
+    for x0 in (196,):
+        pm, pd = rrect(x0, 156, x0 + 64, 184, 4)
+        put(pm * (1 - smoothstep(1.2, 2.0, pd)), col([0.07, 0.08, 0.09]), 0.6)
+    plate, _ = rrect(300, 160, 356, 182, 2)
+    put(plate, col([0.75, 0.68, 0.42]), 1.0)
+    for k in range(4):
+        m, _ = rrect(306 + k * 12, 166, 314 + k * 12, 176, 1)
+        put(m, col([0.15, 0.13, 0.08]), 1.01)
+    # Weathering
+    edge_grime = smoothstep(12, 0, bd) * body * (0.6 + 0.4 * noise(S, S, 1.4, 961))
+    alb[:] *= (1 - 0.35 * edge_grime)[..., None]
+    streak = noise(S, S, 1.6, 957, ax=1.0, ay=14.0)
+    alb[:] *= (1 - 0.18 * smoothstep(0.6, 0.8, streak) * body)[..., None]
+    oil = smoothstep(0.7, 0.86, noise(S, S, 2.2, 956)) * body
+    alb[:] *= (1 - 0.3 * oil)[..., None]
+    # Lighting with ambient occlusion
+    blurred = np.asarray(Image.fromarray((np.clip(h, 0, 2) * 120).astype(np.uint8)).filter(
+        ImageFilter.GaussianBlur(5 * F)), dtype=np.float32) / 120.0
+    ao = np.clip(1.0 - (blurred - h) * 1.2, 0.45, 1.0)
+    rgb = alb * shade(h * F, 4.0, wrap=False)[..., None] * ao[..., None]
+    sign = np.asarray(_hv_sign(38 * F), dtype=np.float32) / 255.0
+    sx0, sy0 = int(140 * F), int(150 * F)
+    region = rgb[sy0:sy0 + sign.shape[0], sx0:sx0 + sign.shape[1]]
+    sa = sign[..., 3:4]
+    region[:] = region * (1 - sa) + sign[..., :3] * 0.9 * sa
+    sh = np.asarray(Image.fromarray((alpha * 255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(4 * F)),
+                    dtype=np.float32) / 255.0
+    sh = np.roll(np.roll(sh, 5 * F, 0), 4 * F, 1)
+    a = np.maximum(alpha, sh * 0.55)
+    rgb = rgb * alpha[..., None]
+    big = Image.fromarray((np.clip(rgb, 0, 1) * 255 + 0.5).astype(np.uint8), "RGB")
+    big.putalpha(Image.fromarray((np.clip(a, 0, 1) * 255).astype(np.uint8)))
+    big.resize((N, N), Image.LANCZOS).save(os.path.join(OUT, "mega_generator.png"))
+    print("wrote mega_generator.png 384 x 384")
+
+
 def smoke_puff():
     """Soft, billowy smoke puff sprite (white; tinted and faded in game)."""
     s = 128
@@ -1225,5 +1372,6 @@ if __name__ == "__main__":
     lift_platform()
     freight_platform()
     generator_top()
+    mega_generator_top()
     smoke_puff()
     button_panel()

@@ -37,6 +37,7 @@ static var _gate_tex: Texture2D
 static var _lift_tex: Texture2D
 static var _freight_tex: Texture2D
 static var _generator_tex: Texture2D
+static var _mega_tex: Texture2D
 static var _logo_tex: Texture2D
 const LOGO_PATH := "res://assets/logo.png"
 const MOTTO := "SECURE. CONTAIN. PROTECT."
@@ -75,6 +76,11 @@ var door_open := {}
 const GEN_TEX_SIZE := 256.0
 const GEN_FAN := Vector3(70, 128, 44)
 const GEN_EXHAUST := Vector3(204, 52, 11)
+## Mega generator texture (384 px for 3 tiles): two fans, two exhausts, run lamp.
+const MEGA_TEX_SIZE := 384.0
+const MEGA_FANS := [Vector3(92, 262, 46), Vector3(206, 262, 46)]
+const MEGA_EXHAUSTS := [Vector3(330, 62, 14), Vector3(330, 122, 14)]
+const MEGA_RUN := Vector2(298, 268)
 static var _smoke_tex: Texture2D
 
 ## Redraws itself every frame while there is something animated to show.
@@ -157,6 +163,7 @@ func _ready() -> void:
 		_lift_tex = _texture_or_custom("lift_platform.png")
 		_freight_tex = _texture_or_custom("lift_freight.png")
 		_generator_tex = _texture_or_custom("generator.png")
+		_mega_tex = _texture_or_custom("mega_generator.png")
 		_smoke_tex = _mipmapped("res://assets/textures/smoke.png")
 		_lamp_on_tex = _mipmapped("res://assets/furniture/lamp_on.png")
 		_wall_lamp_on = _mipmapped("res://assets/furniture/wall_lamp_on.png")
@@ -331,7 +338,7 @@ func refresh() -> void:
 	_ground.position = Vector2.ZERO
 	_ground.size = Vector2(w, h) * Defs.TILE
 	_decor.queue_redraw()
-	_anim.active = facility.objects.has(Defs.Obj.GENERATOR)
+	_anim.active = facility.objects.has(Defs.Obj.GENERATOR) or facility.objects.has(Defs.Obj.MEGA_GEN)
 	_glow.active = facility.objects.has(Defs.Obj.LAMP) or facility.objects.has(Defs.Obj.WALL_LAMP)
 
 
@@ -381,7 +388,7 @@ func _draw_decor(ci: CanvasItem) -> void:
 				_draw_lamp(ci, Vector2i(i % w, i / w), facility.power_state[i] == 1)
 			Defs.Obj.WALL_LAMP:
 				_draw_wall_lamp(ci, Vector2i(i % w, i / w), facility.power_state[i] == 1)
-			Defs.Obj.GENERATOR:
+			Defs.Obj.GENERATOR, Defs.Obj.MEGA_GEN:
 				_draw_generator(ci, Vector2i(i % w, i / w))
 	for i in facility.lifts.size():
 		if facility.is_lift_anchor_value(int(facility.lifts[i])):
@@ -673,8 +680,11 @@ func _draw_lamp(ci: CanvasItem, c: Vector2i, on: bool) -> void:
 ## 0 = no cable, 1 = running, 2 = running but its network is overloaded
 func _generator_state(anchor: Vector2i) -> int:
 	var best := 0
-	for dy in Defs.GENERATOR_SIZE:
-		for dx in Defs.GENERATOR_SIZE:
+	var gs := Defs.gen_size(int(facility.objects[facility.idx(anchor)]))
+	if game_broken(anchor):
+		return 0
+	for dy in gs:
+		for dx in gs:
 			var cc := anchor + Vector2i(dx, dy)
 			for d: Vector2i in [Vector2i.ZERO, Vector2i.LEFT, Vector2i.RIGHT, Vector2i.UP, Vector2i.DOWN]:
 				var n := cc + d
@@ -689,11 +699,65 @@ func _generator_state(anchor: Vector2i) -> int:
 
 func _draw_generator(ci: CanvasItem, anchor: Vector2i) -> void:
 	var t := float(Defs.TILE)
-	var r := Rect2(Vector2(anchor) * t, Vector2(t, t) * Defs.GENERATOR_SIZE)
-	if _generator_tex:
-		ci.draw_texture_rect(_generator_tex, r, false)
-	if _generator_state(anchor) == 0:
+	var obj := int(facility.objects[facility.idx(anchor)])
+	var r := Rect2(Vector2(anchor) * t, Vector2(t, t) * Defs.gen_size(obj))
+	var tex := _mega_tex if obj == Defs.Obj.MEGA_GEN else _generator_tex
+	if tex:
+		ci.draw_texture_rect(tex, r, false)
+	if game_broken(anchor):
+		_draw_small_text(ci, "BROKEN DOWN", r.get_center() + Vector2(0, t * 0.75), t * 1.1, Color(1, 0.4, 0.3), UiStyle.FONT_MONO)
+	elif _generator_state(anchor) == 0:
 		_draw_small_text(ci, "NO CABLE", r.get_center() + Vector2(0, t * 0.75), t * 1.1, Color(1, 0.75, 0.2), UiStyle.FONT_MONO)
+
+
+## A broken-down generator (Maintenance), by its anchor tile on this level.
+func game_broken(anchor: Vector2i) -> bool:
+	return PowerGrid.broken.has(facility.depth * facility.width * facility.height + facility.idx(anchor))
+
+
+## Mega generator: two radiator fans, two stacks, a run lamp.
+func _draw_mega_anim(ci: CanvasItem, anchor: Vector2i, now: float, seed_offset: float) -> void:
+	var t := float(Defs.TILE)
+	var k := t * Defs.MEGA_GEN_SIZE / MEGA_TEX_SIZE
+	var origin := Vector2(anchor) * t
+	var running := _generator_state(anchor) > 0
+	for f in MEGA_FANS:
+		var fan: Vector3 = f
+		var fc := origin + Vector2(fan.x, fan.y) * k
+		var fr := fan.z * k
+		var angle := now * (11.0 if running else 0.0) + seed_offset + fan.x
+		for b in 6:
+			var a0 := angle + TAU * b / 6.0
+			var blade := PackedVector2Array([
+				fc + Vector2.from_angle(a0 - 0.08) * fr * 0.18, fc + Vector2.from_angle(a0 - 0.2) * fr * 0.92,
+				fc + Vector2.from_angle(a0 + 0.26) * fr * 0.95, fc + Vector2.from_angle(a0 + 0.1) * fr * 0.18])
+			ci.draw_colored_polygon(blade, Color(0.34, 0.36, 0.38))
+			ci.draw_polyline(blade, Color(0.12, 0.12, 0.13), 0.8, true)
+		ci.draw_circle(fc, fr * 0.2, Color(0.22, 0.22, 0.23))
+		var gcol := Color(0.6, 0.62, 0.64, 0.85)
+		for ring in [0.35, 0.62, 0.9]:
+			ci.draw_arc(fc, fr * ring, 0, TAU, 40, gcol, maxf(k * 1.6, 0.6), true)
+	for e in MEGA_EXHAUSTS:
+		var ex: Vector3 = e
+		var ec := origin + Vector2(ex.x, ex.y) * k
+		_draw_rain_flap(ci, ec, ex.z * k, now * 13.0 + seed_offset + ex.y if running else -1.0)
+		if running and _smoke_tex:
+			var wind := Vector2(0.9, -0.55)
+			for p in 7:
+				var life := fmod(now * 0.36 + p / 7.0 + seed_offset * 0.137 + ex.y * 0.01, 1.0)
+				var pos := ec + wind * life * t * 1.8 + Vector2(0, -life * t * 0.3)
+				var size := t * (0.35 + life * 1.4)
+				var shade := lerpf(0.4, 0.78, life)
+				var a := 0.65 * smoothstep(0.0, 0.06, life) * (1.0 - life) * (1.0 - life * 0.6)
+				ci.draw_set_transform(pos, life * 1.8 + p, Vector2.ONE)
+				ci.draw_texture_rect(_smoke_tex, Rect2(Vector2(-size, -size) / 2.0, Vector2(size, size)), false,
+					Color(shade, shade, shade * 0.97, a))
+			ci.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+	if running:
+		var lamp := origin + MEGA_RUN * k
+		var glow := 0.55 + 0.25 * sin(now * 2.3 + seed_offset)
+		ci.draw_circle(lamp, t * 0.1, Color(0.3, 1.0, 0.4, 0.2 * glow))
+		ci.draw_circle(lamp, t * 0.04, Color(0.5, 1.0, 0.6, glow))
 
 
 ## Animated parts: generator fans spin and exhaust smokes while running.
@@ -705,6 +769,9 @@ func _draw_anim(ci: CanvasItem) -> void:
 	var now := Time.get_ticks_msec() / 1000.0
 	var w := facility.width
 	for i in facility.objects.size():
+		if facility.objects[i] == Defs.Obj.MEGA_GEN:
+			_draw_mega_anim(ci, Vector2i(i % w, i / w), now, float(i % 97))
+			continue
 		if facility.objects[i] != Defs.Obj.GENERATOR:
 			continue
 		var anchor := Vector2i(i % w, i / w)
@@ -826,11 +893,14 @@ func _draw_power(ci: CanvasItem, alpha: float) -> void:
 			ci.draw_line(center + Vector2(-5, 5), center + Vector2(5, -5), col, 2.0)
 	# Generators
 	for i in facility.objects.size():
-		if facility.objects[i] == Defs.Obj.GENERATOR:
+		if Defs.is_gen_anchor(int(facility.objects[i])):
 			var a := Vector2i(i % w, i / w)
-			var r := Rect2(Vector2(a) * t, Vector2(t, t) * Defs.GENERATOR_SIZE)
-			ci.draw_rect(r, Color(1.0, 0.75, 0.2, alpha), false, 2.0)
-			_draw_small_text(ci, "+%d" % Defs.generator_output(), r.get_center(), t * 0.8, Color(1.0, 0.85, 0.3, alpha), UiStyle.FONT_HEAD)
+			var obj := int(facility.objects[i])
+			var r := Rect2(Vector2(a) * t, Vector2(t, t) * Defs.gen_size(obj))
+			var broken := game_broken(a)
+			ci.draw_rect(r, Color(1.0, 0.3, 0.25, alpha) if broken else Color(1.0, 0.75, 0.2, alpha), false, 2.0)
+			_draw_small_text(ci, "OFF" if broken else "+%d" % Defs.gen_output(obj), r.get_center(), t * 0.8,
+				Color(1.0, 0.4, 0.3, alpha) if broken else Color(1.0, 0.85, 0.3, alpha), UiStyle.FONT_HEAD)
 
 
 ## A door leaf: worn metal with a lit top edge, dark bottom edge and grime.

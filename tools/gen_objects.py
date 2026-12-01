@@ -493,13 +493,98 @@ def box106():
     return p
 
 
+def med_cabinet():
+    # White wall cabinet with a red cross, glass upper doors showing supplies
+    body = (0.9, 0.91, 0.9)
+    p = [B(0.12, 0.25, 0.88, 0.75, 0, 1.25, body),
+         B(0.14, 0.75, 0.86, 0.77, 0.62, 1.2, (0.72, 0.82, 0.88), m="glass")]
+    for z, cols in [(0.7, [(0.85, 0.3, 0.25), (0.95, 0.95, 0.9), (0.3, 0.55, 0.85)]), (0.95, [(0.95, 0.8, 0.3), (0.95, 0.95, 0.9), (0.6, 0.8, 0.5)])]:
+        for k, col in enumerate(cols):
+            x = 0.2 + k * 0.22
+            p.append(B(x, 0.5, x + 0.16, 0.72, z, z + 0.16, col, line=False))
+    p += [B(0.14, 0.75, 0.86, 0.76, 0.05, 0.58, body), B(0.48, 0.76, 0.52, 0.77, 0.2, 0.42, STEEL_D, line=False)]
+    p += [B(0.44, 0.76, 0.56, 0.77, 0.95, 1.1, (0.85, 0.12, 0.1), line=False),
+          B(0.38, 0.76, 0.62, 0.77, 0.99, 1.06, (0.85, 0.12, 0.1), line=False)]
+    return p
+
+
+def operating_table(on):
+    # Steel table on a central column, green padding, a big surgical lamp on an arm
+    pad = (0.38, 0.62, 0.55)
+    lamp = (1.0, 0.96, 0.82) if on else (0.55, 0.56, 0.55)
+    p = [C(0.5, 1.0, 0.16, 0, 0.45, STEEL_D), B(0.15, 0.25, 0.85, 1.8, 0.45, 0.55, STEEL),
+         B(0.18, 0.28, 0.82, 1.77, 0.55, 0.64, pad, m="fabric"), B(0.3, 0.3, 0.7, 0.5, 0.64, 0.7, pad, m="fabric"),
+         B(0.05, 1.0, 0.15, 1.1, 0.4, 0.6, STEEL), B(0.85, 1.0, 0.95, 1.1, 0.4, 0.6, STEEL)]
+    # Instrument tray on a stand
+    p += [C(0.92, 1.75, 0.03, 0, 0.75, STEEL), B(0.75, 1.62, 0.98, 1.9, 0.75, 0.78, STEEL)]
+    for k in range(4):
+        p.append(B(0.79 + k * 0.045, 1.67, 0.81 + k * 0.045, 1.85, 0.78, 0.8, (0.85, 0.87, 0.9), line=False))
+    # Lamp arm and the round light head over the table
+    p += [C(0.08, 0.12, 0.04, 0, 1.6, STEEL_D), B(0.06, 0.1, 0.55, 0.16, 1.55, 1.6, STEEL_D),
+          C(0.5, 0.6, 0.24, 1.25, 1.4, (0.82, 0.84, 0.85)), C(0.5, 0.6, 0.18, 1.24, 1.25, lamp, line=False, m="glass")]
+    return p
+
+
+def xray(on):
+    # X-ray scanner: a patient table with a C-arm and a lightbox on a stand
+    body = (0.88, 0.89, 0.88)
+    screen = (0.55, 0.75, 0.95) if on else (0.12, 0.14, 0.16)
+    p = [B(0.08, 0.3, 1.45, 0.85, 0, 0.42, (0.7, 0.72, 0.74)), B(0.05, 0.28, 1.5, 0.88, 0.42, 0.5, body),
+         B(0.1, 0.32, 1.45, 0.84, 0.5, 0.54, (0.3, 0.45, 0.6), m="fabric")]
+    # C-arm
+    p += [B(1.55, 0.25, 1.95, 0.9, 0, 0.35, body), B(1.6, 0.45, 1.75, 0.7, 0.35, 1.45, body),
+          B(0.55, 0.45, 1.75, 0.7, 1.35, 1.5, body), B(0.55, 0.45, 0.75, 0.7, 0.95, 1.35, (0.3, 0.32, 0.35)),
+          B(1.62, 0.7, 1.73, 0.71, 0.9, 1.05, (0.95, 0.75, 0.15), line=False)]
+    # Lightbox with a film on it
+    p += [B(1.75, 0.05, 1.95, 0.2, 0.9, 1.45, (0.25, 0.26, 0.28)),
+          B(1.77, 0.2, 1.93, 0.21, 0.95, 1.4, screen, m="glass")]
+    return p
+
+
+def workbench():
+    # Heavy steel bench: wooden top, vice, toolbox, parts, a pegboard at the back
+    top = 0.46
+    p = [B(0.05, 0.2, 1.95, 0.88, 0, top, (0.34, 0.37, 0.4)),
+         B(0.03, 0.18, 1.97, 0.9, top, top + 0.06, WOOD_D, m="wood")]
+    for x in (0.12, 0.75, 1.38):
+        p.append(B(x, 0.88, x + 0.5, 0.89, 0.06, top - 0.06, (0.4, 0.43, 0.46)))
+        p.append(B(x + 0.2, 0.89, x + 0.3, 0.91, top - 0.14, top - 0.1, STEEL))
+    z = top + 0.06
+    p += [B(0.12, 0.3, 0.42, 0.55, z, z + 0.12, (0.2, 0.3, 0.6)), B(0.2, 0.25, 0.34, 0.3, z + 0.02, z + 0.1, STEEL),
+          B(0.6, 0.35, 1.0, 0.65, z, z + 0.2, (0.8, 0.15, 0.1)), B(0.6, 0.35, 1.0, 0.65, z + 0.2, z + 0.23, (0.65, 0.12, 0.08)),
+          B(0.76, 0.45, 0.84, 0.55, z + 0.23, z + 0.27, BLACK)]                         # vice, red toolbox
+    p += [C(1.25, 0.5, 0.06, z, z + 0.08, STEEL), C(1.4, 0.6, 0.05, z, z + 0.1, (0.7, 0.55, 0.2)),
+          B(1.5, 0.35, 1.85, 0.5, z, z + 0.02, STEEL_D), B(1.55, 0.6, 1.8, 0.75, z, z + 0.05, (0.2, 0.2, 0.22))]
+    p += [B(0.05, 0.1, 1.95, 0.18, z, z + 0.9, (0.62, 0.5, 0.36), m="wood")]          # pegboard
+    for k, col in enumerate([STEEL, (0.8, 0.15, 0.1), STEEL, (0.9, 0.7, 0.1), STEEL, STEEL_D]):
+        x = 0.2 + k * 0.28
+        p.append(B(x, 0.18, x + 0.06, 0.19, z + 0.25, z + 0.7, col, line=False))
+    return p
+
+
+def tool_rack():
+    # Free-standing pegboard rack with tools and a coil of cable
+    p = [B(0.1, 0.4, 0.9, 0.55, 0, 0.05, STEEL_D), B(0.12, 0.42, 0.88, 0.5, 0.05, 1.45, (0.62, 0.5, 0.36), m="wood"),
+         B(0.1, 0.4, 0.15, 0.55, 0, 1.5, STEEL_D), B(0.85, 0.4, 0.9, 0.55, 0, 1.5, STEEL_D)]
+    for k, col in enumerate([STEEL, (0.85, 0.15, 0.1), STEEL, (0.95, 0.72, 0.1)]):
+        x = 0.2 + k * 0.17
+        p.append(B(x, 0.5, x + 0.05, 0.52, 0.75, 1.25, col, line=False))
+    p += [C(0.5, 0.56, 0.14, 0.3, 0.38, (0.15, 0.15, 0.16)), C(0.5, 0.56, 0.08, 0.3, 0.385, (0.62, 0.5, 0.36), line=False),
+          B(0.2, 0.5, 0.8, 0.62, 0.05, 0.25, (0.75, 0.75, 0.72), m="card")]
+    return p
+
+
+
+
 ITEMS = [("desk", 2, 1, desk, False), ("chair", 1, 1, chair, False), ("table", 2, 2, table, False),
          ("computer", 1, 1, computer, True), ("cabinet", 1, 1, cabinet, False), ("bed", 1, 2, bed, False),
          ("locker", 1, 1, locker, False), ("server", 1, 1, server, True), ("plant", 1, 1, plant, False),
          ("vending", 1, 1, vending, True), ("lab_bench", 2, 1, lab_bench, False), ("crate", 1, 1, crate, False),
          ("sofa", 2, 1, sofa, False), ("toilet", 1, 1, toilet, False), ("shelf", 2, 1, shelf, False),
          ("med_bed", 1, 2, med_bed, False), ("console", 2, 1, console, True), ("cooler", 1, 1, cooler, False),
-         ("barrel", 1, 1, barrel, False), ("box106", 2, 2, box106, False)]
+         ("barrel", 1, 1, barrel, False), ("box106", 2, 2, box106, False),
+         ("med_cabinet", 1, 1, med_cabinet, False), ("operating_table", 1, 2, operating_table, True),
+         ("xray", 2, 1, xray, True), ("workbench", 2, 1, workbench, False), ("tool_rack", 1, 1, tool_rack, False)]
 
 if __name__ == "__main__":
     import sys

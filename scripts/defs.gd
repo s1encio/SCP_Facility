@@ -26,8 +26,8 @@ const LIFTS := {
 }
 
 ## Electricity
-enum Obj { NONE, LAMP, GENERATOR, GEN_PART, WALL_LAMP }
-enum PowerTool { CABLE = 1, LAMP = 2, GENERATOR = 3, WALL_LAMP = 4 }
+enum Obj { NONE, LAMP, GENERATOR, GEN_PART, WALL_LAMP, MEGA_GEN }
+enum PowerTool { CABLE = 1, LAMP = 2, GENERATOR = 3, WALL_LAMP = 4, MEGA_GENERATOR = 5 }
 const CABLE_COST := 3
 const LAMP_COST := 40
 const GENERATOR_COST := 4000
@@ -41,6 +41,32 @@ static var power_penalty := 0.0
 static func generator_output() -> int:
 	return int(round(GENERATOR_OUTPUT * (1.0 + generator_bonus) * (1.0 - power_penalty)))
 const GENERATOR_SIZE := 2
+## Mega Generator: a 3x3 turbine plant with the output of three ordinary generators.
+const MEGA_GEN_COST := 11000
+const MEGA_GEN_SIZE := 3
+const MEGA_GEN_FACTOR := 3
+
+
+## Generator anchors (top-left tile) of either kind.
+static func is_gen_anchor(obj: int) -> bool:
+	return obj == Obj.GENERATOR or obj == Obj.MEGA_GEN
+
+
+## Any tile covered by a generator.
+static func is_gen_tile(obj: int) -> bool:
+	return obj == Obj.GENERATOR or obj == Obj.MEGA_GEN or obj == Obj.GEN_PART
+
+
+static func gen_size(obj: int) -> int:
+	return MEGA_GEN_SIZE if obj == Obj.MEGA_GEN else GENERATOR_SIZE
+
+
+static func gen_output(obj: int) -> int:
+	return generator_output() * (MEGA_GEN_FACTOR if obj == Obj.MEGA_GEN else 1)
+
+
+static func gen_cost(obj: int) -> int:
+	return MEGA_GEN_COST if obj == Obj.MEGA_GEN else GENERATOR_COST
 const LAMP_POWER := 1
 const LAMP_RADIUS := 5.5
 ## Caged bulkhead light on a wall face; lights the floor in front of the wall.
@@ -51,7 +77,7 @@ enum Floor { GROUND, CONCRETE, TILE, REINFORCED, GRATING, CARPET, TERRAZZO, VINY
 enum Wall { NONE, CONCRETE, REINFORCED, BRICK, TILED, STEEL, GLASS, PANEL, HEAVY, OFFICE, LAB, BLAST, ENTRANCE }
 enum Door { NONE, STANDARD, SECURITY, CONTAINMENT, KEYCARD }
 enum Terrain { OPEN, OBSTACLE, WATER }
-enum Zone { NONE, CORRIDOR, CONTAINMENT, DCLASS, OFFICE, LAB, SECURITY, MEDICAL, STORAGE, QUARTERS }
+enum Zone { NONE, CORRIDOR, CONTAINMENT, DCLASS, OFFICE, LAB, SECURITY, MEDICAL, STORAGE, QUARTERS, WORKSHOP }
 
 
 const FLOORS := {
@@ -148,10 +174,13 @@ const ZONES := {
 		"desc": "Guards are stationed here. Keycard door, 6 tiles or larger."},
 	Zone.MEDICAL: {"name": "Medical Bay", "color": Color(0.2, 0.85, 0.5, 0.22), "enclosed": true,
 		"min_area": 12, "min_wall": Wall.BRICK, "min_door": Door.STANDARD, "floor": Floor.TILE,
-		"desc": "Treats injured staff. Clean tile, 12 tiles or larger."},
+		"desc": "Doctors treat the wounded here; patients recover in its beds. Clean tile, 12 tiles or larger, medical bed and supply cabinet."},
 	Zone.QUARTERS: {"name": "Staff Quarters", "color": Color(0.55, 0.4, 0.85, 0.22), "enclosed": true,
 		"min_area": 6, "min_wall": Wall.BRICK, "min_door": Door.STANDARD, "floor": -1,
-		"desc": "Where off-duty staff sleep. Needs cots. Without it, tired staff nap on sofas."},
+		"desc": "Off-duty staff relax here between jobs. Needs cots."},
+	Zone.WORKSHOP: {"name": "Engineering Workshop", "color": Color(0.95, 0.75, 0.15, 0.22), "enclosed": true,
+		"min_area": 6, "min_wall": Wall.BRICK, "min_door": Door.STANDARD, "floor": -1,
+		"desc": "Engineers' base: they wait here for repair jobs. Needs a workbench."},
 	Zone.STORAGE: {"name": "Storage", "color": Color(0.7, 0.6, 0.4, 0.20), "enclosed": true,
 		"min_area": 4, "min_wall": Wall.BRICK, "min_door": Door.STANDARD, "floor": -1,
 		"desc": "Keeps supplies. 2x2 or larger."},
@@ -187,6 +216,8 @@ static func cell_value(cell: Dictionary) -> int:
 			v += WALL_LAMP_COST
 		Obj.GENERATOR:
 			v += GENERATOR_COST
+		Obj.MEGA_GEN:
+			v += MEGA_GEN_COST
 	return v
 
 
@@ -197,7 +228,8 @@ static func cell_value(cell: Dictionary) -> int:
 const FURN_PART := 255
 
 enum Furn { NONE, DESK, CHAIR, TABLE, COMPUTER, CABINET, BED, LOCKER, SERVER, PLANT, VENDING,
-	LAB_BENCH, CRATE, SOFA, TOILET, SHELF, MED_BED, CONSOLE, COOLER, BARREL, BOX106 }
+	LAB_BENCH, CRATE, SOFA, TOILET, SHELF, MED_BED, CONSOLE, COOLER, BARREL, BOX106,
+	OPERATING_TABLE, MED_CABINET, XRAY, WORKBENCH, TOOL_RACK }
 
 ## size: tiles at rotation 0 (x across, y down). power: units drawn when connected.
 const FURNITURE := {
@@ -232,7 +264,18 @@ const FURNITURE := {
 	Furn.SHELF: {"name": "Shelving", "size": Vector2i(2, 1), "cost": 90, "power": 0, "sprite": "shelf",
 		"desc": "Metal shelving with boxes. Storage rooms need shelving or crates."},
 	Furn.MED_BED: {"name": "Medical Bed", "size": Vector2i(1, 2), "cost": 260, "power": 0, "sprite": "med_bed",
-		"desc": "Hospital bed with an IV stand. Medical bays need one."},
+		"desc": "Hospital bed with an IV stand. Medical bays need one; patients recover three times as fast in one."},
+	Furn.MED_CABINET: {"name": "Medical Supply Cabinet", "size": Vector2i(1, 1), "cost": 180, "power": 0,
+		"sprite": "med_cabinet", "desc": "Bandages, splints, drugs. Medical bays need one."},
+	Furn.OPERATING_TABLE: {"name": "Operating Table", "size": Vector2i(1, 2), "cost": 1400, "power": 4,
+		"sprite": "operating_table", "research": "surgery",
+		"desc": "Surgery under a powered lamp. Doctors can repair damaged organs here. Unlocked by research."},
+	Furn.XRAY: {"name": "X-Ray Scanner", "size": Vector2i(2, 1), "cost": 2200, "power": 5, "sprite": "xray",
+		"research": "imaging", "desc": "Diagnostic X-ray unit. Doctors in a bay with one treat twice as fast. Unlocked by research."},
+	Furn.WORKBENCH: {"name": "Workbench", "size": Vector2i(2, 1), "cost": 260, "power": 0, "sprite": "workbench",
+		"desc": "Steel bench with a vice and tools. Engineering workshops need one."},
+	Furn.TOOL_RACK: {"name": "Tool Rack", "size": Vector2i(1, 1), "cost": 120, "power": 0, "sprite": "tool_rack",
+		"desc": "Pegboard of spanners, cable and spare parts."},
 	Furn.CONSOLE: {"name": "Control Console", "size": Vector2i(2, 1), "cost": 900, "power": 3, "sprite": "console",
 		"desc": "CCTV monitors and door controls. Security posts need one."},
 	Furn.COOLER: {"name": "Water Cooler", "size": Vector2i(1, 1), "cost": 40, "power": 0, "sprite": "cooler",
@@ -244,8 +287,9 @@ const FURNITURE := {
 		"desc": "Sealed drum of something you should not open."},
 }
 const FURN_ORDER := [Furn.DESK, Furn.CHAIR, Furn.COMPUTER, Furn.CABINET, Furn.TABLE, Furn.SOFA, Furn.PLANT,
-	Furn.COOLER, Furn.VENDING, Furn.LOCKER, Furn.BED, Furn.TOILET, Furn.MED_BED, Furn.LAB_BENCH,
-	Furn.SERVER, Furn.CONSOLE, Furn.SHELF, Furn.CRATE, Furn.BARREL, Furn.BOX106]
+	Furn.COOLER, Furn.VENDING, Furn.LOCKER, Furn.BED, Furn.TOILET, Furn.MED_BED, Furn.MED_CABINET,
+	Furn.OPERATING_TABLE, Furn.XRAY, Furn.LAB_BENCH, Furn.SERVER, Furn.CONSOLE, Furn.WORKBENCH, Furn.TOOL_RACK,
+	Furn.SHELF, Furn.CRATE, Furn.BARREL, Furn.BOX106]
 
 ## Furniture each room type needs to be operational: list of alternatives per requirement.
 ## e.g. Office needs a desk AND a computer AND a chair.
@@ -254,7 +298,8 @@ const ROOM_FURNITURE := {
 	Zone.DCLASS: [[Furn.BED]],
 	Zone.LAB: [[Furn.LAB_BENCH], [Furn.COMPUTER]],
 	Zone.SECURITY: [[Furn.CONSOLE]],
-	Zone.MEDICAL: [[Furn.MED_BED]],
+	Zone.MEDICAL: [[Furn.MED_BED], [Furn.MED_CABINET]],
+	Zone.WORKSHOP: [[Furn.WORKBENCH]],
 	Zone.STORAGE: [[Furn.SHELF, Furn.CRATE]],
 	Zone.QUARTERS: [[Furn.BED]],
 }
@@ -275,7 +320,8 @@ static func furn_size(id: int, rot: int) -> Vector2i:
 
 
 # ---------------------------------------------------------------- personnel
-enum Role { DCLASS, RESEARCHER, JANITOR, GUARD, EMPLOYEE }
+## (4 was the old Employee; saves with one load it as an Engineer.)
+enum Role { DCLASS, RESEARCHER, JANITOR, GUARD, ENGINEER, DOCTOR, ETHICS }
 
 ## doors: door types this role can open (powered doors only; unpowered doors stay shut).
 ## sprite: assets/people/<sprite>_<variant>.png
@@ -284,13 +330,20 @@ const ROLES := {
 		"doors": [], "desc": "Expendable test subjects. Stay in their cell and cannot open any door."},
 	Role.RESEARCHER: {"hire": 900, "salary": 140, "name": "Researcher", "sprite": "researcher", "speed": 1.7, "color": Color(0.9, 0.9, 0.88),
 		"doors": [Door.STANDARD, Door.KEYCARD, Door.CONTAINMENT],
-		"desc": "Works at lab benches and computers in labs and offices. Takes coffee breaks."},
+		"desc": "Runs the tests on anomalies. Works at lab benches and computers in labs and offices."},
 	Role.JANITOR: {"hire": 300, "salary": 45, "name": "Janitor", "sprite": "janitor", "speed": 1.4, "color": Color(0.35, 0.5, 0.65),
 		"doors": [Door.STANDARD, Door.KEYCARD],
 		"desc": "Wanders the facility mopping floors."},
-	Role.EMPLOYEE: {"hire": 500, "salary": 80, "name": "Employee", "sprite": "employee", "speed": 1.6, "color": Color(0.55, 0.68, 0.85),
-		"doors": [Door.STANDARD, Door.KEYCARD],
-		"desc": "Administrative staff. Does paperwork at desks, computers and filing cabinets in offices, takes breaks on sofas and at the vending machine."},
+	Role.ENGINEER: {"hire": 650, "salary": 95, "name": "Engineer", "sprite": "engineer", "speed": 1.7, "color": Color(0.95, 0.65, 0.15),
+		"doors": [Door.STANDARD, Door.KEYCARD, Door.SECURITY, Door.CONTAINMENT],
+		"desc": "Repairs broken doors, generators and lights. Waits for jobs in the Engineering Workshop."},
+	Role.DOCTOR: {"hire": 1100, "salary": 150, "name": "Doctor", "sprite": "doctor", "speed": 1.8, "color": Color(0.4, 0.75, 0.7),
+		"doors": [Door.STANDARD, Door.KEYCARD, Door.SECURITY],
+		"desc": "Treats wounded personnel (and D-Class, if allowed): stops bleeding, sets bones, sends patients to the Medical Bay to recover."},
+	## Visitors: the Ethics Committee delegation. Not hired, not paid.
+	Role.ETHICS: {"hire": 0, "salary": 0, "name": "Ethics Committee", "sprite": "employee", "speed": 1.5,
+		"color": Color(0.75, 0.7, 0.95), "doors": [Door.STANDARD, Door.KEYCARD, Door.SECURITY],
+		"desc": "Inspectors from the Ethics Committee. They arrive by helicopter, walk the site and report."},
 	Role.GUARD: {"hire": 700, "salary": 110, "name": "Security Guard", "sprite": "guard", "speed": 2.0, "color": Color(0.3, 0.32, 0.34),
 		"doors": [Door.STANDARD, Door.KEYCARD, Door.SECURITY, Door.CONTAINMENT],
 		"desc": "Patrols corridors and doors, mans security consoles. Opens every door."},
@@ -305,18 +358,8 @@ const GRANT_PER_DOCUMENTED := 900    ## per fully documented anomaly
 const GRANT_PER_HELD := 250          ## per anomaly held on site
 const SIM_SPEEDS := [0.0, 1.0, 2.0, 4.0]
 
-## Needs (0 = empty, 1 = full), per simulated second. A day is DAY_SECONDS long.
-const HUNGER_RATE := 0.75 / DAY_SECONDS * 2.5      ## about three meals a day
-const ENERGY_RATE := 0.8 / DAY_SECONDS             ## a night's sleep a day (faster at night)
-const EAT_RATE := 0.12
-const SLEEP_RATE := 0.035        ## in a cot in Staff Quarters
-const NAP_RATE := 0.015          ## on a sofa
-const HUNGRY := 0.3
-const TIRED := 0.25
-const NIGHT_TIRED := 0.55        ## at night staff turn in earlier
-
-const ROLE_ORDER := [Role.DCLASS, Role.RESEARCHER, Role.JANITOR, Role.GUARD, Role.EMPLOYEE]
+const ROLE_ORDER := [Role.DCLASS, Role.RESEARCHER, Role.GUARD, Role.ENGINEER, Role.DOCTOR, Role.JANITOR]
 const PERSON_VARIANTS := 4
 
 ## Furniture people can walk over (seats, beds); everything else blocks.
-const WALKABLE_FURNITURE := [Furn.CHAIR, Furn.BED, Furn.MED_BED, Furn.TOILET, Furn.SOFA]
+const WALKABLE_FURNITURE := [Furn.CHAIR, Furn.BED, Furn.MED_BED, Furn.TOILET, Furn.SOFA, Furn.OPERATING_TABLE]

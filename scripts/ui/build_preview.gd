@@ -107,15 +107,18 @@ static func _build(kind: String, id: int, rot: int) -> Facility:
 			target = Vector2i(o.x + 4, o.y + (0 if kind == "wall_lamp" else 2))
 			_put(f, target, "object", Defs.Obj.WALL_LAMP if kind == "wall_lamp" else Defs.Obj.LAMP)
 			lit = false
-		"generator":
+		"generator", "mega_generator":
 			_outline(f, Rect2i(o.x, o.y, REGION.size.x, REGION.size.y + 1), Defs.Wall.STEEL)
-			var g := Vector2i(o.x + 2, o.y + 2)
-			_put(f, g, "object", Defs.Obj.GENERATOR)
-			for c in [g + Vector2i(1, 0), g + Vector2i(0, 1), g + Vector2i(1, 1)]:
-				_put(f, c, "object", Defs.Obj.GEN_PART)
+			var mega: bool = kind == "mega_generator"
+			var g := Vector2i(o.x + (1 if mega else 2), o.y + (1 if mega else 2))
+			var gs := Defs.MEGA_GEN_SIZE if mega else Defs.GENERATOR_SIZE
+			for dy in gs:
+				for dx in gs:
+					_put(f, g + Vector2i(dx, dy), "object", (Defs.Obj.MEGA_GEN if mega else Defs.Obj.GENERATOR) \
+						if dx == 0 and dy == 0 else Defs.Obj.GEN_PART)
 			var lamp := Vector2i(o.x + 5, o.y + 2)
 			_put(f, lamp, "object", Defs.Obj.LAMP)
-			for x in range(g.x + 2, lamp.x + 1):
+			for x in range(g.x + gs, lamp.x + 1):
 				_put(f, Vector2i(x, g.y), "cable", 1)
 			lit = false
 		"cable":

@@ -6,8 +6,8 @@ extends Node
 ## operational containment cells. Researchers run tests on them; each test type
 ## uncovers one part of the file. Exposure tests need a D-Class and can go badly.
 ##
-## Facility research: employees working at desks, computers and cabinets produce
-## research points for projects that improve or unlock things in the facility.
+## Facility research: a tree of projects that improve or unlock things in the facility.
+## Click one and it is researched over time; no staff needed.
 ##
 ## Anomaly summaries are paraphrased from the SCP Wiki (CC BY-SA 3.0).
 
@@ -94,14 +94,6 @@ const ANOMALIES := [
 			Test.INTERVIEW: "Not sentient.",
 		},
 		"containment": "Locked safe; use requires O5 approval."},
-	{"id": "682", "name": "The Hard-to-Destroy Reptile", "class": "Keter", "lethal": true, "panic": 0.0,
-		"facts": {
-			Test.OBSERVE: "Huge reptile-like creature of unknown origin, hostile to every living thing it sees.",
-			Test.MATERIAL: "Its tissue regrows from almost any damage, and its body keeps adapting to whatever hurt it last.",
-			Test.EXPOSURE: "The D-Class was dead within seconds. The creature looked stronger afterwards.",
-			Test.INTERVIEW: "Intelligent and able to speak, but only to say how much it loathes all life.",
-		},
-		"containment": "Reinforced tank of hydrochloric acid that keeps it weakened. Destroy it if that ever becomes possible."},
 	{"id": "529", "name": "Josie the Half-Cat", "class": "Safe", "lethal": false, "panic": 0.0,
 		"facts": {
 			Test.OBSERVE: "A grey tabby cat whose back half simply is not there. It walks about as if nothing were missing.",
@@ -112,16 +104,37 @@ const ANOMALIES := [
 		"containment": "Ordinary pet enclosure with a litter box, bed and toys. Staff may visit."},
 ]
 
-## Facility projects. cost: research points. needs: anomaly id that must be documented.
+## Facility research tree. Pick a project and it is researched over time (sim seconds);
+## no staff needed. after: projects that must be finished first. needs: an anomaly that
+## must be fully documented.
+const BRANCHES := ["Power", "Engineering", "Security", "Medical", "Facilities", "Containment"]
 const PROJECTS := [
-	{"id": "generators", "name": "High-Output Generators", "cost": 120.0, "needs": "",
+	{"id": "generators", "name": "High-Output Generators", "branch": "Power", "time": 60.0, "after": [],
 		"desc": "Retuned diesel generators: +50% power output."},
-	{"id": "cameras", "name": "Motion-Tracked Cameras", "cost": 160.0, "needs": "",
-		"desc": "Guards spot escaping D-Class from 50% farther away."},
-	{"id": "mop", "name": "Industrial Floor Cleaner", "cost": 90.0, "needs": "",
+	{"id": "megagen", "name": "Mega Generator", "branch": "Power", "time": 120.0, "after": ["generators"],
+		"desc": "Unlocks the 3x3 Mega Generator: three times the output of a diesel generator."},
+	{"id": "surge", "name": "Surge Protection", "branch": "Power", "time": 90.0, "after": ["megagen"],
+		"desc": "Generators break down half as often."},
+	{"id": "maintenance", "name": "Maintenance Schedules", "branch": "Engineering", "time": 80.0, "after": [],
+		"desc": "Regular servicing: everything breaks down 40% less often."},
+	{"id": "toolkits", "name": "Power Tool Kits", "branch": "Engineering", "time": 70.0, "after": ["maintenance"],
+		"desc": "Engineers repair things 40% faster."},
+	{"id": "servos", "name": "Sealed Door Servos", "branch": "Engineering", "time": 100.0, "after": ["toolkits"],
+		"desc": "Doors jam half as often."},
+	{"id": "cameras", "name": "Motion-Tracked Cameras", "branch": "Security", "time": 80.0, "after": [],
+		"desc": "Guards spot escapees and anomalies from 50% farther away."},
+	{"id": "marksman", "name": "Marksman Training", "branch": "Security", "time": 90.0, "after": ["cameras"],
+		"desc": "Guards hit 25% more often."},
+	{"id": "fieldmed", "name": "Field Medicine", "branch": "Medical", "time": 70.0, "after": [],
+		"desc": "Doctors treat wounds 50% faster."},
+	{"id": "imaging", "name": "Diagnostic Imaging", "branch": "Medical", "time": 100.0, "after": ["fieldmed"],
+		"desc": "Unlocks the X-Ray Scanner: doctors in a bay with one treat twice as fast."},
+	{"id": "surgery", "name": "Trauma Surgery", "branch": "Medical", "time": 140.0, "after": ["imaging"],
+		"desc": "Unlocks the Operating Table: with one powered on the level, doctors repair damaged organs properly."},
+	{"id": "mop", "name": "Industrial Floor Cleaner", "branch": "Facilities", "time": 50.0, "after": [],
 		"desc": "Janitors clean a wider area at once."},
-	{"id": "box106", "name": "SCP-106 Containment Box", "cost": 300.0, "needs": "106",
-		"desc": "Layered, suspended containment unit for SCP-106. Unlocks it in the Furniture tool."},
+	{"id": "box106", "name": "SCP-106 Containment Box", "branch": "Containment", "time": 150.0, "after": [],
+		"needs": "106", "desc": "Layered, suspended containment unit for SCP-106. Unlocks it in the Furniture tool."},
 ]
 
 var game: Node
@@ -129,7 +142,7 @@ var game: Node
 var held: Array = []
 ## Running test: {"slot": int, "test": int, "progress": float} or empty.
 var current := {}
-## Facility research: id -> points so far; completed ids in done.
+## Facility research: id -> seconds researched so far; completed ids in done.
 var project_points := {}
 var done: Array = []
 var active_project := ""
@@ -259,12 +272,12 @@ func test_time_left() -> float:
 	return (1.0 - float(current["progress"])) * t / _test_speed()
 
 
-## More researchers work faster; hungry or tired ones count for less, sleeping ones not at all.
+## More researchers work faster; injured ones count for less, those in bed not at all.
 func _test_speed() -> float:
 	var n := 0.0
 	if game and game.staff:
 		for p: Person in game.staff.people:
-			if p.role == Defs.Role.RESEARCHER and not p.is_resting():
+			if p.role == Defs.Role.RESEARCHER and not p.is_resting() and not p.is_downed():
 				n += p.efficiency()
 	return 1.0 + 0.5 * maxf(n - 1.0, 0.0) if n >= 1.0 else maxf(n, 0.2)
 
@@ -307,7 +320,10 @@ func project_blocker(id: String) -> String:
 	var p := project(id)
 	if done.has(id):
 		return "Completed"
-	if p["needs"] != "" and not documented(p["needs"]):
+	for a: String in p.get("after", []):
+		if not done.has(a):
+			return "Requires %s" % project(a)["name"]
+	if String(p.get("needs", "")) != "" and not documented(p["needs"]):
 		return "Requires SCP-%s to be fully documented" % p["needs"]
 	return ""
 
@@ -320,19 +336,11 @@ func start_project(id: String) -> bool:
 	return true
 
 
-## Points per second from employees at work (idle ones help a little).
-func project_rate() -> float:
-	if game == null or game.staff == null:
+## Seconds left on the active project.
+func project_time_left() -> float:
+	if active_project == "":
 		return 0.0
-	var r := 0.0
-	for p: Person in game.staff.people:
-		if p.role != Defs.Role.EMPLOYEE:
-			continue
-		var working := p.activity in ["Doing paperwork", "Typing up memos", "Filing documents"]
-		if p.is_resting():
-			continue
-		r += (1.0 if working else 0.25) * p.efficiency()
-	return r
+	return maxf(0.0, float(project(active_project)["time"]) - float(project_points.get(active_project, 0.0)))
 
 
 func _process(delta: float) -> void:
@@ -345,11 +353,11 @@ func _process(delta: float) -> void:
 		current["progress"] = float(current["progress"]) + delta * _test_speed() / t
 		if float(current["progress"]) >= 1.0:
 			_finish_test()
-	if active_project != "":
+	if active_project != "" and delta > 0.0:
 		var p := project(active_project)
-		var pts := float(project_points.get(active_project, 0.0)) + project_rate() * delta
+		var pts := float(project_points.get(active_project, 0.0)) + delta
 		project_points[active_project] = pts
-		if pts >= float(p["cost"]):
+		if pts >= float(p["time"]):
 			done.append(active_project)
 			notify.emit("Research complete: %s" % p["name"], Color(0.55, 0.85, 0.5))
 			_apply(active_project)

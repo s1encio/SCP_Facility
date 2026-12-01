@@ -27,7 +27,8 @@ var _door_open := {}                  ## level -> {cell index: 0..1}
 var _door_want := {}                  ## level -> {cell index: true}, rebuilt every frame
 var _wet := []                        ## [{level, pos, age}]
 var _tex := {}
-var _goal := {}                       ## person id -> {"activity", "duration", "look"}
+var _goal := {}                       ## person id -> {"activity", "duration", "look", "job"}
+var _jobs := {}                       ## person id -> running repair/treatment job (finishes when their wait runs out)
 var dirt := {}                        ## level -> {cell index: 0..1}
 var _blood := []                      ## [{level, pos, r, seed}]
 var _shots := []                      ## [{level, from, to, t}]
@@ -58,6 +59,7 @@ func reset() -> void:
 	_door_open.clear()
 	_wet.clear()
 	_goal.clear()
+	_jobs.clear()
 	_blood.clear()
 	_shots.clear()
 	hovered = null
@@ -71,8 +73,7 @@ func walkable(f: Facility, c: Vector2i, role: int, rogue: bool = false) -> bool:
 	var i := f.idx(c)
 	if f.walls[i] != 0:
 		return false
-	var obj := int(f.objects[i])
-	if obj == Defs.Obj.GENERATOR or obj == Defs.Obj.GEN_PART:
+	if Defs.is_gen_tile(int(f.objects[i])):
 		return false
 	if f.furniture[i] != 0:
 		var a := f.furniture_anchor(c)
@@ -83,6 +84,8 @@ func walkable(f: Facility, c: Vector2i, role: int, rogue: bool = false) -> bool:
 		return false
 	if d != 0:
 		var allowed: Array = ROGUE_DOORS if rogue else Defs.ROLES[role]["doors"]
+		if game and game.get("maintenance") and game.maintenance.is_jammed(game.levels.find(f), i):
+			return false     # jammed shut until an engineer fixes it
 		return allowed.has(d) and f.power_state[i] == 1
 	return true
 
@@ -160,25 +163,32 @@ func spawn(role: int, level: int, at: Vector2i) -> Person:
 func remove(p: Person) -> void:
 	people.erase(p)
 	_goal.erase(p.id)
+	_jobs.erase(p.id)
 	if hovered == p:
 		hovered = null
 	changed.emit()
 
 
+## Staff on site (visitors not included).
 func count(role: int = -1) -> int:
-	if role < 0:
-		return people.size()
 	var n := 0
 	for p in people:
-		if p.role == role:
+		if not p.visitor and (role < 0 or p.role == role):
 			n += 1
 	return n
+
+
+## Everyone with an injury or blood loss, worst first.
+func patients() -> Array:
+	var out: Array = people.filter(func(p: Person) -> bool: return not p.injuries.is_empty() or p.blood < 0.98)
+	out.sort_custom(func(a: Person, b: Person) -> bool: return Medical.consciousness(a) + a.blood < Medical.consciousness(b) + b.blood)
+	return out
 
 
 func random_of(role: int) -> Person:
 	var pool: Array[Person] = []
 	for p in people:
-		if p.role == role:
+		if p.role == role and not p.visitor:
 			pool.append(p)
 	return pool[_rng.randi() % pool.size()] if not pool.is_empty() else null
 
@@ -230,7 +240,7 @@ func load_list(list: Array) -> void:
 	reset()
 	for d: Dictionary in list:
 		var p := Person.from_dict(d)
-		if p.level < 0 or p.level >= _levels().size():
+		if p.level < 0 or p.level >= _levels().size() or p.visitor:
 			continue
 		people.append(p)
 		next_id = maxi(next_id, p.id + 1)
@@ -243,7 +253,7 @@ func load_list(list: Array) -> void:
 func _plan(p: Person) -> void:
 	var goal := {}
 	if not p.rogue:
-		goal = _goal_needs(p)
+		goal = _goal_patient(p)
 	if goal.is_empty():
 		match p.role:
 			Defs.Role.DCLASS:
@@ -252,16 +262,13 @@ func _plan(p: Person) -> void:
 				goal = _goal_furniture(p, {
 					Defs.Furn.LAB_BENCH: "Running experiments", Defs.Furn.COMPUTER: "Analysing data",
 					Defs.Furn.DESK: "Writing reports", Defs.Furn.SERVER: "Checking the database"},
-					[Defs.Zone.LAB, Defs.Zone.OFFICE], 0.25)
+					[Defs.Zone.LAB, Defs.Zone.OFFICE], 0.2)
 			Defs.Role.JANITOR:
 				goal = _goal_janitor(p)
-			Defs.Role.EMPLOYEE:
-				if _rng.randf() < 0.15:
-					goal = _goal_furniture(p, {Defs.Furn.SOFA: "Taking a break"}, [], 0.0, true)
-				if goal.is_empty():
-					goal = _goal_furniture(p, {
-						Defs.Furn.DESK: "Doing paperwork", Defs.Furn.COMPUTER: "Typing up memos",
-						Defs.Furn.CABINET: "Filing documents"}, [Defs.Zone.OFFICE], 0.25)
+			Defs.Role.ENGINEER:
+				goal = _goal_engineer(p)
+			Defs.Role.DOCTOR:
+				goal = _goal_doctor(p)
 			Defs.Role.GUARD:
 				if _rng.randf() < 0.4:
 					goal = _goal_furniture(p, {Defs.Furn.CONSOLE: "Watching the cameras"}, [Defs.Zone.SECURITY], 0.0)
@@ -288,6 +295,8 @@ func _arrive(p: Person) -> void:
 		var look := Vector2(goal["look"]) + Vector2(0.5, 0.5) - p.pos
 		if look.length() > 0.01:
 			p.facing = look.normalized()
+	if goal.has("job"):
+		_start_job(p, goal["job"])
 	if p.role == Defs.Role.JANITOR and (p.activity.begins_with("Mopping") or p.activity.begins_with("Cleaning")):
 		_wet.append({"level": p.level, "pos": p.pos, "age": 0.0, "r": _rng.randf_range(0.45, 0.7)})
 		var r := 2 if game.research and game.research.is_done("mop") else 1
@@ -319,7 +328,8 @@ func _goal_dclass(p: Person) -> Dictionary:
 		return w
 	var cells: Array = room["cells"]
 	var r := _rng.randf()
-	if r < 0.35:
+	var night: bool = game.has_method("is_night") and game.is_night()
+	if r < (0.7 if night else 0.35):
 		for c: Vector2i in cells:
 			var fa := f.furniture_anchor(c)
 			if fa.x >= 0 and Defs.furn_id(int(f.furniture[f.idx(fa)])) == Defs.Furn.BED and _rng.randf() < 0.5:
@@ -340,7 +350,8 @@ func _goal_furniture(p: Person, kinds: Dictionary, zones: Array, coffee: float, 
 	var use := kinds
 	var any_room := anywhere
 	if coffee > 0.0 and _rng.randf() < coffee:
-		use = {Defs.Furn.VENDING: "Getting a snack", Defs.Furn.COOLER: "Getting a drink of water"}
+		use = {Defs.Furn.VENDING: "Getting a snack", Defs.Furn.COOLER: "Getting a drink of water",
+			Defs.Furn.SOFA: "Taking a break"}
 		any_room = true
 	var spots := []
 	for i in f.furniture.size():
@@ -459,6 +470,279 @@ func _goal_wander(p: Person, radius: int = 6) -> Dictionary:
 	return {}
 
 
+# ---------------------------------------------------------------- engineers
+
+## Someone else is already on it.
+func _claimed(kind: String, key: Variant, by: Person) -> bool:
+	for q in people:
+		if q == by:
+			continue
+		var g: Dictionary = _goal.get(q.id, {})
+		var j: Dictionary = g.get("job", _jobs.get(q.id, {}))
+		if j.get("type", "") == kind and j.get("key") == key:
+			return true
+	return false
+
+
+## Nearest broken door, generator or lamp on their level; otherwise the workshop.
+func _goal_engineer(p: Person) -> Dictionary:
+	var maint: Maintenance = game.get("maintenance")
+	var f: Facility = _levels()[p.level]
+	if maint:
+		var best := {}
+		var bd := INF
+		for j: Dictionary in maint.jobs():
+			if int(j["level"]) != p.level:
+				continue
+			var key := "%d:%d" % [j["level"], j["i"]]
+			if _claimed("repair", key, p):
+				continue
+			var c := Vector2i(int(j["i"]) % f.width, int(j["i"]) / f.width)
+			var d := c.distance_to(p.cell())
+			if d < bd:
+				bd = d
+				best = j
+				best["key"] = key
+				best["cell"] = c
+		if not best.is_empty():
+			var c: Vector2i = best["cell"]
+			var size := Defs.gen_size(int(f.objects[f.idx(c)])) if best["kind"] == "generator" else 1
+			var spot := Vector2i(-1, -1)
+			# A free tile right beside it (generators: anywhere around the casing)
+			for r in range(1, 4):
+				for dy in range(-r, size + r):
+					for dx in range(-r, size + r):
+						var q := c + Vector2i(dx, dy)
+						if spot.x < 0 and walkable(f, q, p.role) and f.doors[f.idx(q)] == 0 and not find_path(p, q).is_empty():
+							spot = q
+				if spot.x >= 0:
+					break
+			if spot.x < 0 and walkable(f, p.cell(), p.role) and p.cell().distance_to(c) < 2.5:
+				spot = p.cell()
+			if spot.x >= 0:
+				var job := {"type": "repair", "key": best["key"], "level": int(best["level"]), "i": int(best["i"]),
+					"kind": best["kind"]}
+				var name: String = String(Maintenance.NAMES[best["kind"]]).to_lower()
+				return _try_target(p, spot, {"activity": "Repairing a %s" % name, "walk": "Heading to a broken %s" % name,
+					"duration": 0.5, "look": c, "job": job})
+	if _rng.randf() < 0.7:
+		var g := _goal_furniture(p, {Defs.Furn.WORKBENCH: "Maintaining tools", Defs.Furn.TOOL_RACK: "Sorting spare parts"},
+			[Defs.Zone.WORKSHOP], 0.1)
+		if not g.is_empty():
+			return g
+	return _goal_patrol(p) if _rng.randf() < 0.3 else {}
+
+
+# ---------------------------------------------------------------- doctors and patients
+
+## Whether this person should be seen by a doctor.
+func _treatable(q: Person) -> bool:
+	if q.rogue or not Medical.needs_treatment(q):
+		return false
+	if q.role == Defs.Role.DCLASS and not bool(game.get("treat_dclass")):
+		return false
+	return true
+
+
+## The most urgent untreated patient on their level, then the medical bay.
+func _goal_doctor(p: Person) -> Dictionary:
+	var f: Facility = _levels()[p.level]
+	var best: Person = null
+	var bs := -INF
+	for q in people:
+		if q == p or q.level != p.level or not _treatable(q) or _claimed("treat", q.id, p):
+			continue
+		var urgency := Medical.bleeding(q) * 400.0 + (40.0 if q.is_downed() else 0.0) + (1.0 - q.blood) * 30.0
+		var score := urgency - p.pos.distance_to(q.pos) * 0.5
+		if score > bs:
+			bs = score
+			best = q
+	if best == null and Medical.needs_treatment(p) and _treatable(p):
+		best = p        # patch themselves up when no one else needs them
+	if best:
+		var spot := best.cell()
+		if best != p:
+			spot = Vector2i(-1, -1)
+			var bd := INF
+			for d: Vector2i in [Vector2i.DOWN, Vector2i.UP, Vector2i.LEFT, Vector2i.RIGHT, Vector2i(1, 1), Vector2i(-1, 1),
+					Vector2i(1, -1), Vector2i(-1, -1)]:
+				var q2 := best.cell() + d
+				if walkable(f, q2, p.role) and f.doors[f.idx(q2)] == 0 and q2.distance_to(p.cell()) < bd:
+					spot = q2
+					bd = q2.distance_to(p.cell())
+			if spot.x < 0:
+				spot = nearest_walkable(f, best.cell(), p.role, 3)
+		if spot.x >= 0:
+			var g := _try_target(p, spot, {"activity": "Treating %s" % best.name, "walk": "Going to treat %s" % best.name,
+				"duration": 0.5, "look": best.cell(), "job": {"type": "treat", "key": best.id, "patient": best.id}})
+			if not g.is_empty():
+				return g
+	var g2 := _goal_furniture(p, {Defs.Furn.MED_CABINET: "Restocking supplies", Defs.Furn.XRAY: "Checking X-rays",
+		Defs.Furn.MED_BED: "Changing the sheets"}, [Defs.Zone.MEDICAL], 0.1)
+	if not g2.is_empty():
+		g2["duration"] = _rng.randf_range(4, 9)     # stay ready for the next patient
+	return g2
+
+
+## A free medical bed on their level, or {}.
+func _free_med_bed(p: Person) -> Vector2i:
+	var f: Facility = _levels()[p.level]
+	var taken := {}
+	for q in people:
+		if q != p and q.level == p.level:
+			var gq: Dictionary = _goal.get(q.id, {})
+			if gq.has("bed"):
+				taken[gq["bed"]] = true
+			if q.is_resting():
+				taken[q.cell()] = true
+	var best := Vector2i(-1, -1)
+	var bd := INF
+	for room: Dictionary in f.rooms:
+		if int(room["zone"]) != Defs.Zone.MEDICAL:
+			continue
+		for c: Vector2i in room["cells"]:
+			var fv := int(f.furniture[f.idx(c)])
+			if fv == 0 or fv == Defs.FURN_PART or Defs.furn_id(fv) != Defs.Furn.MED_BED or taken.has(c):
+				continue
+			var d := p.pos.distance_squared_to(Vector2(c))
+			if d < bd:
+				bd = d
+				best = c
+	return best
+
+
+## Injured people go to a medical bed: to wait for a doctor, or to recover after treatment.
+## D-Class stay in their cell (doctors come to them, if allowed).
+func _goal_patient(p: Person) -> Dictionary:
+	if p.injuries.is_empty() or p.visitor or p.role == Defs.Role.DCLASS:
+		return {}
+	var untreated := Medical.needs_treatment(p)
+	var recovering := false
+	for inj: Dictionary in p.injuries:
+		if inj["kind"] == "fracture" or float(inj["sev"]) > 0.3:
+			recovering = true
+	if not untreated and not recovering:
+		return {}
+	if p.role == Defs.Role.DOCTOR and untreated:
+		return {}           # doctors see to themselves (_goal_doctor)
+	if p.role == Defs.Role.GUARD and game.get("containment") and game.containment.breach_active() and not untreated:
+		return {}
+	var bed := _free_med_bed(p)
+	if bed.x < 0:
+		if untreated and _rng.randf() < 0.03:
+			alert.emit("%s is injured and there is no free medical bed on this level" % p.name)
+		return {}
+	var act := "Waiting for a doctor in bed" if untreated else "Recovering in bed"
+	return _try_target(p, bed, {"activity": act, "duration": 20.0 if untreated else 40.0,
+		"walk": "Limping to the medical bay" if Medical.moving(p) < 0.7 else "Going to the medical bay", "bed": bed})
+
+
+func _patient_by_id(id: int) -> Person:
+	for q in people:
+		if q.id == id:
+			return q
+	return null
+
+
+## Starts a repair or treatment once the worker has arrived. The job finishes when their wait runs out.
+func _start_job(p: Person, job: Dictionary) -> void:
+	match String(job["type"]):
+		"repair":
+			var maint: Maintenance = game.get("maintenance")
+			if maint == null or not maint.is_broken(int(job["level"]), int(job["i"])):
+				return
+			var t: float = Maintenance.REPAIR_TIME[job["kind"]]
+			if game.research and game.research.is_done("toolkits"):
+				t *= 0.6
+			p.wait = t / p.efficiency()
+			_jobs[p.id] = job
+		"treat":
+			var q := _patient_by_id(int(job["patient"]))
+			if q == null or q.level != p.level or q.pos.distance_to(p.pos) > 2.2 or not Medical.needs_treatment(q):
+				return
+			var t := 0.0
+			for inj: Dictionary in Medical.untreated(q):
+				t += Medical.treat_time(inj)
+			p.wait = t / _treat_speed(p)
+			p.activity = "Treating %s" % q.name
+			_jobs[p.id] = job
+			if q != p and not q.is_downed():
+				q.path.clear()
+				q.wait = maxf(q.wait, p.wait)
+				q.activity = "Being treated"
+				_goal.erase(q.id)
+
+
+## Doctors work faster with steady hands, an X-ray scanner in their bay and research.
+func _treat_speed(p: Person) -> float:
+	var s := p.efficiency()
+	if game.research and game.research.is_done("fieldmed"):
+		s *= 1.5
+	var f: Facility = _levels()[p.level]
+	var room := f.room_for_cell(p.cell())
+	if not room.is_empty() and int(room["zone"]) == Defs.Zone.MEDICAL:
+		for c: Vector2i in room["cells"]:
+			var fv := int(f.furniture[f.idx(c)])
+			if fv != 0 and fv != Defs.FURN_PART and Defs.furn_id(fv) == Defs.Furn.XRAY and f.power_state[f.idx(c)] == 1:
+				s *= 2.0
+				break
+	return s
+
+
+## A powered operating table on the level and the Surgery research: organs can be repaired.
+func _can_operate(level: int) -> bool:
+	if not (game.research and game.research.is_done("surgery")):
+		return false
+	var f: Facility = _levels()[level]
+	for i in f.furniture.size():
+		var fv := int(f.furniture[i])
+		if fv != 0 and fv != Defs.FURN_PART and Defs.furn_id(fv) == Defs.Furn.OPERATING_TABLE and f.power_state[i] == 1:
+			return true
+	return false
+
+
+func _finish_job(p: Person) -> void:
+	var job: Dictionary = _jobs.get(p.id, {})
+	_jobs.erase(p.id)
+	match String(job.get("type", "")):
+		"repair":
+			var maint: Maintenance = game.get("maintenance")
+			if maint and maint.is_broken(int(job["level"]), int(job["i"])):
+				maint.repair(int(job["level"]), int(job["i"]))
+				if job["kind"] == "generator" and _rng.randf() < 0.05:
+					Medical.random_injury(p, "burn", _rng.randf_range(0.2, 0.5), _rng, "r_arm" if _rng.randf() < 0.5 else "l_arm")
+					alert.emit("%s got an electric shock repairing the generator" % p.name)
+		"treat":
+			var q := _patient_by_id(int(job["patient"]))
+			if q == null:
+				return
+			var surgery := _can_operate(q.level)
+			for inj: Dictionary in Medical.untreated(q):
+				Medical.treat(inj, surgery)
+			if q.role == Defs.Role.DCLASS and not q.rogue:
+				_return_to_cell(q)
+			if q != p:
+				q.wait = 0.0
+			changed.emit()
+
+
+## A treated D-Class found outside the cell blocks is escorted back to one.
+func _return_to_cell(q: Person) -> void:
+	var f: Facility = _levels()[q.level]
+	var room := f.room_for_cell(q.cell())
+	if not room.is_empty() and int(room["zone"]) == Defs.Zone.DCLASS:
+		return
+	var at: Dictionary = game.arrival_point(Defs.Role.DCLASS) if game.has_method("arrival_point") else {}
+	if at.is_empty():
+		return
+	var c := nearest_walkable(_levels()[int(at["level"])], at["cell"], q.role, 3)
+	if c.x >= 0:
+		q.level = int(at["level"])
+		q.pos = Vector2(c) + Vector2(0.5, 0.5)
+		q.path.clear()
+		_goal.erase(q.id)
+
+
 # ---------------------------------------------------------------- simulation
 
 func _process(delta: float) -> void:
@@ -466,8 +750,9 @@ func _process(delta: float) -> void:
 		return
 	delta *= float(game.get("sim_speed")) if game.get("sim_speed") != null else 1.0
 	_door_want.clear()
-	for p in people:
-		_update_person(p, delta)
+	for p in people.duplicate():
+		if people.has(p):
+			_update_person(p, delta)
 	_update_doors(delta)
 	for wspot: Dictionary in _wet:
 		wspot["age"] = float(wspot["age"]) + delta
@@ -478,11 +763,37 @@ func _process(delta: float) -> void:
 	queue_redraw()
 
 
+## In a medical bed (lying down there).
+func _in_med_bed(p: Person) -> bool:
+	if not p.is_resting() or p.moving:
+		return false
+	var f: Facility = _levels()[p.level]
+	var fa := f.furniture_anchor(p.cell())
+	return fa.x >= 0 and Defs.furn_id(int(f.furniture[f.idx(fa)])) == Defs.Furn.MED_BED
+
+
 func _update_person(p: Person, delta: float) -> void:
 	var f: Facility = _levels()[p.level]
-	_update_needs(p, delta)
+	if delta > 0.0 and (not p.injuries.is_empty() or p.blood < 1.0):
+		if Medical.tick(p, delta, _in_med_bed(p), _rng):
+			kill(p, "%s died of their injuries" % p.name)
+			return
+	p.melee_cd = maxf(0.0, p.melee_cd - delta)
+	if p.is_downed():
+		# Collapsed: lies where they fell until a doctor gets to them
+		p.path.clear()
+		p.moving = false
+		_jobs.erase(p.id)
+		_goal.erase(p.id)
+		if p.rogue:
+			p.rogue = false
+			alert.emit("%s collapsed and has been subdued" % p.name)
+		p.activity = "Unconscious"
+		return
 	if random_events and p.role == Defs.Role.DCLASS and not p.rogue and _rng.randf() < delta * ROGUE_CHANCE:
 		go_rogue(p)
+	if p.rogue and _melee(p, delta):
+		return
 	if p.role == Defs.Role.GUARD and _guard_combat(p, delta):
 		return
 	if p.role != Defs.Role.GUARD and _flee(p, delta):
@@ -507,6 +818,10 @@ func _update_person(p: Person, delta: float) -> void:
 		p.moving = false
 		p.wait -= delta
 		if p.wait <= 0.0:
+			if _jobs.has(p.id):
+				_finish_job(p)
+			if p.visitor:
+				return          # the Ethics Committee visit decides where they go next
 			_plan(p)
 		return
 	var next: Vector2i = p.path[0]
@@ -530,7 +845,7 @@ func _update_person(p: Person, delta: float) -> void:
 	var target := Vector2(next) + Vector2(0.5, 0.5)
 	var to := target - p.pos
 	var dist := to.length()
-	var speed: float = Defs.ROLES[p.role]["speed"] * sqrt(p.efficiency())
+	var speed: float = Defs.ROLES[p.role]["speed"] * maxf(Medical.moving(p), 0.12)
 	if p.rogue:
 		speed *= 1.3
 	elif p.activity == "Fleeing":
@@ -550,6 +865,52 @@ func _update_person(p: Person, delta: float) -> void:
 		p.pos += to / dist * step
 
 
+## Rogue D-Class lash out at anyone (but guards) who gets in their way.
+func _melee(p: Person, _delta: float) -> bool:
+	if p.melee_cd > 0.0:
+		return false
+	for q in people:
+		if q == p or q.level != p.level or q.rogue or q.role == Defs.Role.GUARD or q.role == Defs.Role.DCLASS:
+			continue
+		if q.pos.distance_to(p.pos) < 0.9:
+			p.melee_cd = 1.4
+			_turn(p, q.pos - p.pos, 1.0)
+			hit(q, p, "melee")
+			return false
+	return false
+
+
+## One blow or shot lands on q. by: the attacker (their arms decide how hard it hits).
+func hit(q: Person, by: Person, how: String) -> void:
+	var strength := Medical.manipulation(by) if by else 1.0
+	match how:
+		"melee":
+			var sev := _rng.randf_range(0.15, 0.55) * lerpf(0.3, 1.0, strength)
+			var kind := "bruise"
+			var r := _rng.randf()
+			if r < 0.25 * strength:
+				kind = "fracture"
+			elif r < 0.45:
+				kind = "laceration"
+			var region: String = ["head", "torso", "l_arm", "r_arm"][_rng.randi() % 4] if kind != "fracture" \
+				else ["l_arm", "r_arm", "torso"][_rng.randi() % 3]
+			Medical.random_injury(q, kind, sev, _rng, region)
+		"gunshot":
+			Medical.random_injury(q, "gunshot", _rng.randf_range(0.3, 0.85), _rng)
+		"baton":
+			Medical.random_injury(q, "bruise" if _rng.randf() < 0.75 else "fracture", _rng.randf_range(0.2, 0.5) * lerpf(0.4, 1.0, strength), _rng)
+	if Medical.is_dead(q):
+		kill(q, "%s was killed by %s" % [q.name, by.name if by else "a blow"])
+
+
+## Guard accuracy: steady hands shoot straighter; research helps.
+func _accuracy(p: Person, base: float) -> float:
+	var a := base * lerpf(0.35, 1.0, Medical.manipulation(p))
+	if game.research and game.research.is_done("marksman"):
+		a = minf(0.95, a * 1.25)
+	return a
+
+
 ## Guards: shoot rogue D-Class they can see, otherwise chase the nearest one.
 ## Returns true while the guard is busy fighting (skips normal movement).
 func _guard_combat(p: Person, delta: float) -> bool:
@@ -567,7 +928,7 @@ func _guard_combat(p: Person, delta: float) -> bool:
 			# Too close: back off while shooting
 			var away := p.pos - Vector2(th["pos"])
 			if away.length() < 2.5 and away.length() > 0.001:
-				var np := p.pos + away.normalized() * float(Defs.ROLES[p.role]["speed"]) * delta
+				var np := p.pos + away.normalized() * float(Defs.ROLES[p.role]["speed"]) * Medical.moving(p) * delta
 				var fl2: Facility = _levels()[p.level]
 				var nc := Vector2i(np.floor())
 				if walkable(fl2, nc, p.role) and fl2.doors[fl2.idx(nc)] == 0:
@@ -579,7 +940,7 @@ func _guard_combat(p: Person, delta: float) -> bool:
 			if p.shoot_cd <= 0.0:
 				p.shoot_cd = 0.45
 				_shots.append({"level": p.level, "from": p.pos, "to": th["pos"], "t": 0.12})
-				if _rng.randf() < 0.7:
+				if _rng.randf() < _accuracy(p, 0.7):
 					cont.damage(th, 2)
 			return true
 		var near := cont.nearest_threat(p.level, p.pos)
@@ -615,12 +976,21 @@ func _guard_combat(p: Person, delta: float) -> bool:
 		_turn(p, target.pos - p.pos, delta * 2.0)
 		p.activity = "Engaging %s" % target.name
 		if p.shoot_cd <= 0.0:
-			p.shoot_cd = 0.55
-			_shots.append({"level": p.level, "from": p.pos, "to": target.pos, "t": 0.12})
-			if _rng.randf() < 0.6:
-				target.hp -= 1
-				if target.hp <= 0:
-					kill(target, "%s neutralised the escaping %s" % [p.name, target.name])
+			if p.pos.distance_to(target.pos) < 1.1:
+				# Close enough for the baton
+				p.shoot_cd = 0.9
+				p.activity = "Subduing %s" % target.name
+				hit(target, p, "baton")
+			else:
+				p.shoot_cd = 0.55
+				_shots.append({"level": p.level, "from": p.pos, "to": target.pos, "t": 0.12})
+				if _rng.randf() < _accuracy(p, 0.6):
+					hit(target, p, "gunshot")
+					if people.has(target) and not target.is_downed() and Medical.moving(target) < 0.35:
+						target.rogue = false
+						target.path.clear()
+						_goal.erase(target.id)
+						alert.emit("%s is down and has given up" % target.name)
 		return true
 	if nearest and p.scan_t <= 0.0:
 		p.scan_t = 0.8
@@ -630,102 +1000,6 @@ func _guard_combat(p: Person, delta: float) -> bool:
 			_goal[p.id] = {"activity": "Searching for %s" % nearest.name, "duration": 1.0}
 			p.activity = "Pursuing %s" % nearest.name
 	return false
-
-
-## Hunger and energy run down over the day; eating and sleeping fill them up again.
-## D-Class get their meals brought to the cell, so only their energy matters.
-func _update_needs(p: Person, delta: float) -> void:
-	var night: bool = game.has_method("is_night") and game.is_night()
-	if p.role != Defs.Role.DCLASS:
-		p.hunger = maxf(0.0, p.hunger - Defs.HUNGER_RATE * delta)
-	var resting := p.is_resting() and not p.moving and p.path.is_empty()
-	if not resting:
-		p.energy = maxf(0.0, p.energy - Defs.ENERGY_RATE * delta * (1.4 if night else 1.0))
-	if p.moving or not p.path.is_empty():
-		return
-	match p.activity:
-		"Sleeping", "Sleeping on the cot":
-			p.energy = minf(1.0, p.energy + Defs.SLEEP_RATE * delta)
-			# Up again when rested (staff at night sleep until morning if they can)
-			if p.energy >= 1.0 and not (night and p.role == Defs.Role.DCLASS):
-				p.wait = 0.0
-		"Napping on the sofa":
-			p.energy = minf(1.0, p.energy + Defs.NAP_RATE * delta)
-			if p.energy >= 0.9:
-				p.wait = 0.0
-		"Eating a snack", "Having a meal":
-			p.hunger = minf(1.0, p.hunger + Defs.EAT_RATE * delta)
-			if p.hunger >= 1.0:
-				p.wait = 0.0
-		"Getting a snack":
-			p.hunger = minf(1.0, p.hunger + Defs.EAT_RATE * 0.5 * delta)
-
-
-## Food first, then sleep. Empty when nothing is pressing.
-func _goal_needs(p: Person) -> Dictionary:
-	var night: bool = game.has_method("is_night") and game.is_night()
-	if p.role == Defs.Role.DCLASS:
-		if night or p.energy < Defs.TIRED:
-			var f: Facility = _levels()[p.level]
-			var room := f.room_for_cell(p.cell())
-			if not room.is_empty() and int(room["zone"]) == Defs.Zone.DCLASS:
-				for c: Vector2i in room["cells"]:
-					var fa := f.furniture_anchor(c)
-					if fa.x >= 0 and Defs.furn_id(int(f.furniture[f.idx(fa)])) == Defs.Furn.BED:
-						return _try_target(p, fa, {"activity": "Sleeping on the cot", "duration": 40.0,
-							"walk": "Going to bed"})
-		return {}
-	if p.hunger < Defs.HUNGRY:
-		var g := _goal_furniture(p, {Defs.Furn.VENDING: "Eating a snack", Defs.Furn.TABLE: "Having a meal"},
-			[], 0.0, true)
-		if not g.is_empty():
-			g["duration"] = 30.0
-			g["walk"] = "Going to eat"
-			return g
-		if p.hunger < 0.12 and _rng.randf() < 0.05:
-			alert.emit("%s is starving: build vending machines or a break room on this level" % p.name)
-	var tired := Defs.NIGHT_TIRED if night else Defs.TIRED
-	if p.energy < tired and not (p.role == Defs.Role.GUARD and game.get("containment") and game.containment.breach_active()):
-		var bed := _goal_bed(p)
-		if not bed.is_empty():
-			return bed
-		if p.energy < Defs.TIRED:
-			var g := _goal_furniture(p, {Defs.Furn.SOFA: "Napping on the sofa"}, [], 0.0, true)
-			if not g.is_empty():
-				g["duration"] = 60.0
-				g["walk"] = "Looking for somewhere to lie down"
-				return g
-	return {}
-
-
-## A free cot in Staff Quarters on this level.
-func _goal_bed(p: Person) -> Dictionary:
-	var f: Facility = _levels()[p.level]
-	var taken := {}
-	for q in people:
-		if q != p and q.level == p.level:
-			var gq: Dictionary = _goal.get(q.id, {})
-			if gq.has("bed"):
-				taken[gq["bed"]] = true
-			if q.is_resting():
-				taken[q.cell()] = true
-	var best := {}
-	var bd := INF
-	for room: Dictionary in f.rooms:
-		if int(room["zone"]) != Defs.Zone.QUARTERS:
-			continue
-		for c: Vector2i in room["cells"]:
-			var fv := int(f.furniture[f.idx(c)])
-			if fv == 0 or fv == Defs.FURN_PART or Defs.furn_id(fv) != Defs.Furn.BED or taken.has(c):
-				continue
-			var d := p.pos.distance_squared_to(Vector2(c))
-			if d < bd:
-				bd = d
-				best = {"cell": c}
-	if best.is_empty():
-		return {}
-	return _try_target(p, best["cell"], {"activity": "Sleeping", "duration": 90.0, "walk": "Heading to bed",
-		"bed": best["cell"]})
 
 
 ## Everyone but guards runs from a loose anomaly that comes close.
@@ -908,19 +1182,24 @@ func _draw() -> void:
 		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 		var view := view_of(p.facing)
 		var flip := view == "e" and p.facing.x < 0.0
-		if p.is_resting() and not p.moving and p.path.is_empty():
-			# Lying down, with a slow Z drifting up
+		var downed := p.is_downed()
+		if (downed or p.is_resting()) and not p.moving and p.path.is_empty():
+			# Lying down: in a medical bed, or collapsed on the floor
+			if downed and Medical.bleeding(p) > 0.0:
+				var pool := clampf((1.0 - p.blood) * 1.6, 0.25, 0.75)
+				draw_set_transform(ground + Vector2(t * 0.05, -t * 0.05), 0.3, Vector2(1.0, 0.55))
+				draw_circle(Vector2.ZERO, t * pool, Color(0.4, 0.03, 0.03, 0.85))
+				draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 			var lie := ground + Vector2(t * 0.38, -t * 0.12)
-			draw_set_transform(lie, -PI / 2.0, Vector2.ONE)
+			draw_set_transform(lie, -PI / 2.0 if not downed else -PI / 2.0 + 0.25, Vector2.ONE)
 			var tex0 := _sprite(p, "s")
 			if tex0:
 				var sz0 := t * 0.95
 				draw_texture_rect(tex0, Rect2(-sz0 / 2.0, -sz0 * 0.93, sz0, sz0), false, tint)
 			draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
-			var zt := fmod(float(Time.get_ticks_msec()) / 1000.0 + float(p.id) * 0.37, 2.0) / 2.0
-			var zp := c + Vector2(t * 0.1 + zt * t * 0.2, -t * (0.5 + zt * 0.5))
-			draw_string(ThemeDB.fallback_font, zp, "z", HORIZONTAL_ALIGNMENT_LEFT, -1, int(t * 0.3),
-				Color(0.85, 0.9, 1.0, 0.85 * (1.0 - zt)))
+			_draw_medical_marker(p, c + Vector2(0, -t * 0.55))
+			if p == hovered:
+				_draw_hover_ring(p, c)
 			continue
 		# Walk: a bouncy bob and a slight waddle, like the colony sims
 		var bob := absf(sin(p.walk_phase)) * t * 0.06 if p.moving else 0.0
@@ -942,19 +1221,12 @@ func _draw() -> void:
 			draw_circle(mk, t * 0.11, Color(0.8, 0.08, 0.06, 0.9))
 			draw_rect(Rect2(mk + Vector2(-t * 0.015, -t * 0.07), Vector2(t * 0.03, t * 0.08)), Color.WHITE)
 			draw_rect(Rect2(mk + Vector2(-t * 0.015, t * 0.03), Vector2(t * 0.03, t * 0.03)), Color.WHITE)
+		if not p.rogue:
+			_draw_medical_marker(p, c + Vector2(0, -t * 1.0))
+		if _jobs.has(p.id) and not p.moving:
+			_draw_work(p, c)
 		if p == hovered:
-			var rc: Color = Defs.ROLES[p.role]["color"]
-			var g2 := c + Vector2(0, t * 0.2)
-			draw_set_transform(g2, 0.0, Vector2(1.0, 0.45))
-			draw_arc(Vector2.ZERO, t * 0.42, 0, TAU, 40, Color(0, 0, 0, 0.55), 5.0)
-			draw_arc(Vector2.ZERO, t * 0.42, 0, TAU, 40, rc.lightened(0.2), 2.5)
-			draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
-			# Where they are heading
-			if not p.path.is_empty():
-				var pts := PackedVector2Array([c])
-				for q in p.path:
-					pts.append((Vector2(q) + Vector2(0.5, 0.5)) * t)
-				draw_polyline(pts, Color(rc.r, rc.g, rc.b, 0.45), 2.0)
+			_draw_hover_ring(p, c)
 	for sh: Dictionary in _shots:
 		if int(sh["level"]) != lvl:
 			continue
@@ -963,3 +1235,52 @@ func _draw() -> void:
 		var to := Vector2(sh["to"]) * t + Vector2(0, -t * 0.35)
 		draw_line(from, to, Color(1.0, 0.85, 0.4, 0.8 * a2), 2.0)
 		draw_circle(from + (to - from).normalized() * t * 0.3, t * 0.12 * a2, Color(1.0, 0.9, 0.5, 0.9 * a2))
+
+
+func _draw_hover_ring(p: Person, c: Vector2) -> void:
+	var t := float(Defs.TILE)
+	var rc: Color = Defs.ROLES[p.role]["color"]
+	var g2 := c + Vector2(0, t * 0.2)
+	draw_set_transform(g2, 0.0, Vector2(1.0, 0.45))
+	draw_arc(Vector2.ZERO, t * 0.42, 0, TAU, 40, Color(0, 0, 0, 0.55), 5.0)
+	draw_arc(Vector2.ZERO, t * 0.42, 0, TAU, 40, rc.lightened(0.2), 2.5)
+	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+	# Where they are heading
+	if not p.path.is_empty():
+		var pts := PackedVector2Array([c])
+		for q in p.path:
+			pts.append((Vector2(q) + Vector2(0.5, 0.5)) * t)
+		draw_polyline(pts, Color(rc.r, rc.g, rc.b, 0.45), 2.0)
+
+
+## A red cross over anyone who needs a doctor (pulsing when they're down or bleeding).
+func _draw_medical_marker(p: Person, at: Vector2) -> void:
+	if not Medical.needs_treatment(p):
+		return
+	var t := float(Defs.TILE)
+	var urgent := p.is_downed() or Medical.bleeding(p) > 0.0
+	var a := 0.65 + 0.35 * sin(Time.get_ticks_msec() / 160.0) if urgent else 0.85
+	var r := t * 0.12
+	draw_circle(at, r * 1.25, Color(0, 0, 0, 0.55 * a))
+	draw_circle(at, r, Color(0.95, 0.95, 0.92, a))
+	draw_rect(Rect2(at + Vector2(-r * 0.62, -r * 0.2), Vector2(r * 1.24, r * 0.4)), Color(0.85, 0.1, 0.08, a))
+	draw_rect(Rect2(at + Vector2(-r * 0.2, -r * 0.62), Vector2(r * 0.4, r * 1.24)), Color(0.85, 0.1, 0.08, a))
+
+
+## Sparks from an engineer's tools, a green cross over a doctor at work.
+func _draw_work(p: Person, c: Vector2) -> void:
+	var t := float(Defs.TILE)
+	var now := Time.get_ticks_msec() / 1000.0
+	var job: Dictionary = _jobs[p.id]
+	if job.get("type", "") == "repair":
+		var at := c + p.facing * t * 0.45 + Vector2(0, -t * 0.3)
+		for k in 5:
+			var ph := fmod(now * 3.1 + k * 0.21, 1.0)
+			var dir := Vector2.from_angle(k * 1.3 + now * 7.0)
+			draw_line(at + dir * ph * t * 0.25, at + dir * (ph * t * 0.25 + t * 0.07), Color(1.0, 0.9, 0.4, 1.0 - ph), 1.5)
+	else:
+		var at := c + Vector2(t * 0.3, -t * 0.95)
+		var a := 0.6 + 0.4 * sin(now * 4.0)
+		var r := t * 0.1
+		draw_rect(Rect2(at + Vector2(-r, -r * 0.33), Vector2(r * 2, r * 0.66)), Color(0.35, 0.9, 0.55, a))
+		draw_rect(Rect2(at + Vector2(-r * 0.33, -r), Vector2(r * 0.66, r * 2)), Color(0.35, 0.9, 0.55, a))

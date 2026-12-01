@@ -1,7 +1,7 @@
 class_name ResearchPanel
 extends PanelContainer
 ## Research window (T): SCP research (tests on anomalies) and facility research
-## (projects worked on by employees). Styled like a terminal dossier.
+## (a tree of projects researched over time). Styled like a terminal dossier.
 
 const BG := Color(0.02, 0.02, 0.02, 0.92)
 const LINE := Color(0.86, 0.86, 0.84, 0.55)
@@ -87,7 +87,7 @@ func _build_facility_tab() -> void:
 	var v := VBoxContainer.new()
 	v.name = "Facility Research"
 	v.add_theme_constant_override("separation", 10)
-	v.add_child(UiStyle.label("Employees working at desks, computers and filing cabinets produce research points.", 14,
+	v.add_child(UiStyle.label("Research tree. Each project unlocks the one to its right. Hover a project for details.", 14,
 		DIM, UiStyle.FONT_TYPE))
 	_projects = VBoxContainer.new()
 	_projects.add_theme_constant_override("separation", 10)
@@ -198,43 +198,73 @@ func _refresh_file() -> void:
 func _refresh_projects() -> void:
 	for c in _projects.get_children():
 		c.queue_free()
-	_projects.add_child(UiStyle.label("Output: %.1f points/s from %d employees" % [
-		research.project_rate(), research.game.staff.count(Defs.Role.EMPLOYEE) if research.game else 0], 14,
-		Color(0.95, 0.75, 0.3), UiStyle.FONT_TYPE))
-	for p: Dictionary in Research.PROJECTS:
-		var id: String = p["id"]
-		var row := HBoxContainer.new()
-		row.add_theme_constant_override("separation", 12)
-		var info := VBoxContainer.new()
-		info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		info.add_child(UiStyle.label(String(p["name"]).to_upper(), 16, WHITE, UiStyle.FONT_TYPE_BOLD))
-		info.add_child(UiStyle.label(String(p["desc"]), 13, DIM, UiStyle.FONT_TYPE))
+	# What's being researched now
+	var head := VBoxContainer.new()
+	if research.active_project != "":
+		var ap := research.project(research.active_project)
+		head.add_child(UiStyle.label("RESEARCHING: %s   %d s left" % [String(ap["name"]).to_upper(),
+			int(ceilf(research.project_time_left()))], 15, Color(0.95, 0.75, 0.3), UiStyle.FONT_TYPE_BOLD))
 		var bar := ProgressBar.new()
-		bar.max_value = float(p["cost"])
-		bar.value = float(research.project_points.get(id, 0.0)) if not research.is_done(id) else float(p["cost"])
+		bar.max_value = float(ap["time"])
+		bar.value = float(research.project_points.get(research.active_project, 0.0))
 		bar.show_percentage = false
 		bar.custom_minimum_size = Vector2(0, 8)
-		info.add_child(bar)
-		row.add_child(info)
-		var b := Button.new()
-		b.focus_mode = Control.FOCUS_NONE
-		b.custom_minimum_size.x = 200
-		var why := research.project_blocker(id)
-		if research.is_done(id):
-			b.text = "COMPLETED"
-			b.disabled = true
-		elif research.active_project == id:
-			b.text = "IN PROGRESS"
-			b.disabled = true
-		elif why != "":
-			b.text = "LOCKED"
-			b.disabled = true
-			b.tooltip_text = why
-			info.add_child(UiStyle.label(why, 12, Color(0.85, 0.35, 0.3), UiStyle.FONT_TYPE))
-		else:
-			b.text = "START  (%d pts)" % int(p["cost"])
-			b.pressed.connect(func() -> void:
-				research.start_project(id)
-				refresh())
-		row.add_child(b)
+		head.add_child(bar)
+	else:
+		head.add_child(UiStyle.label("Pick a project to research. It completes on its own over time; one at a time.",
+			14, Color(0.95, 0.75, 0.3), UiStyle.FONT_TYPE))
+	_projects.add_child(head)
+	# The tree: one row per branch, prerequisites to the left
+	for branch: String in Research.BRANCHES:
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 6)
+		var bl := UiStyle.label(branch.to_upper(), 13, DIM, UiStyle.FONT_TYPE_BOLD)
+		bl.custom_minimum_size.x = 118
+		bl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		row.add_child(bl)
+		var first := true
+		for p: Dictionary in Research.PROJECTS:
+			if p["branch"] != branch:
+				continue
+			if not first:
+				var arrow := UiStyle.label("->", 14, DIM, UiStyle.FONT_MONO)
+				arrow.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+				row.add_child(arrow)
+			first = false
+			row.add_child(_project_node(p))
 		_projects.add_child(row)
+
+
+## One node of the tree: name, time and state; click to start.
+func _project_node(p: Dictionary) -> Button:
+	var id: String = p["id"]
+	var b := Button.new()
+	b.focus_mode = Control.FOCUS_NONE
+	b.custom_minimum_size = Vector2(212, 50)
+	b.clip_text = true
+	var why := research.project_blocker(id)
+	var state := ""
+	var col := WHITE
+	if research.is_done(id):
+		state = "DONE"
+		col = Color(0.55, 0.85, 0.55)
+		b.disabled = true
+	elif research.active_project == id:
+		state = "%d s LEFT" % int(ceilf(research.project_time_left()))
+		col = Color(0.95, 0.75, 0.3)
+		b.disabled = true
+	elif why != "":
+		state = "LOCKED"
+		col = Color(0.5, 0.5, 0.48)
+		b.disabled = true
+	else:
+		state = "%d s" % int(p["time"])
+		b.pressed.connect(func() -> void:
+			research.start_project(id)
+			refresh())
+	b.text = "%s\n%s" % [String(p["name"]).to_upper(), state]
+	b.add_theme_color_override("font_color", col)
+	b.add_theme_color_override("font_disabled_color", col)
+	b.add_theme_font_size_override("font_size", 13)
+	b.tooltip_text = String(p["desc"]) + ("\n" + why if why != "" and not research.is_done(id) else "")
+	return b

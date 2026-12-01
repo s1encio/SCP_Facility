@@ -64,7 +64,7 @@ static func build_surface(game: Node2D) -> void:
 	_spine(game, Defs.Floor.TERRAZZO, WEST, EAST)
 	_b(game, T.ZONE, Defs.Zone.CORRIDOR, c + Vector2i(-1, 3), c + Vector2i(1, 16))
 	# North side: doors face the corridor
-	_row(game, [Modules.GENERATOR, Modules.GENERATOR, Modules.OFFICE, Modules.OFFICE, Modules.SECURITY,
+	_row(game, [Modules.GENERATOR, Modules.GENERATOR, Modules.WORKSHOP, Modules.OFFICE, Modules.SECURITY,
 		Modules.LAB, Modules.LAB, Modules.MEDICAL, Modules.BREAK_ROOM, Modules.QUARTERS], -30, true)
 	# South side, either side of the access road
 	_row(game, [Modules.QUARTERS, Modules.BREAK_ROOM, Modules.OFFICE, Modules.SECURITY], -30, false)
@@ -99,10 +99,10 @@ static func build_underground(game: Node2D) -> void:
 	_b(game, T.DOOR, Defs.Door.SECURITY, c + Vector2i(0, 1), c + Vector2i(0, 1))
 	# Light Containment
 	_row(game, [Modules.DCLASS_BLOCK, Modules.DCLASS_BLOCK, Modules.DCLASS, Modules.CONTAINMENT], -30, true)
-	_row(game, [Modules.LAB, Modules.BREAK_ROOM, Modules.QUARTERS, Modules.CONTAINMENT, GAP, Modules.GENERATOR], -30, false)
+	_row(game, [Modules.LAB, Modules.BREAK_ROOM, Modules.MEDICAL, Modules.CONTAINMENT, GAP, Modules.GENERATOR], -30, false)
 	# Heavy Containment
 	_row(game, [Modules.KETER, Modules.KETER, GAP, Modules.GENERATOR, GAP, Modules.CONTAINMENT], 2, true)
-	_row(game, [Modules.HUMANOID, Modules.CONTAINMENT, Modules.SECURITY, Modules.GENERATOR, Modules.QUARTERS], 2, false)
+	_row(game, [Modules.HUMANOID, Modules.CONTAINMENT, Modules.SECURITY, Modules.GENERATOR, Modules.WORKSHOP], 2, false)
 	_power_spine(game)
 
 
@@ -158,12 +158,12 @@ static func _module(game: Node2D, id: int, origin: Vector2i, rot: int) -> void:
 static func populate(game: Node2D) -> void:
 	var c := center(game)
 	var crew := [
-		[0, Defs.Role.RESEARCHER, -2], [0, Defs.Role.RESEARCHER, 6], [0, Defs.Role.EMPLOYEE, -16],
-		[0, Defs.Role.EMPLOYEE, -10], [0, Defs.Role.EMPLOYEE, 10], [0, Defs.Role.GUARD, -6], [0, Defs.Role.GUARD, 0],
+		[0, Defs.Role.RESEARCHER, -2], [0, Defs.Role.RESEARCHER, 6], [0, Defs.Role.ENGINEER, -16],
+		[0, Defs.Role.DOCTOR, -10], [0, Defs.Role.ENGINEER, 10], [0, Defs.Role.GUARD, -6], [0, Defs.Role.GUARD, 0],
 		[0, Defs.Role.GUARD, 20], [0, Defs.Role.JANITOR, -20], [0, Defs.Role.JANITOR, 16],
 		[1, Defs.Role.RESEARCHER, -26], [1, Defs.Role.RESEARCHER, 8], [1, Defs.Role.RESEARCHER, 14],
 		[1, Defs.Role.GUARD, -4], [1, Defs.Role.GUARD, 4], [1, Defs.Role.GUARD, 18], [1, Defs.Role.GUARD, -18],
-		[1, Defs.Role.JANITOR, -12], [1, Defs.Role.JANITOR, 22], [1, Defs.Role.EMPLOYEE, -22]]
+		[1, Defs.Role.JANITOR, -12], [1, Defs.Role.DOCTOR, -22], [1, Defs.Role.ENGINEER, 22]]
 	for cr: Array in crew:
 		game.staff.spawn(cr[1], cr[0], c + Vector2i(cr[2], 1))
 	var f: Facility = game.levels[1]

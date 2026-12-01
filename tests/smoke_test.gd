@@ -419,9 +419,9 @@ func _run(game: Node2D) -> void:
 	check(guard != null and dboy != null and doc != null, "spawned a guard, a D-class and a researcher")
 	check(st.spawn(Defs.Role.JANITOR, 0, Vector2i(11, 13)) != null, "spawning on a wall moves to the nearest free tile")
 	check(st.count() == 4 and st.count(Defs.Role.JANITOR) == 1, "counts by role")
-	var clerk := st.spawn(Defs.Role.EMPLOYEE, 0, Vector2i(28, 22))
-	check(clerk != null and clerk.name.length() > 3, "spawned an employee (%s)" % (clerk.name if clerk else ""))
-	check(st.find_path(clerk, Vector2i(22, 25)).is_empty(), "employees cannot open heavy security doors")
+	var clerk := st.spawn(Defs.Role.JANITOR, 0, Vector2i(28, 22))
+	check(clerk != null and clerk.name.length() > 3, "spawned a janitor (%s)" % (clerk.name if clerk else ""))
+	check(st.find_path(clerk, Vector2i(22, 25)).is_empty(), "janitors cannot open heavy security doors")
 	st.remove(clerk)
 	# Doors have no power yet: nobody gets through
 	check(st.find_path(guard, Vector2i(22, 25)).is_empty(), "unpowered door blocks even guards")
@@ -494,9 +494,11 @@ func _run(game: Node2D) -> void:
 		rs._process(1.0)
 	check(rs.display_name(0).begins_with("SCP-"), "two tests reveal the designation (%s)" % rs.display_name(0))
 	check(rs.project_blocker("box106") != "" or rs.documented("106"), "SCP-106 box locked until 106 is documented")
-	st.spawn(Defs.Role.EMPLOYEE, 0, Vector2i(16, 21))
-	check(rs.start_project("generators"), "generator project started")
-	rs.project_points["generators"] = 119.9
+	check(rs.project_blocker("megagen") != "", "mega generator needs the generator project first")
+	check(rs.start_project("generators"), "generator project started (no staff needed)")
+	rs._process(1.0)
+	check(float(rs.project_points["generators"]) > 0.0 and rs.project_time_left() < 60.0, "research progresses on its own")
+	rs.project_points["generators"] = 59.9
 	rs._process(1.0)
 	check(rs.is_done("generators") and Defs.generator_output() == 60, "high-output generators give 60 power")
 	var rsave := rs.to_dict()
@@ -565,27 +567,39 @@ func _run(game: Node2D) -> void:
 	check(game.hire(Defs.Role.GUARD) == null, "can't hire without funds")
 	st.reset()
 
-	print("Needs: hunger, sleep, night:")
+	print("Medical:")
 	st.reset()
-	var np: Person = Person.make(900, Defs.Role.EMPLOYEE, 0, Vector2i(1, 1), RandomNumberGenerator.new())
-	np.hunger = 1.0
-	np.energy = 1.0
-	st._update_needs(np, Defs.DAY_SECONDS / 3.0)
-	check(np.hunger < 0.5 and np.hunger > 0.0, "hunger drops over the day (%.2f)" % np.hunger)
-	check(np.energy < 1.0 and np.energy > 0.5, "energy drops over the day (%.2f)" % np.energy)
-	np.hunger = 0.05
-	np.energy = 0.05
-	check(np.efficiency() < 0.3, "starving, exhausted staff work slowly")
-	np.activity = "Having a meal"
-	st._update_needs(np, 20.0)
-	check(np.hunger > 0.9, "eating fills them up")
-	np.activity = "Sleeping"
-	st._update_needs(np, 40.0)
-	check(np.energy > 0.9, "sleeping restores energy")
-	var ndc: Person = Person.make(901, Defs.Role.DCLASS, 0, Vector2i(1, 1), RandomNumberGenerator.new())
-	ndc.hunger = 0.5
-	st._update_needs(ndc, 100.0)
-	check(ndc.hunger == 0.5, "D-Class are fed by the Foundation")
+	var mrng := RandomNumberGenerator.new()
+	mrng.seed = 7
+	var mp: Person = Person.make(900, Defs.Role.GUARD, 0, Vector2i(1, 1), mrng)
+	check(Medical.moving(mp) == 1.0 and Medical.manipulation(mp) == 1.0 and Medical.condition(mp) == "Healthy", "healthy guard")
+	Medical.injure(mp, "l_femur", "fracture", 0.7, mrng)
+	check(Medical.moving(mp) < 0.6, "broken leg slows them down (%.2f)" % Medical.moving(mp))
+	Medical.injure(mp, "r_forearm", "fracture", 0.7, mrng)
+	check(Medical.manipulation(mp) < 0.7, "broken arm weakens their hands (%.2f)" % Medical.manipulation(mp))
+	check(st._accuracy(mp, 0.7) < 0.6, "and spoils their aim")
+	check(Medical.needs_treatment(mp), "needs a doctor")
+	Medical.tick(mp, 600.0, false, mrng)
+	check(not Medical.has_fracture(mp, "l_femur").is_empty(), "untreated fractures don't heal")
+	for inj: Dictionary in mp.injuries:
+		Medical.treat(inj, false)
+	var mv_set := Medical.moving(mp)
+	check(mv_set > 0.4 and not Medical.needs_treatment(mp), "a set bone works better (%.2f)" % mv_set)
+	Medical.tick(mp, 500.0, true, mrng)
+	check(mp.injuries.is_empty() and Medical.moving(mp) > 0.95, "treated fractures heal, faster in a medical bed")
+	var bl: Person = Person.make(901, Defs.Role.RESEARCHER, 0, Vector2i(1, 1), mrng)
+	Medical.injure(bl, "ribs", "gunshot", 0.9, mrng)
+	check(Medical.bleeding(bl) > 0.0, "gunshot wounds bleed")
+	var died := false
+	for k in 120:
+		if Medical.tick(bl, 1.0, false, mrng):
+			died = true
+			break
+	check(died or bl.is_downed(), "bleeding out leaves them down or dead (blood %.2f)" % bl.blood)
+	var dd := bl.to_dict()
+	var bl2 := Person.from_dict(dd)
+	check(bl2.injuries.size() == bl.injuries.size() and is_equal_approx(bl2.blood, bl.blood), "injuries saved and loaded")
+	check(XRayView.spot("l_femur").x > 150.0 and XRayView.spot("r_femur").x < 150.0, "x-ray is drawn front-on (patient's left on the right)")
 	game.day_time = 23.0 / 24.0
 	check(game.is_night() and game.daylight() < 0.5, "night time")
 	game.day_time = 12.0 / 24.0
@@ -671,24 +685,17 @@ func _example_site() -> void:
 	check(g.staff.walkable(f0, dc, Defs.Role.RESEARCHER), "lockdown lifted")
 
 	print("New anomalies:")
-	g.research.held = [{"idx": idx_of.call("682"), "known": []}, {"idx": idx_of.call("529"), "known": []}]
+	g.research.held = [{"idx": idx_of.call("049"), "known": []}, {"idx": idx_of.call("529"), "known": []}]
 	cont.entities.clear()
 	cont.sync()
-	check(cont.entities[0]["state"] == "contained" and cont.entities[1]["state"] == "contained", "682 and 529 contained")
+	check(cont.entities[0]["state"] == "contained" and cont.entities[1]["state"] == "contained", "049 and 529 contained")
 	check(not cont.start_breach(1), "529 never breaches")
-	check(cont.start_breach(0), "682 breaches")
-	cont.damage(cont.entities[0], 20)
-	var hp0 := int(cont.entities[0]["hp"])
-	for i in 200:
-		cont._update_breach(cont.entities[0], 0.05)
-	check(int(cont.entities[0]["hp"]) > hp0 or cont.entities[0]["state"] != "breach", "682 heals while loose (%d -> %d)" % [hp0, int(cont.entities[0]["hp"])])
-	var shots := 0
-	while cont.entities[0]["state"] == "breach" and shots < 200:
-		cont.damage(cont.entities[0], 2)
-		shots += 1
-	check(cont.entities[0]["state"] == "contained", "sustained fire drives 682 back (%d shots)" % shots)
-	check(ResourceLoader.exists("res://assets/anomalies/682.png") and ResourceLoader.exists("res://assets/anomalies/529.png"),
-		"682 and 529 sprites exist")
+	check(ResourceLoader.exists("res://assets/anomalies/529.png") and not ResourceLoader.exists("res://assets/anomalies/682.png"),
+		"529 sprite exists, 682 is gone")
+	var ids: Array = []
+	for a: Dictionary in Research.ANOMALIES:
+		ids.append(a["id"])
+	check(not ids.has("682"), "SCP-682 removed from the game")
 
 	print("O5 directives:")
 	var dirs: Directives = g.directives
@@ -707,9 +714,101 @@ func _example_site() -> void:
 	dirs.on_day_end()
 	check(dirs.clean_days == 0, "a death resets the clean streak")
 	check(not dirs.done.is_empty() and g.money > m1, "directives pay out when met (+%s)" % (g.money - m1))
-	var dd := dirs.to_dict()
-	dirs.load_dict(dd)
-	check(dirs.done.size() == (dd["done"] as Array).size(), "directives save and load")
+	var ddict := dirs.to_dict()
+	dirs.load_dict(ddict)
+	check(dirs.done.size() == (ddict["done"] as Array).size(), "directives save and load")
+
+	print("Malfunctions and engineers:")
+	var mt: Maintenance = g.maintenance
+	var eng: Person = null
+	for p: Person in g.staff.people:
+		if p.role == Defs.Role.ENGINEER and p.level == 0:
+			eng = p
+	check(eng != null, "the example site has an engineer on the surface")
+	# The nearest door to the engineer jams
+	var fl0: Facility = g.levels[0]
+	var jd := -1
+	var jdd := INF
+	for i in fl0.doors.size():
+		if fl0.doors[i] != 0 and fl0.doors[i] != Defs.Door.CONTAINMENT:
+			var dc2 := Vector2i(i % fl0.width, i / fl0.width)
+			if dc2.distance_to(eng.cell()) < jdd:
+				jdd = dc2.distance_to(eng.cell())
+				jd = i
+	check(mt.break_device(0, jd, "door"), "a door jams")
+	var jc := Vector2i(jd % fl0.width, jd / fl0.width)
+	check(not g.staff.walkable(fl0, jc, Defs.Role.GUARD), "nobody gets through a jammed door")
+	check(mt.jobs().size() == 1, "repair job listed")
+	var steps2 := 0
+	while mt.is_broken(0, jd) and steps2 < 2500:
+		g.staff._process(0.1)
+		mt._process(0.1)
+		steps2 += 1
+	check(not mt.is_broken(0, jd), "an engineer repaired the door (%.0f s)" % (steps2 * 0.1))
+	check(g.staff.walkable(fl0, jc, Defs.Role.GUARD), "door works again")
+	var sup0 := int(PowerGrid.last_summary.get("supply", 0))
+	var gen_i := -1
+	for i in fl0.objects.size():
+		if Defs.is_gen_anchor(int(fl0.objects[i])):
+			gen_i = i
+			break
+	mt.break_device(0, gen_i, "generator")
+	check(int(PowerGrid.last_summary.get("supply", 0)) < sup0, "a broken generator produces nothing")
+	mt.repair(0, gen_i)
+	check(int(PowerGrid.last_summary.get("supply", 0)) == sup0, "repaired generator back on")
+	var msave := mt.to_dict()
+	mt.load_dict(msave)
+	check(mt.count() == 0, "maintenance saves and loads")
+
+	print("Doctors:")
+	var patient: Person = null
+	var docs := 0
+	for p: Person in g.staff.people:
+		if p.role == Defs.Role.DOCTOR and p.level == 0:
+			docs += 1
+		if patient == null and p.role == Defs.Role.RESEARCHER and p.level == 0:
+			patient = p
+	check(docs >= 1 and patient != null, "a doctor and a researcher on the surface")
+	var hrng := RandomNumberGenerator.new()
+	hrng.seed = 3
+	Medical.injure(patient, "l_femur", "fracture", 0.6, hrng)
+	Medical.injure(patient, "r_humerus", "laceration", 0.5, hrng)
+	var steps3 := 0
+	while Medical.needs_treatment(patient) and g.staff.people.has(patient) and steps3 < 3000:
+		g.staff._process(0.1)
+		steps3 += 1
+	check(g.staff.people.has(patient) and not Medical.needs_treatment(patient), "a doctor treated the researcher (%.0f s)" % (steps3 * 0.1))
+	check(not Medical.has_fracture(patient, "l_femur").is_empty() and Medical.has_fracture(patient, "l_femur")["treated"],
+		"the broken leg was set")
+	var dpat: Person = g.staff.random_of(Defs.Role.DCLASS)
+	Medical.injure(dpat, "ribs", "bruise", 0.9, hrng)
+	g.treat_dclass = false
+	check(not g.staff._treatable(dpat), "D-Class not treated when switched off")
+	g.treat_dclass = true
+	check(g.staff._treatable(dpat), "D-Class treated when allowed")
+	dpat.injuries.clear()
+	var fresh: Person = g.staff.random_of(Defs.Role.GUARD)
+	fresh.blood = 0.3
+	check(fresh.is_downed() or Medical.consciousness(fresh) < 0.5, "heavy blood loss knocks them out")
+	fresh.blood = 1.0
+	g.medical_panel.show_person(patient)
+	check(g.medical_panel.visible and g.medical_panel._xray.person == patient, "medical file opens with the x-ray")
+	g.medical_panel.visible = false
+
+	print("Mega generator:")
+	check(g._raw_subtype_options(g.Tool.POWER).filter(func(o: Dictionary) -> bool: return int(o["id"]) == Defs.PowerTool.MEGA_GENERATOR).is_empty(),
+		"mega generator locked before research")
+	g.research.done.append("generators")
+	g.research.done.append("megagen")
+	g.research.reapply()
+	check(not g._raw_subtype_options(g.Tool.POWER).filter(func(o: Dictionary) -> bool: return int(o["id"]) == Defs.PowerTool.MEGA_GENERATOR).is_empty(),
+		"mega generator unlocked by research")
+	check(Defs.gen_output(Defs.Obj.MEGA_GEN) == 3 * Defs.gen_output(Defs.Obj.GENERATOR), "mega generator gives three times the power")
+	var mplan: Dictionary = g._plan_generator(ExampleSite.center(g) + Vector2i(-34, 22), Defs.Obj.MEGA_GEN)
+	check((mplan["changes"] as Array).size() == 9 or (mplan["blocked"] as Array).size() > 0, "mega generator is 3x3")
+	g.research.done.erase("generators")
+	g.research.done.erase("megagen")
+	g.research.reapply()
 
 	print("Site events:")
 	var ev: SiteEvents = g.events
@@ -729,33 +828,57 @@ func _example_site() -> void:
 	check(rogue1 >= rogue0 + 2, "riot: D-Class go rogue (%d)" % (rogue1 - rogue0))
 	for p: Person in g.staff.people:
 		p.rogue = false
-	var m2: int = g.money
-	ev.start("inspection")
-	ev.running[0]["left"] = 0.01
-	ev._process(1.0)
-	check(g.money >= m2 + SiteEvents.INSPECTION_BONUS and dirs.inspections == 1, "clean inspection pays a bonus")
-	m2 = g.money
-	ev.start("inspection")
-	cont.start_breach(0)
-	check(g.money == m2 - SiteEvents.INSPECTION_FINE, "a breach during an inspection is fined")
-	cont.recontain(0, false)
-	ev.running.clear()
 	var n0: int = g.staff.count()
 	ev.start("transfer")
 	check(g.staff.count() == n0 + 1, "staff transfer arrives")
-	m2 = g.money
+	var m2: int = g.money
 	ev.start("surplus")
 	check(g.money > m2, "budget surplus paid")
-	ev.start("food")
-	var hungry := 0
-	for p: Person in g.staff.people:
-		if p.role != Defs.Role.DCLASS and p.hunger < 0.25:
-			hungry += 1
-	check(hungry >= 3, "cafeteria incident makes staff hungry (%d)" % hungry)
-	check(not ev.possible().is_empty(), "events possible on the example site")
+	check(not SiteEvents.EVENTS.has("food"), "no cafeteria event any more")
 	var ed := ev.to_dict()
 	ev.load_dict(ed)
 	check(ev.next == float(ed["next"]), "events save and load")
+
+	print("Ethics Committee:")
+	var visit: EthicsVisit = g.ethics
+	g.day = 3
+	m2 = g.money
+	ev.start("ethics")
+	check(visit.active() and visit.pad.x >= 0, "helicopter found somewhere to land")
+	var steps4 := 0
+	while visit.stage == "inbound" and steps4 < 200:
+		visit._process(0.1)
+		steps4 += 1
+	check(visit.members.size() == 3 and g.staff.count() == n0 + 1, "three inspectors got out (not counted as staff)")
+	var levels_seen := {}
+	var passed := [false]
+	visit.finished.connect(func(ok: bool) -> void: passed[0] = ok)
+	steps4 = 0
+	while visit.active() and steps4 < 5000:
+		g.staff._process(0.1)
+		visit._process(0.1)
+		for p: Person in visit.members:
+			levels_seen[p.level] = true
+		steps4 += 1
+	check(not visit.active(), "the visit finished (%.0f s)" % (steps4 * 0.1))
+	check(levels_seen.size() >= 2, "they went down the lift to the sublevel")
+	check(g.staff.people.filter(func(p: Person) -> bool: return p.visitor).is_empty(), "they flew off again")
+	check(g.money != m2, "the report paid a bonus or a fine (%+d, concerns: %s)" % [g.money - m2, ", ".join(visit.concerns)])
+	# A breach during the visit fails it
+	ev.start("ethics")
+	steps4 = 0
+	while visit.stage == "inbound" and steps4 < 200:
+		visit._process(0.1)
+		steps4 += 1
+	cont.start_breach(0)
+	check(visit.failed_reason != "", "a breach ends the visit")
+	cont.recontain(0, false)
+	steps4 = 0
+	while visit.active() and steps4 < 3000:
+		g.staff._process(0.1)
+		visit._process(0.1)
+		steps4 += 1
+	check(not visit.active(), "they leave after a failed visit")
 	g.queue_free()
 	await process_frame
 

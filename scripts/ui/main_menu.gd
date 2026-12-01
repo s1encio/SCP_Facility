@@ -11,7 +11,7 @@ var _page := "main"
 
 
 ## Pictures for the right side of the menu (rendered by tools/gen_menu_art.py).
-const ART := ["173", "106", "096", "049", "682"]
+const ART := ["173", "106", "096", "049"]
 
 var _art: TextureRect
 var _flicker := 0.0

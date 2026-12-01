@@ -26,26 +26,26 @@ var rogue := false                ## D-Class trying to escape; guards shoot on s
 var hp := 2
 var shoot_cd := 0.0
 var scan_t := 0.0
-var hunger := 1.0                 ## 1 = fed, 0 = starving
-var energy := 1.0                 ## 1 = rested, 0 = exhausted
+## Medical state (see Medical): injuries [{part, kind, sev, treated, bleed}], blood 0-1.
+var injuries: Array = []
+var blood := 1.0
+var melee_cd := 0.0
+## Visitors (Ethics Committee): not staff, not paid, leave on their own.
+var visitor := false
 
 
-## How well they work: hungry or exhausted staff are slower at everything.
+## How well they work at their job (repairs, treatment, tests): arms and consciousness.
 func efficiency() -> float:
-	var e := 1.0
-	if hunger < 0.12:
-		e *= 0.5
-	elif hunger < Defs.HUNGRY:
-		e *= 0.85
-	if energy < 0.1:
-		e *= 0.45
-	elif energy < Defs.TIRED:
-		e *= 0.8
-	return e
+	return lerpf(0.25, 1.0, Medical.manipulation(self))
 
 
+func is_downed() -> bool:
+	return not injuries.is_empty() and Medical.is_downed(self)
+
+
+## Lying in a medical bed, recovering.
 func is_resting() -> bool:
-	return activity in ["Sleeping", "Napping on the sofa", "Sleeping on the cot"]
+	return activity == "Recovering in bed" or activity == "Waiting for a doctor in bed"
 
 
 func cell() -> Vector2i:
@@ -61,8 +61,6 @@ static func make(p_id: int, p_role: int, p_level: int, at: Vector2i, rng: Random
 	p.pos = Vector2(at) + Vector2(0.5, 0.5)
 	p.facing = Vector2.DOWN.rotated(rng.randf() * TAU)
 	p.wait = rng.randf_range(0.2, 1.5)
-	p.hunger = rng.randf_range(0.6, 1.0)
-	p.energy = rng.randf_range(0.65, 1.0)
 	var last: String = LAST[rng.randi() % LAST.size()]
 	match p_role:
 		Defs.Role.DCLASS:
@@ -71,8 +69,10 @@ static func make(p_id: int, p_role: int, p_level: int, at: Vector2i, rng: Random
 			p.name = "Dr. %s" % last
 		Defs.Role.GUARD:
 			p.name = "Officer %s" % last
-		Defs.Role.EMPLOYEE:
-			p.name = "%s. %s" % [String(FIRST[rng.randi() % FIRST.size()]).left(1), last]
+		Defs.Role.DOCTOR:
+			p.name = "Dr. %s" % last
+		Defs.Role.ENGINEER:
+			p.name = "Eng. %s" % last
 		_:
 			p.name = "%s %s" % [FIRST[rng.randi() % FIRST.size()], last]
 	return p
@@ -81,7 +81,7 @@ static func make(p_id: int, p_role: int, p_level: int, at: Vector2i, rng: Random
 func to_dict() -> Dictionary:
 	return {"id": id, "role": role, "variant": variant, "name": name, "level": level,
 		"x": pos.x, "y": pos.y, "fx": facing.x, "fy": facing.y, "rogue": rogue,
-		"hunger": hunger, "energy": energy}
+		"injuries": injuries.duplicate(true), "blood": blood, "visitor": visitor}
 
 
 static func from_dict(d: Dictionary) -> Person:
@@ -94,8 +94,13 @@ static func from_dict(d: Dictionary) -> Person:
 	p.pos = Vector2(float(d.get("x", 0.5)), float(d.get("y", 0.5)))
 	p.facing = Vector2(float(d.get("fx", 0.0)), float(d.get("fy", 1.0))).normalized()
 	p.rogue = bool(d.get("rogue", false))
-	p.hunger = float(d.get("hunger", 1.0))
-	p.energy = float(d.get("energy", 1.0))
+	p.blood = float(d.get("blood", 1.0))
+	p.visitor = bool(d.get("visitor", false))
+	for inj: Dictionary in d.get("injuries", []):
+		if Medical.PARTS.has(String(inj.get("part", ""))) and Medical.KINDS.has(String(inj.get("kind", ""))):
+			p.injuries.append({"part": String(inj["part"]), "kind": String(inj["kind"]), "sev": float(inj.get("sev", 0.5)),
+				"treated": bool(inj.get("treated", false)), "bleed": float(inj.get("bleed", 0.0)),
+				"surgery": bool(inj.get("surgery", false))})
 	if p.facing == Vector2.ZERO:
 		p.facing = Vector2.DOWN
 	return p

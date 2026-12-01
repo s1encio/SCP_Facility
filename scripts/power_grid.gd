@@ -13,6 +13,8 @@ const DIRS: Array[Vector2i] = [Vector2i.LEFT, Vector2i.RIGHT, Vector2i.UP, Vecto
 
 ## Summary of the last computation: {"supply", "demand", "networks", "unpowered", "overloaded"}
 static var last_summary := {}
+## Broken generators and lamps (Maintenance): level * width * height + index -> true.
+static var broken := {}
 
 
 static func compute(levels: Array) -> Dictionary:
@@ -55,16 +57,17 @@ static func compute(levels: Array) -> Dictionary:
 	for li in count:
 		var f: Facility = levels[li]
 		for i in n:
-			if f.objects[i] != Defs.Obj.GENERATOR:
+			var obj := int(f.objects[i])
+			if not Defs.is_gen_anchor(obj) or broken.has(li * n + i):
 				continue
-			var a := Vector2i(i % w, i / w)
+			var gs := Defs.gen_size(obj)
 			var tiles: Array[int] = []
-			for dy in Defs.GENERATOR_SIZE:
-				for dx in Defs.GENERATOR_SIZE:
+			for dy in gs:
+				for dx in gs:
 					tiles.append(i + dy * w + dx)
 			var root := _touching_root(parent, levels, li, tiles, w, h, n, true)
 			if root >= 0:
-				_net(nets, root)["supply"] += Defs.generator_output()
+				_net(nets, root)["supply"] += Defs.gen_output(obj)
 
 	# --- Devices: [{"tiles": [[level, index], ...], "demand": int, "root": int}]
 	var devices: Array[Dictionary] = []
@@ -88,7 +91,7 @@ static func compute(levels: Array) -> Dictionary:
 					devices.append({"tiles": group, "demand": int(Defs.DOORS[door]["power"])})
 				else:
 					devices.append({"tiles": [[li, i]], "demand": int(Defs.DOORS[door]["power"])})
-			if f.objects[i] == Defs.Obj.LAMP or f.objects[i] == Defs.Obj.WALL_LAMP:
+			if (f.objects[i] == Defs.Obj.LAMP or f.objects[i] == Defs.Obj.WALL_LAMP) and not broken.has(li * n + i):
 				devices.append({"tiles": [[li, i]], "demand": Defs.LAMP_POWER})
 			var fv := int(f.furniture[i])
 			if fv != 0 and fv != Defs.FURN_PART:

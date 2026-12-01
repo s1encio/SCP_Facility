@@ -92,6 +92,7 @@ You lay floors, raise walls, install doors and zone rooms, then keep the site ru
 | `G` | Toggle grid |
 | `T` | Open/close the Research window |
 | `O` | Open/close the O5 Directives (goals, rewards, site events) |
+| `M` | Open/close the Medical window (patients, X-ray); click anyone on the map for their medical file |
 | `P` | Open/close the Personnel office (hire / dismiss staff) |
 | `Space` | Pause / resume the simulation (building still works while paused) |
 | `+` / `-` | Simulation speed: normal, fast, fastest |
@@ -99,17 +100,33 @@ You lay floors, raise walls, install doors and zone rooms, then keep the site ru
 | `F3` | Show/hide the debug panel (when Debug mode is on in Settings) |
 | `F5` | Save (in game) |
 
-## Current features (v0.9)
+## Current features (v0.10)
 
-**New in v0.9: directives, site events, two new anomalies**
+**New in v0.10: medicine, engineers, malfunctions, Ethics Committee**
+- **Medical system**: everyone has a skeleton and organs. Injuries sit on a body part: fractures, gunshot wounds, cuts, bruises, burns, internal organ damage
+  - A broken leg makes them slow, a broken arm ruins a guard's aim and weakens a D-Class's punches; pain, blood loss and brain or heart damage knock people out; too little blood, or a destroyed heart or brain, kills
+  - Gunshots bleed and can break the bone or hit an organ behind it; untreated fractures never heal
+  - **Medical window** (`M`, the MEDICAL button, or click anyone on the map): an X-ray of the patient with the bones and organs, cracks shown in broken bones (out of line until set, splinted after), damaged organs glowing red, wounds marked and numbered; blood, consciousness, moving, arms and pain bars and what they mean for the job; a list of everyone who is hurt
+  - Fights: guards shoot escaping D-Class (and use the baton up close); rogue D-Class punch staff; a wounded escapee who can't run gives up; SCP-106 maims rather than always kills; slamming doors and generator repairs can hurt people too
+- **Doctors** (new role): walk to the wounded, stop the bleeding, set and splint bones, dress wounds; patients then recover in a Medical Bay bed (three times as fast). Whether they also treat D-Class is a switch in the Medical window
+  - Medical furniture: Medical Supply Cabinet (Medical Bays need one), **X-Ray Scanner** (doctors in that bay treat twice as fast) and **Operating Table** (organs only heal properly after surgery), both unlocked by research
+- **Malfunctions and Engineers** (new role): doors jam shut, generators break down and lights blow. Broken things spark and show a warning sign; engineers walk over and repair them. Jammed cell doors make breaches much more likely. New **Engineering Workshop** room and module, Workbench and Tool Rack
+- **Mega Generator** (unlocked by research): a 3x3 gas turbine plant with three times the output of a diesel generator, two spinning radiator fans and two smoking stacks
+- **Research tree**: facility research no longer needs staff: click a project and it finishes on its own after a while. Six branches (Power, Engineering, Security, Medical, Facilities, Containment), each project unlocking the next: High-Output Generators -> Mega Generator -> Surge Protection, Maintenance Schedules -> Power Tool Kits -> Sealed Door Servos, Cameras -> Marksman Training, Field Medicine -> Diagnostic Imaging -> Trauma Surgery, ...
+- **Ethics Committee visit** (replaces the O5 inspection): a helicopter lands on open ground, three committee members walk the site (down the lift to the sublevels too), noting concerns such as D-Class cells without toilets, wounded nobody is treating, filthy floors or broken rooms, then fly off and report: bonus or fine. A breach or a death while they're there ends the visit with a fine
+- **Removed**: hunger, tiredness and the cafeteria event; the Employee role (Engineers and Doctors instead); SCP-682
+- Hired D-Class are now delivered to D-Class cells (containment cells only if there are none); an anomaly no longer disappears when its cell loses power, it gets restless instead
+
+**v0.9**
+
+
+**Directives, site events, new anomalies**
 - **O5 Directives** (`O` or the O5 button): goals from the O5 Council, three open at a time, each paid out when met: open your first rooms, receive and document anomalies, hire security, finish a research project, pass an inspection, drive a breach back with your own guards, keep a clean record for three days, fully document a Keter... Later directives stay classified until earlier ones are done. 14 in all, $2,000 to $15,000 each
 - **Site events**, a few times a day:
   - *Power fluctuation*: generators run at half output for 45 s; overloaded networks go dark, and unpowered cell doors make breaches far more likely
   - *D-Class unrest*: several D-Class rush the guards and try to escape at once
-  - *O5 inspection*: an inspector is on site for 75 s. No breach and no deaths: a $3,500 bonus. Otherwise a $2,500 fine
-  - *Budget surplus*, *staff transfer* (a free Researcher or Guard), and a *cafeteria incident* that sends everyone for food at once
+  - *Budget surplus* and *staff transfer* (a free Researcher, Guard, Engineer or Doctor); *Ethics Committee visit* (see v0.10)
   - Running events show in the Directives window; new sounds for good news and warnings
-- **SCP-682** (Keter): a huge scarred reptile. It smashes through doors, heals while it fights, and takes a lot of sustained fire to drive back. New menu and loading art
 - **SCP-529 "Josie the Half-Cat"** (Safe): a grey tabby whose back half simply isn't there. Wanders its pen
 - Model sheet and lineup tools: `tools/make_sheet.py`, `tools/make_lineup.py`
 
@@ -132,7 +149,7 @@ You lay floors, raise walls, install doors and zone rooms, then keep the site ru
 
 **v0.6**
 
-**New in v0.6: needs, sleep and night**
+**v0.6: night** (hunger and sleep were removed again in v0.10)
 - Staff get **hungry** and **tired** over the day. Hungry staff go to a vending machine or a table to eat; tired staff go to bed in **Staff Quarters** (new room: needs cots), or nap on a sofa if there is none. D-Class have their meals brought to the cell and sleep on their cot at night
 - Hungry or exhausted staff work slower and walk slower; sleeping researchers don't run tests and sleeping employees don't research. Hover someone for their hunger, energy and work rate; Site Status shows how many are resting, hungry or exhausted
 - **Day and night** on the surface: it gets dark and blue from dusk (about 21:00) to dawn (about 06:00); lamps keep their areas lit. At night staff turn in earlier
@@ -171,7 +188,7 @@ You lay floors, raise walls, install doors and zone rooms, then keep the site ru
 - **Example Site** in the main menu: a ready-made, two-level, powered and furnished site in the Swiss Alps with a starting crew, D-Class below and anomalies waiting to be researched
 - **Day clock and simulation speed**: the top bar shows the day and time; pause (`Space`), normal, fast and fastest (`+`/`-` or the buttons). People, research and the clock all follow the speed; building is always allowed
 - **Budget**: at midnight the Foundation pays a grant ($1,500 base, +$120 per operational room, +$250 per anomaly held, +$900 per fully documented anomaly) and the site pays its wages. The day's report shows in the message line and the Personnel office. Negative funds draw the O5 Council's attention
-- **Personnel office** (`P` or STAFF): hire and dismiss D-Class, Researchers, Janitors, Security Guards and Employees, each with a hiring fee and a daily wage. New staff arrive by the surface personnel lift (or the nearest floor); D-Class are delivered to a containment cell, preferring one with a cot
+- **Personnel office** (`P` or STAFF): hire and dismiss D-Class, Researchers, Janitors, Security Guards, Engineers and Doctors, each with a hiring fee and a daily wage. New staff arrive by the surface personnel lift (or the nearest floor); D-Class are delivered to a containment cell, preferring one with a cot
 
 **Look and feel**
 - Bleak terminal-style menus: bone-white text on near-black, warning red, hazard stripes
@@ -215,7 +232,8 @@ Obstacles block building until you clear them with **Erase → Clear** ($40 per 
 - **D-Class**: stay in their D-Class cell (pacing, lying on the cot, using the toilet). They can't open any door
 - **Researchers**: work at lab benches, computers and desks in labs and offices, and take breaks at vending machines and water coolers. Open standard, keycard and containment doors
 - **Janitors**: wander the facility mopping floors (the wet patches dry after a while). Open standard and keycard doors
-- **Employees**: office staff in business casual with an ID lanyard. Do paperwork at desks, computers and filing cabinets in offices, take breaks on sofas and at snack machines. Open standard and keycard doors
+- **Engineers**: navy coveralls, hi-vis vest, yellow hard hat and a tool belt. Repair broken doors, generators and lights; wait in the Engineering Workshop
+- **Doctors**: scrubs, stethoscope, surgical cap or mask. Treat the wounded and send them to a Medical Bay bed to recover
 - **Security Guards**: patrol between doors and man control consoles in security posts. Open every door
 - Everyone finds their own way around walls and furniture. Doors only open when powered, and slide open as people walk through
 - Hover over someone (Inspect tool) for their personnel file: name, role, current activity and door access
@@ -224,7 +242,7 @@ Obstacles block building until you clear them with **Erase → Clear** ($40 per 
 - **Security Guards** shoot rogue D-Class on sight (line of sight, about 8 tiles) and sprint after ones they can't see
 - **D-Class** occasionally go rogue: they force standard, keycard and security doors and run for the edge of the map. A red marker shows who
 - **Janitors** clean the floors: tiles get dirty where people walk (faster in D-Class cells) and janitors go for the dirtiest spots nearby
-- **Employees** produce points for facility research while working
+- Facility research runs on its own once started (see v0.10)
 
 **Research** (`T` or the RESEARCH button)
 - **SCP Research**: every operational Containment Cell brings an unknown anomaly to the site. Researchers run tests on it (Observation, Material Analysis, D-Class Exposure, Interview), and each test uncovers part of the redacted file. After two tests you learn its designation and class; after all four, the full file and containment procedures. More researchers work faster. Exposure tests need a D-Class and can kill them or make them go rogue

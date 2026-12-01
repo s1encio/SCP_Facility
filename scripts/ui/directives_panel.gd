@@ -95,9 +95,13 @@ func refresh() -> void:
 	L.append("[color=#7d7e79]CLEAN-DAY STREAK[/color]  %d   [color=#7d7e79]COMPLETED[/color]  %d / %d   [color=#7d7e79]CLASSIFIED[/color]  %d" % [
 		directives.clean_days, directives.done.size(), Directives.LIST.size(),
 		Directives.LIST.size() - directives.done.size() - open.size()])
-	if events and not events.running.is_empty():
+	var visit: EthicsVisit = directives.game.ethics if directives.game else null
+	if events and (not events.running.is_empty() or (visit and visit.active())):
 		L.append("")
 		L.append("[color=#7d7e79]SITE EVENTS IN PROGRESS[/color]")
+		if visit and visit.active():
+			L.append("ETHICS COMMITTEE VISIT   %s%s" % [visit.stage_text(),
+				"   [color=#d9a620]%d concern(s)[/color]" % visit.concerns.size() if not visit.concerns.is_empty() else ""])
 		for r: Dictionary in events.running:
 			var title := String(SiteEvents.EVENTS[r["id"]]["title"]).to_upper()
 			var state := "  [color=#f24d45]FAILED[/color]" if bool(r["failed"]) else ""

@@ -15,8 +15,6 @@ extends Node2D
 ##   096  calm until someone sees its face (exposure test); then hunts that one person
 ##        through any door, kills them, and sits down again
 ##   049  slow; can be shot down
-##   682  fast, smashes through doors and heals while it fights; it takes a lot of
-##        sustained fire to drive it back
 ##   others are Safe and never breach
 
 signal changed
@@ -30,8 +28,6 @@ const BEHAVIOUR := {
 	"106": {"hostile": true, "speed": 1.3, "hp": 30, "rate": 1.0 / 500.0, "walls": true, "draw": 1.76},
 	"096": {"hostile": true, "speed": 5.5, "hp": 0, "rate": 1.0 / 2400.0, "doors": true, "draw": 2.2},
 	"049": {"hostile": true, "speed": 1.6, "hp": 14, "rate": 1.0 / 1100.0, "draw": 1.83},
-	"682": {"hostile": true, "speed": 3.0, "hp": 70, "regen": 2.5, "rate": 1.0 / 1500.0, "doors": true,
-		"draw": 3.4, "hover": 1.4, "feet": 0.8},
 	"914": {"hostile": false, "big": true, "draw": 5.6, "hover": 2.4, "fill_room": true},
 	"131": {"hostile": false, "speed": 0.8, "wander": true},
 	"999": {"hostile": false, "speed": 0.5, "wander": true, "feet": 0.78},
@@ -82,17 +78,26 @@ func breach_active() -> bool:
 func sync() -> void:
 	if game == null or game.research == null:
 		return
+	# Cells that work, plus any cell an anomaly is already sitting in: a cell that loses
+	# power (or has its gate jam) doesn't make the anomaly vanish, it makes it restless
 	var rooms: Array = []
 	for li in game.levels.size():
 		var f: Facility = game.levels[li]
 		for room: Dictionary in f.rooms:
-			if int(room["zone"]) == Defs.Zone.CONTAINMENT and (room["issues"] as Array).is_empty():
-				rooms.append({"level": li, "cells": room["cells"]})
+			if int(room["zone"]) != Defs.Zone.CONTAINMENT:
+				continue
+			var owner := -1
+			for k in entities.size():
+				var e: Dictionary = entities[k]
+				if not e.is_empty() and e.get("state", "off") == "contained" and int(e["level"]) == li \
+						and (room["cells"] as Array).has(Vector2i(floori(e["pos"].x), floori(e["pos"].y))):
+					owner = k
+			if owner >= 0 or (room["issues"] as Array).is_empty():
+				rooms.append({"level": li, "cells": room["cells"], "taken": false, "owner": owner})
 	var held: Array = game.research.held
 	while entities.size() < held.size():
 		entities.append({})
 	entities.resize(held.size())
-	var used := 0
 	for slot in held.size():
 		var id := String(Research.ANOMALIES[int(held[slot]["idx"])]["id"])
 		var e: Dictionary = entities[slot]
@@ -103,9 +108,18 @@ func sync() -> void:
 			entities[slot] = e
 		if e["state"] == "breach":
 			continue
-		if used < rooms.size():
-			var r: Dictionary = rooms[used]
-			used += 1
+		# Stay in the cell it's in, otherwise take the next free one
+		var r: Dictionary = {}
+		for rr: Dictionary in rooms:
+			if int(rr["owner"]) == slot and not rr["taken"]:
+				r = rr
+		if r.is_empty():
+			for rr: Dictionary in rooms:
+				if not rr["taken"] and int(rr["owner"]) < 0:
+					r = rr
+					break
+		if not r.is_empty():
+			r["taken"] = true
 			var moved: bool = e["state"] == "off" or int(e["level"]) != int(r["level"]) \
 				or not (r["cells"] as Array).has(Vector2i(floori(e["pos"].x), floori(e["pos"].y)))
 			e["room"] = r["cells"]
@@ -156,7 +170,7 @@ func cell_risk(e: Dictionary) -> float:
 			var q: Vector2i = c + d
 			if f.in_bounds(q) and f.doors[f.idx(q)] != 0:
 				has_door = true
-				if f.power_state[f.idx(q)] != 1:
+				if f.power_state[f.idx(q)] != 1 or (game.maintenance and game.maintenance.is_jammed(int(e["level"]), f.idx(q))):
 					unpowered = true
 	if not has_door or unpowered:
 		risk *= 4.0
@@ -267,8 +281,7 @@ func _passable(f: Facility, c: Vector2i, b: Dictionary) -> bool:
 		return true
 	if f.is_blocked(c) or f.walls[i] != 0:
 		return false
-	var obj := int(f.objects[i])
-	if obj == Defs.Obj.GENERATOR or obj == Defs.Obj.GEN_PART:
+	if Defs.is_gen_tile(int(f.objects[i])):
 		return false
 	if f.doors[i] != 0:
 		return b.get("doors", false) or not lockdown
@@ -378,7 +391,7 @@ func _update_breach(e: Dictionary, delta: float) -> void:
 		if prey.pos.distance_to(e["pos"]) < KILL_RANGE:
 			if float(e["kill_cd"]) <= 0.0:
 				e["kill_cd"] = 1.2
-				game.staff.kill(prey, "%s was killed by %s" % [prey.name, game.research.display_name(int(e["slot"]))])
+				_attack(e, prey)
 				game.hud.glitch(0.3)
 			return
 		e["repath"] = float(e["repath"]) - delta
@@ -410,6 +423,26 @@ func _update_breach(e: Dictionary, delta: float) -> void:
 		var nx: Vector2i = e["path"][0]
 		if f.in_bounds(nx) and f.doors[f.idx(nx)] != 0 and not b.get("walls", false):
 			game.staff._want_door(level, f.idx(nx))
+
+
+## What a loose anomaly does to someone it reaches. SCP-106's corrosion burns and tears,
+## and not every victim dies on the spot; the others kill.
+func _attack(e: Dictionary, prey: Person) -> void:
+	var name: String = game.research.display_name(int(e["slot"]))
+	if e["id"] == "106":
+		e["kill_cd"] = 2.5
+		for k in 2:
+			Medical.random_injury(prey, "burn", _rng.randf_range(0.4, 0.9), _rng)
+		if _rng.randf() < 0.5:
+			Medical.random_injury(prey, "laceration", _rng.randf_range(0.3, 0.7), _rng)
+		if Medical.is_dead(prey):
+			game.staff.kill(prey, "%s was killed by %s" % [prey.name, name])
+		else:
+			game.staff.alert.emit("%s was mauled by %s" % [prey.name, name])
+			if not prey.is_downed():
+				prey.blood = minf(prey.blood, 0.55)     # collapses soon after
+		return
+	game.staff.kill(prey, "%s was killed by %s" % [prey.name, name])
 
 
 func _follow(e: Dictionary, speed: float, delta: float) -> void:

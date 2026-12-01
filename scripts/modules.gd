@@ -20,7 +20,7 @@ extends RefCounted
 ##   ["furn", x, y, Furn, rot]
 
 enum { DCLASS, DCLASS_BLOCK, CONTAINMENT, KETER, HUMANOID, BOX106, LAB, OFFICE, SECURITY, GENERATOR, MEDICAL,
-	BREAK_ROOM, QUARTERS }
+	BREAK_ROOM, QUARTERS, WORKSHOP }
 
 const F := Defs.Floor
 const W := Defs.Wall
@@ -104,15 +104,15 @@ const MODULES := {
 			["furn", 3, 4, U.SHELF, 0],
 			["cable", 2, 6, 2, 3]]},
 	MEDICAL: {"name": "Medical Bay", "size": Vector2i(7, 6),
-		"desc": "5x4 infirmary: clean tile, two medical beds, cabinet and a sink-side cooler.",
+		"desc": "5x4 infirmary: clean tile, two medical beds, a medical supply cabinet. Doctors work from here.",
 		"steps": [
 			["floor", 1, 1, 5, 4, F.TILE], ["walls", 0, 0, 6, 5, W.TILED], ["zone", 1, 1, 5, 4, Z.MEDICAL],
 			["door", 3, 5, D.STANDARD], ["lamp", 3, 2],
-			["furn", 1, 1, U.MED_BED, 0], ["furn", 5, 1, U.MED_BED, 0], ["furn", 1, 4, U.CABINET, 0],
+			["furn", 1, 1, U.MED_BED, 0], ["furn", 5, 1, U.MED_BED, 0], ["furn", 1, 4, U.MED_CABINET, 0],
 			["furn", 5, 4, U.COOLER, 0],
 			["cable", 3, 6, 3, 2]]},
 	QUARTERS: {"name": "Staff Quarters", "size": Vector2i(7, 6),
-		"desc": "Bunk room for four: cots and lockers. Tired staff sleep here instead of dozing on sofas.",
+		"desc": "Bunk room for four: cots and lockers. Off-duty staff relax here.",
 		"steps": [
 			["floor", 1, 1, 5, 4, F.CARPET], ["walls", 0, 0, 6, 5, W.OFFICE], ["zone", 1, 1, 5, 4, Z.QUARTERS],
 			["door", 3, 5, D.STANDARD], ["lamp", 3, 3],
@@ -120,16 +120,23 @@ const MODULES := {
 			["furn", 1, 4, U.LOCKER, 0], ["furn", 5, 4, U.LOCKER, 0],
 			["cable", 3, 6, 3, 3]]},
 	BREAK_ROOM: {"name": "Break Room", "size": Vector2i(7, 6),
-		"desc": "Staff break room: staff eat here. Sofa, table, vending machine and water cooler.",
+		"desc": "Staff break room: sofa, table, vending machine and water cooler. Staff take breaks here.",
 		"steps": [
 			["floor", 1, 1, 5, 4, F.TERRAZZO], ["walls", 0, 0, 6, 5, W.ENTRANCE], ["zone", 1, 1, 5, 4, Z.STORAGE],
 			["door", 3, 5, D.STANDARD], ["lamp", 3, 2],
 			["furn", 1, 1, U.SOFA, 0], ["furn", 1, 2, U.TABLE, 0], ["furn", 5, 1, U.VENDING, 0],
 			["furn", 5, 2, U.COOLER, 0], ["furn", 4, 1, U.CRATE, 0], ["furn", 5, 4, U.PLANT, 0],
 			["cable", 3, 6, 3, 2], ["cable", 3, 2, 4, 1]]},
+	WORKSHOP: {"name": "Engineering Workshop", "size": Vector2i(6, 5),
+		"desc": "4x3 workshop: steel walls, workbench, tool rack and shelving. Engineers wait here for repair jobs.",
+		"steps": [
+			["floor", 1, 1, 4, 3, F.CONCRETE], ["walls", 0, 0, 5, 4, W.STEEL], ["zone", 1, 1, 4, 3, Z.WORKSHOP],
+			["door", 2, 4, D.STANDARD], ["lamp", 2, 2],
+			["furn", 1, 1, U.WORKBENCH, 0], ["furn", 4, 1, U.TOOL_RACK, 0], ["furn", 3, 3, U.SHELF, 0],
+			["cable", 2, 5, 2, 2]]},
 }
 const ORDER := [DCLASS, DCLASS_BLOCK, CONTAINMENT, HUMANOID, KETER, BOX106, LAB, OFFICE, SECURITY, MEDICAL,
-	BREAK_ROOM, QUARTERS, GENERATOR]
+	BREAK_ROOM, QUARTERS, GENERATOR, WORKSHOP]
 
 
 static func size(id: int, rot: int) -> Vector2i:

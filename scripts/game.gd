@@ -64,6 +64,12 @@ var staff_panel: StaffPanel
 var containment: Containment
 var directives: Directives
 var events: SiteEvents
+var maintenance: Maintenance
+var ethics: EthicsVisit
+var medical_panel: MedicalPanel
+## Doctors also treat D-Class (Medical window toggle).
+var treat_dclass := true
+var _pending_maintenance := {}
 var directives_panel: DirectivesPanel
 var _pending_directives := {}
 var _pending_events := {}
@@ -109,6 +115,15 @@ func _ready() -> void:
 	events = SiteEvents.new()
 	events.game = self
 	add_child(events)
+	maintenance = Maintenance.new()
+	maintenance.game = self
+	add_child(maintenance)
+	ethics = EthicsVisit.new()
+	ethics.game = self
+	add_child(ethics)
+	ethics.finished.connect(func(passed: bool) -> void:
+		if passed:
+			directives.on_inspection_passed())
 	containment.breach_started.connect(func(_id: String) -> void:
 		directives.on_breach()
 		events.on_breach())
@@ -178,6 +193,9 @@ func _ready() -> void:
 	directives_panel.directives = directives
 	directives_panel.events = events
 	hud.add_child(directives_panel)
+	medical_panel = MedicalPanel.new()
+	medical_panel.game = self
+	hud.add_child(medical_panel)
 
 	staff_panel = StaffPanel.new()
 	hud.add_child(staff_panel)
@@ -187,6 +205,7 @@ func _ready() -> void:
 	_load_clock(_pending_clock)
 	directives.load_dict(_pending_directives)
 	events.load_dict(_pending_events)
+	maintenance.load_dict(_pending_maintenance)
 	set_sim_speed(1.0)
 	hud.set_lockdown(containment.lockdown)
 	containment.breach_started.connect(func(_id: String) -> void: _update_alarm())
@@ -229,6 +248,8 @@ func _init_from_game_state() -> String:
 			_pending_lockdown = bool(data.get("lockdown", false))
 			_pending_directives = data.get("directives", {})
 			_pending_events = data.get("events", {})
+			_pending_maintenance = data.get("maintenance", {})
+			treat_dclass = bool(data.get("treat_dclass", true))
 			return "%s loaded. Welcome back, Site Director." % site_name
 	var opts := gs.pending_new
 	gs.pending_new = {}
@@ -376,17 +397,19 @@ const BUILD_GROUPS := {
 	Tool.ZONE: [
 		["Containment", [Defs.Zone.CONTAINMENT, Defs.Zone.DCLASS]],
 		["Research & Staff", [Defs.Zone.LAB, Defs.Zone.OFFICE, Defs.Zone.SECURITY, Defs.Zone.MEDICAL,
-			Defs.Zone.QUARTERS]],
+			Defs.Zone.WORKSHOP, Defs.Zone.QUARTERS]],
 		["Utility", [Defs.Zone.CORRIDOR, Defs.Zone.STORAGE]]],
 	Tool.POWER: [
-		["Supply", [Defs.PowerTool.GENERATOR, Defs.PowerTool.CABLE]],
+		["Supply", [Defs.PowerTool.GENERATOR, Defs.PowerTool.MEGA_GENERATOR, Defs.PowerTool.CABLE]],
 		["Lighting", [Defs.PowerTool.LAMP, Defs.PowerTool.WALL_LAMP]]],
 	Tool.LIFT: [["Lifts", [Defs.LIFT_PERSONNEL, Defs.LIFT_FREIGHT]]],
 	Tool.FURNITURE: [
 		["Office", [Defs.Furn.DESK, Defs.Furn.CHAIR, Defs.Furn.COMPUTER, Defs.Furn.CABINET]],
 		["Research", [Defs.Furn.LAB_BENCH, Defs.Furn.SERVER]],
 		["Security", [Defs.Furn.CONSOLE, Defs.Furn.LOCKER]],
-		["Cells & Medical", [Defs.Furn.BED, Defs.Furn.TOILET, Defs.Furn.MED_BED]],
+		["Cells", [Defs.Furn.BED, Defs.Furn.TOILET]],
+		["Medical", [Defs.Furn.MED_BED, Defs.Furn.MED_CABINET, Defs.Furn.OPERATING_TABLE, Defs.Furn.XRAY]],
+		["Engineering", [Defs.Furn.WORKBENCH, Defs.Furn.TOOL_RACK]],
 		["Staff Comfort", [Defs.Furn.SOFA, Defs.Furn.TABLE, Defs.Furn.VENDING, Defs.Furn.COOLER, Defs.Furn.PLANT]],
 		["Storage", [Defs.Furn.SHELF, Defs.Furn.CRATE, Defs.Furn.BARREL]],
 		["Special Containment", [Defs.Furn.BOX106]]],
@@ -395,7 +418,7 @@ const BUILD_GROUPS := {
 		["Containment", [Modules.CONTAINMENT, Modules.HUMANOID, Modules.KETER, Modules.BOX106]],
 		["Research & Admin", [Modules.LAB, Modules.OFFICE, Modules.SECURITY]],
 		["Staff", [Modules.MEDICAL, Modules.BREAK_ROOM, Modules.QUARTERS]],
-		["Utility", [Modules.GENERATOR]]],
+		["Utility", [Modules.GENERATOR, Modules.WORKSHOP]]],
 }
 
 
@@ -520,6 +543,14 @@ func _raw_subtype_options(t: int) -> Array:
 					"stats": [["Cost", "$%d" % Defs.GENERATOR_COST], ["Size", "2x2"], ["Output", "%d power" % Defs.generator_output()]],
 					"desc": "Powers the cable network it touches."},
 			]
+			if research and research.is_done("megagen"):
+				out.append({"id": Defs.PowerTool.MEGA_GENERATOR, "label": "Mega Generator 3x3  $%d" % Defs.MEGA_GEN_COST,
+					"color": Color(0.85, 0.55, 0.15),
+					"tooltip": "Gas turbine plant: %d power, three times a diesel generator." % (Defs.generator_output() * Defs.MEGA_GEN_FACTOR),
+					"preview": ["mega_generator", 0], "title": "Mega Generator",
+					"stats": [["Cost", "$%d" % Defs.MEGA_GEN_COST], ["Size", "3x3"],
+						["Output", "%d power" % (Defs.generator_output() * Defs.MEGA_GEN_FACTOR)]],
+					"desc": "A gas turbine plant with three times the output of a diesel generator. Powers the cable network it touches."})
 		Tool.FURNITURE:
 			for k: int in Defs.FURN_ORDER:
 				var d: Dictionary = Defs.FURNITURE[k]
@@ -592,9 +623,10 @@ func _cells_for(a: Vector2i, b: Vector2i) -> Array[Vector2i]:
 	if tool == Tool.POWER:
 		if subtype == Defs.PowerTool.LAMP or subtype == Defs.PowerTool.WALL_LAMP:
 			cells.append(b)
-		elif subtype == Defs.PowerTool.GENERATOR:
-			for dy in Defs.GENERATOR_SIZE:
-				for dx in Defs.GENERATOR_SIZE:
+		elif subtype == Defs.PowerTool.GENERATOR or subtype == Defs.PowerTool.MEGA_GENERATOR:
+			var gs := Defs.MEGA_GEN_SIZE if subtype == Defs.PowerTool.MEGA_GENERATOR else Defs.GENERATOR_SIZE
+			for dy in gs:
+				for dx in gs:
 					cells.append(b + Vector2i(dx, dy))
 		else:
 			# Cable: L-shaped path, horizontal first then vertical
@@ -623,6 +655,8 @@ func plan_action(a: Vector2i, b: Vector2i) -> Dictionary:
 		return _plan_lift(b, subtype)
 	if tool == Tool.POWER and subtype == Defs.PowerTool.GENERATOR:
 		return _plan_generator(b)
+	if tool == Tool.POWER and subtype == Defs.PowerTool.MEGA_GENERATOR:
+		return _plan_generator(b, Defs.Obj.MEGA_GEN)
 	if tool == Tool.FURNITURE:
 		return _plan_furniture(b, subtype, furn_rot)
 	if tool == Tool.MODULE:
@@ -654,8 +688,9 @@ func plan_action(a: Vector2i, b: Vector2i) -> Dictionary:
 			if erasing_power:
 				var g := facility.generator_anchor(c)
 				if g.x >= 0:
-					for dy in Defs.GENERATOR_SIZE:
-						for dx in Defs.GENERATOR_SIZE:
+					var gs := Defs.gen_size(int(facility.objects[facility.idx(g)]))
+					for dy in gs:
+						for dx in gs:
 							extra.append(g + Vector2i(dx, dy))
 			if erasing_furniture:
 				var fa := facility.furniture_anchor(c)
@@ -674,7 +709,7 @@ func plan_action(a: Vector2i, b: Vector2i) -> Dictionary:
 		var after := before.duplicate()
 		var on_lift: bool = before["lift"] != 0
 		var obj := int(before["object"])
-		var on_generator := obj == Defs.Obj.GENERATOR or obj == Defs.Obj.GEN_PART
+		var on_generator := Defs.is_gen_tile(obj)
 		if tool == Tool.POWER and subtype == Defs.PowerTool.CABLE:
 			# Cables can run almost anywhere (under floors, through walls, down lift shafts)
 			if before["terrain"] == Defs.Terrain.WATER:
@@ -821,12 +856,12 @@ func _plan_lift(anchor: Vector2i, lift_type: int) -> Dictionary:
 	return {"changes": changes, "cost": cost, "blocked": blocked}
 
 
-## A 2x2 generator at `anchor` on the current level.
-func _plan_generator(anchor: Vector2i) -> Dictionary:
+## A generator (2x2 diesel or 3x3 mega) at `anchor` on the current level.
+func _plan_generator(anchor: Vector2i, kind: int = Defs.Obj.GENERATOR) -> Dictionary:
 	var changes: Array[Dictionary] = []
 	var blocked: Array[Vector2i] = []
 	var cost := 0
-	var size := Defs.GENERATOR_SIZE
+	var size := Defs.gen_size(kind)
 	for dy in size:
 		for dx in size:
 			var c := anchor + Vector2i(dx, dy)
@@ -838,7 +873,7 @@ func _plan_generator(anchor: Vector2i) -> Dictionary:
 				blocked.append(c)
 				continue
 			var after := before.duplicate()
-			after["object"] = Defs.Obj.GENERATOR if dx == 0 and dy == 0 else Defs.Obj.GEN_PART
+			after["object"] = kind if dx == 0 and dy == 0 else Defs.Obj.GEN_PART
 			cost += Defs.cell_value(after) - Defs.cell_value(before)
 			changes.append({"level": level, "cell": c, "before": before, "after": after})
 	if not blocked.is_empty():
@@ -865,7 +900,7 @@ func _plan_furniture(anchor: Vector2i, id: int, rot: int) -> Dictionary:
 			var before := facility.get_cell(c)
 			var obj := int(before["object"])
 			if int(before["floor"]) == 0 or facility.is_blocked(c) or facility.is_solid(c) or before["lift"] != 0 \
-					or obj == Defs.Obj.GENERATOR or obj == Defs.Obj.GEN_PART or int(before["furniture"]) != 0:
+					or Defs.is_gen_tile(obj) or int(before["furniture"]) != 0:
 				blocked.append(c)
 				continue
 			var after := before.duplicate()
@@ -947,6 +982,8 @@ func _blocked_reason(c: Vector2i) -> String:
 				return "Wall lights go on a wall with a visible face: open floor directly below it."
 			Defs.PowerTool.GENERATOR:
 				return "A generator needs a clear 2x2 area of open ground or floor."
+			Defs.PowerTool.MEGA_GENERATOR:
+				return "A mega generator needs a clear 3x3 area of open ground or floor."
 		return "Cables can't go through water."
 	if facility.is_lift(c):
 		return "That's a lift shaft. Remove it with Erase > Walls & Doors."
@@ -993,6 +1030,8 @@ func rotate_furniture() -> void:
 func _after_change() -> void:
 	if staff:
 		staff.invalidate()
+	if maintenance:
+		maintenance.invalidate()
 	PowerGrid.compute(levels)
 	var ready_cells := 0
 	for f in levels:
@@ -1059,6 +1098,9 @@ func _unhandled_input(event: InputEvent) -> void:
 			elif mb.button_index == MOUSE_BUTTON_RIGHT:
 				set_debug_spawn(-1)
 			return
+		if mb.button_index == MOUSE_BUTTON_LEFT and mb.pressed and tool == Tool.INSPECT and staff.hovered:
+			medical_panel.show_person(staff.hovered)
+			return
 		if mb.button_index == MOUSE_BUTTON_LEFT:
 			if mb.pressed and _hover_valid and tool != Tool.INSPECT:
 				_dragging = true
@@ -1095,10 +1137,11 @@ func _unhandled_input(event: InputEvent) -> void:
 			get_viewport().set_input_as_handled()
 			if debug_spawn_role >= 0:
 				set_debug_spawn(-1)
-			elif staff_panel.visible or research_panel.visible or directives_panel.visible:
+			elif staff_panel.visible or research_panel.visible or directives_panel.visible or medical_panel.visible:
 				staff_panel.visible = false
 				research_panel.visible = false
 				directives_panel.visible = false
+				medical_panel.visible = false
 			elif _dragging:
 				_cancel_drag()
 			elif tool != Tool.INSPECT:
@@ -1119,6 +1162,8 @@ func _unhandled_input(event: InputEvent) -> void:
 			hud.set_lockdown(containment.lockdown)
 		elif k.keycode == KEY_O:
 			_on_action("directives")
+		elif k.keycode == KEY_M:
+			_on_action("medical")
 		elif k.keycode == KEY_P:
 			staff_panel.toggle()
 			_refresh_staff_panel()
@@ -1163,6 +1208,8 @@ func _on_action(action: String) -> void:
 			hud.set_lockdown(containment.lockdown)
 		"directives":
 			directives_panel.toggle()
+		"medical":
+			medical_panel.toggle()
 		"staff":
 			staff_panel.toggle()
 			_refresh_staff_panel()
@@ -1358,22 +1405,19 @@ func _update_info() -> void:
 	lines.append(_kv("ROOMS WITH ISSUES", str(problems), "#d64541" if problems > 0 else "#7d7e79"))
 	if staff and staff.count() > 0:
 		lines.append(_kv("PERSONNEL", str(staff.count())))
-		var hungry := 0
-		var tired := 0
-		var asleep := 0
+		var wounded := 0
+		var down := 0
 		for p: Person in staff.people:
-			if p.role != Defs.Role.DCLASS and p.hunger < Defs.HUNGRY:
-				hungry += 1
-			if p.energy < Defs.TIRED:
-				tired += 1
-			if p.is_resting():
-				asleep += 1
-		if asleep > 0:
-			lines.append(_kv("RESTING", str(asleep), "#9fb4e0"))
-		if hungry > 0:
-			lines.append(_kv("HUNGRY", str(hungry), "#d64541"))
-		if tired > 0:
-			lines.append(_kv("EXHAUSTED", str(tired), "#d64541"))
+			if Medical.needs_treatment(p):
+				wounded += 1
+			if p.is_downed():
+				down += 1
+		if wounded > 0:
+			lines.append(_kv("NEED A DOCTOR", str(wounded), "#d64541"))
+		if down > 0:
+			lines.append(_kv("UNCONSCIOUS", str(down), "#d64541"))
+	if maintenance and maintenance.count() > 0:
+		lines.append(_kv("MALFUNCTIONS", str(maintenance.count()), "#d9a620"))
 
 	var who: Person = staff.hovered if staff else null
 	if who == null and not _hover_anomaly.is_empty():
@@ -1400,11 +1444,15 @@ func _update_info() -> void:
 		lines.append("[b]%s[/b]" % who.name.to_upper())
 		lines.append(_kv("ROLE", String(rd["name"]).to_upper(), "#%s" % Color(rd["color"]).lightened(0.2).to_html(false)))
 		lines.append(_kv("ACTIVITY", who.activity.to_upper(), "#d9a620"))
-		if who.role != Defs.Role.DCLASS:
-			lines.append(_kv("HUNGER", _need_bar(who.hunger), "#8cd98c" if who.hunger >= Defs.HUNGRY else "#d64541"))
-		lines.append(_kv("ENERGY", _need_bar(who.energy), "#8cd98c" if who.energy >= Defs.TIRED else "#d64541"))
-		if who.efficiency() < 0.99:
-			lines.append(_kv("WORK RATE", "%d%%" % int(who.efficiency() * 100), "#d9a620"))
+		lines.append(_kv("CONDITION", Medical.condition(who).to_upper(), "#%s" % Medical.condition_color(who).to_html(false)))
+		if not who.injuries.is_empty() or who.blood < 0.99:
+			lines.append(_kv("BLOOD", _need_bar(who.blood), "#8cd98c" if who.blood > 0.8 else "#d64541"))
+			lines.append(_kv("MOVING", "%d%%" % int(Medical.moving(who) * 100), "#d9a620"))
+			lines.append(_kv("ARMS", "%d%%" % int(Medical.manipulation(who) * 100), "#d9a620"))
+			for inj: Dictionary in who.injuries.slice(0, 4):
+				lines.append("[color=%s]  %s (%s)%s[/color]" % ["#9a9a94" if inj["treated"] else "#e07a5f",
+					Medical.describe(inj), Medical.severity_word(float(inj["sev"])), ", treated" if inj["treated"] else ""])
+		lines.append("[color=#5d5e5a]CLICK FOR MEDICAL FILE[/color]")
 		var doors: Array = rd["doors"]
 		var names: PackedStringArray = []
 		for d: int in doors:
@@ -1424,15 +1472,26 @@ func _update_info() -> void:
 		if obj == Defs.Obj.LAMP or obj == Defs.Obj.WALL_LAMP:
 			lines.append(_kv("LAMP", "ON" if facility.power_state[facility.idx(_hover)] == 1 else "OFF (NO POWER)",
 				"#8cd98c" if facility.power_state[facility.idx(_hover)] == 1 else "#d64541"))
-		elif obj == Defs.Obj.GENERATOR or obj == Defs.Obj.GEN_PART:
-			lines.append(_kv("GENERATOR", "OUTPUT %d" % Defs.generator_output(), "#d9a620"))
+		elif Defs.is_gen_tile(obj):
+			var ga := facility.generator_anchor(_hover)
+			var gobj := int(facility.objects[facility.idx(ga)]) if ga.x >= 0 else Defs.Obj.GENERATOR
+			var gname := "MEGA GENERATOR" if gobj == Defs.Obj.MEGA_GEN else "GENERATOR"
+			if ga.x >= 0 and maintenance and maintenance.is_broken(level, facility.idx(ga)):
+				lines.append(_kv(gname, "BROKEN DOWN - ENGINEER NEEDED", "#d64541"))
+			else:
+				lines.append(_kv(gname, "OUTPUT %d" % Defs.gen_output(gobj), "#d9a620"))
 		if c["cable"] != 0:
 			var cs := int(facility.cable_status[facility.idx(_hover)])
 			lines.append(_kv("CABLE", ["", "POWERED", "OVERLOADED", "NO GENERATOR"][cs],
 				["#7d7e79", "#8cd98c", "#d64541", "#d9a620"][cs]))
 		if c["door"] != 0:
 			var dp := int(facility.power_state[facility.idx(_hover)])
-			lines.append(_kv("DOOR POWER", "ON" if dp == 1 else "OFF", "#8cd98c" if dp == 1 else "#d64541"))
+			if maintenance and maintenance.is_jammed(level, facility.idx(_hover)):
+				lines.append(_kv("DOOR", "JAMMED - ENGINEER NEEDED", "#d64541"))
+			else:
+				lines.append(_kv("DOOR POWER", "ON" if dp == 1 else "OFF", "#8cd98c" if dp == 1 else "#d64541"))
+		if (obj == Defs.Obj.LAMP or obj == Defs.Obj.WALL_LAMP) and maintenance and maintenance.is_broken(level, facility.idx(_hover)):
+			lines.append(_kv("LAMP", "BLOWN - ENGINEER NEEDED", "#d64541"))
 		if c["terrain"] == Defs.Terrain.OBSTACLE and facility.depth > 0:
 			lines.append("[color=#d9a620]BEDROCK[/color]  [color=#7d7e79](EXCAVATE TO BUILD)[/color]")
 		elif c["terrain"] == Defs.Terrain.OBSTACLE:
@@ -1492,6 +1551,8 @@ func save_game() -> void:
 		"lockdown": containment.lockdown,
 		"directives": directives.to_dict(),
 		"events": events.to_dict(),
+		"maintenance": maintenance.to_dict(),
+		"treat_dclass": treat_dclass,
 	}
 	var err := GameState.write_save(GameState.slot_path(site_name), data)
 	if err != OK:
@@ -1514,6 +1575,7 @@ func set_facility(f: Facility, cash: int) -> void:
 	if directives:
 		directives.load_dict({})
 		events.load_dict({})
+		maintenance.load_dict({})
 	_undo.clear()
 	_dirty = false
 	_on_facility_replaced()
@@ -1656,12 +1718,19 @@ func _refresh_staff_panel() -> void:
 ## Where new hires walk in: the surface personnel lift, else any surface floor near the middle.
 func arrival_point(role: int) -> Dictionary:
 	if role == Defs.Role.DCLASS:
-		# Delivered straight to a containment cell, preferring one with a cot
+		# Delivered straight to a D-Class cell (or a containment cell if there is none),
+		# preferring one with a cot
 		var best := {}
+		var zone := Defs.Zone.DCLASS
+		for li in levels.size():
+			for room: Dictionary in levels[li].rooms:
+				if int(room["zone"]) == Defs.Zone.DCLASS and (room["issues"] as Array).is_empty():
+					zone = -1
+		zone = Defs.Zone.DCLASS if zone == -1 else Defs.Zone.CONTAINMENT
 		for li in levels.size():
 			var f := levels[li]
 			for room: Dictionary in f.rooms:
-				if int(room["zone"]) != Defs.Zone.CONTAINMENT:
+				if int(room["zone"]) != zone:
 					continue
 				var cells: Array = room["cells"]
 				var has_bed := false
@@ -1742,3 +1811,4 @@ func _update_alarm() -> void:
 func _exit_tree() -> void:
 	Audio.set_alarm(false)
 	Defs.power_penalty = 0.0
+	PowerGrid.broken = {}

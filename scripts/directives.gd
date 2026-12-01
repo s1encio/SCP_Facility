@@ -20,7 +20,7 @@ const LIST := [
 	{"id": "project1", "title": "Research Programme", "stat": "projects", "goal": 1, "reward": 4000,
 		"desc": "Complete a facility research project."},
 	{"id": "inspect1", "title": "Passing Grade", "stat": "inspections", "goal": 1, "reward": 4000,
-		"desc": "Pass a surprise O5 inspection: no breach and no deaths while the inspector is on site."},
+		"desc": "Pass an Ethics Committee visit: no breach, no deaths and few concerns while they walk the site."},
 	{"id": "rooms12", "title": "Growing Site", "stat": "rooms", "goal": 12, "reward": 6000,
 		"desc": "Have 12 operational rooms."},
 	{"id": "repel1", "title": "Hold the Line", "stat": "repelled", "goal": 1, "reward": 5000,
