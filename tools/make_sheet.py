@@ -26,10 +26,12 @@ def main(sid, colours):
     sil = Image.fromarray(np.where(a, 20, 234).astype(np.uint8)).convert("RGB")
     sheet.paste(sil.resize((288, 288), Image.NEAREST), (620, 40))
 
-    por = Image.open(ROOT / f"assets/ui/portrait_{sid}.png").convert("RGB")
-    por.thumbnail((200, 200))
-    sheet.paste(por, (880, 40))
-    d.text((880, 46 + por.height), "menu / loading art", fill=(30, 30, 30), font=FONT)
+    pp = ROOT / f"assets/ui/portrait_{sid}.png"
+    if pp.exists():                      # only the big humanoids have menu art
+        por = Image.open(pp).convert("RGB")
+        por.thumbnail((200, 200))
+        sheet.paste(por, (880, 40))
+        d.text((880, 46 + por.height), "menu / loading art", fill=(30, 30, 30), font=FONT)
 
     small = Image.new("RGBA", (128, 128), (58, 60, 62, 255))
     small.alpha_composite(spr.resize((128, 128), Image.LANCZOS))

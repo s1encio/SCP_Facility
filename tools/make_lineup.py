@@ -18,7 +18,7 @@ for i, (sid, w) in enumerate(WIDTHS.items()):
     size = int(w * PX)
     spr = spr.resize((size, size), Image.LANCZOS)
     cx = int(step * (i + 0.5))
-    img.alpha_composite(spr, (cx - size // 2, int(GROUND - size * FEET)))  # clips at top if needed
+    img.alpha_composite(spr, (cx - size // 2, int(GROUND - size * (0.78 if sid == "999" else FEET))))  # clips at top if needed
     d.text((cx, GROUND + 8), f"SCP-{sid}", fill=(220, 220, 215), font=FONT, anchor="mt")
 d.line((10, GROUND, W - 10, GROUND), fill=(150, 150, 145), width=1)
 img.convert("RGB").save(ROOT / "docs/scp_lineup.png")

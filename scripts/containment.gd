@@ -518,7 +518,8 @@ func _draw() -> void:
 		draw_set_transform(ground - Vector2(0, bob), 0.0, Vector2(float(e["facing"]) * (1.0 + wob), 1.0 - wob))
 		var tex := _sprite(e["id"])
 		if tex:
-			draw_texture_rect(tex, Rect2(-sz / 2.0, -sz * 0.93, sz, sz), false, tint)
+			var feet := 0.78 if e["id"] == "999" else 0.93
+			draw_texture_rect(tex, Rect2(-sz / 2.0, -sz * feet, sz, sz), false, tint)
 		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 		if breach:
 			var mk := c + Vector2(0, -sz * 0.95)

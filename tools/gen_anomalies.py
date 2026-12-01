@@ -649,8 +649,8 @@ def scp131():
 # ---------------------------------------------------------------- SCP-999
 
 def scp999():
-    """A big orange slime, translucent and glossy, sagging into a puddle-like base, with one
-    pseudopod raised in a wave. Bubbles and a warm glow inside; two shiny eyes and a wide grin."""
+    """A big orange slime, translucent and glossy, sagging into a puddle-like base, with two
+    stubby pseudopods raised for a hug. Bubbles and a warm glow inside; two shiny eyes and a wide grin."""
     m = Model()
 
     def face(p, n, a):
@@ -670,9 +670,10 @@ def scp999():
     m.add(sphere((0, 0.31, 0.03), 0.16), goo, 0.1)                                            # top
     m.add(sphere((-0.24, 0.09, 0.16), 0.07), goo, 0.07)                                       # drips
     m.add(sphere((0.27, 0.07, 0.12), 0.06), goo, 0.07)
-    # Pseudopod raised in a friendly wave
-    m.add(cone((0.2, 0.26, 0.04), (0.33, 0.44, 0.06), 0.07, 0.035), goo, 0.06)
-    m.add(sphere((0.34, 0.46, 0.065), 0.04), goo, 0.02)
+    # Two stubby pseudopods raised up and out, asking for a hug
+    for sx in (-1, 1):
+        m.add(cone((sx * 0.2, 0.24, 0.05), (sx * 0.34, 0.4, 0.08), 0.068, 0.036), goo, 0.06)
+        m.add(sphere((sx * 0.355, 0.42, 0.085), 0.04), goo, 0.02)
     eye = mat((20, 8, 4), spec=1.8, rough=0.05)
     for sx in (-1, 1):
         m.add(ellipsoid((sx * 0.07, 0.33, 0.175), (0.024, 0.032, 0.012)), eye, 0)
@@ -767,6 +768,8 @@ def unknown():
     return m
 
 
+FEET = {"999": 0.78}
+
 MODELS = {
     "173": (scp173, 1.15), "106": (scp106, 1.25), "096": (scp096, 1.55), "049": (scp049, 1.3),
     "914": (scp914, 5.6), "131": (scp131, 1.1), "999": (scp999, 1.1), "500": (scp500, 1.1),
@@ -778,5 +781,7 @@ if __name__ == "__main__":
     for n in names:
         t0 = time.time()
         fn, w = MODELS[n]
-        render(fn(), out(n), width=w, size=448 if n == "914" else 192)
+        # 999's wide puddle base reaches toward the camera, so its ground line sits higher
+        # in the frame (containment.gd anchors it at the same fraction)
+        render(fn(), out(n), width=w, size=448 if n == "914" else 192, feet=FEET.get(n, 0.93))
         print(n, "%.1fs" % (time.time() - t0))
