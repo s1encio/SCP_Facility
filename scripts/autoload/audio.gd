@@ -23,6 +23,9 @@ var _siren_phase := 0.0
 var _blip_hover: AudioStreamWAV
 var _blip_press: AudioStreamWAV
 var _ui_player: AudioStreamPlayer
+var _chime: AudioStreamWAV
+var _warn: AudioStreamWAV
+var _fx_player: AudioStreamPlayer
 
 
 func _ready() -> void:
@@ -40,6 +43,11 @@ func _ready() -> void:
 	_ui_player = AudioStreamPlayer.new()
 	_ui_player.volume_db = -8.0
 	add_child(_ui_player)
+	_chime = _make_tones([660.0, 990.0], 0.12, 0.3)
+	_warn = _make_tones([330.0, 250.0, 330.0, 250.0], 0.14, 0.32)
+	_fx_player = AudioStreamPlayer.new()
+	_fx_player.volume_db = -6.0
+	add_child(_fx_player)
 
 	get_tree().node_added.connect(_on_node_added)
 	Settings.changed.connect(_apply)
@@ -132,3 +140,41 @@ func _make_blip(freq: float, length: float, volume: float) -> AudioStreamWAV:
 	wav.stereo = false
 	wav.data = data
 	return wav
+
+
+## Directive completed / good news.
+func chime() -> void:
+	_play_fx(_chime)
+
+
+## Site event warning.
+func warn() -> void:
+	_play_fx(_warn)
+
+
+func _play_fx(stream: AudioStreamWAV) -> void:
+	if _fx_player == null or not Settings.ui_sounds:
+		return
+	_fx_player.stream = stream
+	_fx_player.play()
+
+
+## A few blips one after another.
+func _make_tones(freqs: Array, length: float, volume: float) -> AudioStreamWAV:
+	var rate := 22050
+	var per := int(rate * length)
+	var data := PackedByteArray()
+	data.resize(per * freqs.size() * 2)
+	var k := 0
+	for f in freqs:
+		for i in per:
+			var t := float(i) / rate
+			var env := minf(1.0, t * 200.0) * exp(-t * 9.0)
+			var v := (sin(TAU * float(f) * t) + 0.3 * sin(TAU * float(f) * 2.0 * t)) * env * volume
+			data.encode_s16(k * 2, int(clampf(v, -1.0, 1.0) * 32767.0))
+			k += 1
+	var w := AudioStreamWAV.new()
+	w.format = AudioStreamWAV.FORMAT_16_BITS
+	w.mix_rate = rate
+	w.data = data
+	return w

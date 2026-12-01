@@ -8,6 +8,7 @@ extends Node2D
 ## role is allowed to open, but only powered ones. Doors slide open as people
 ## walk through them.
 
+signal died(p: Person)
 signal changed
 signal alert(text: String)
 
@@ -183,6 +184,7 @@ func random_of(role: int) -> Person:
 
 
 func kill(p: Person, msg: String) -> void:
+	died.emit(p)
 	_blood.append({"level": p.level, "pos": p.pos, "r": _rng.randf_range(0.3, 0.45), "seed": _rng.randi()})
 	if _blood.size() > 80:
 		_blood.pop_front()

@@ -20,7 +20,7 @@ import numpy as np
 
 sys.path.insert(0, os.path.dirname(__file__))
 from sdf import (V, Model, mat, render, sphere, ellipsoid, cone, box, cylinder, torus, displaced,  # noqa: E402
-                 fbm, vnoise, smoothstep, clamp, mix, length, normalize, rot_x, rot_z)
+                 fbm, vnoise, smoothstep, clamp, mix, length, normalize, rot_x, rot_z, smin)
 
 OUT = os.path.join(os.path.dirname(__file__), "..", "assets", "anomalies")
 
@@ -768,11 +768,149 @@ def unknown():
     return m
 
 
-FEET = {"999": 0.78}
+# ---------------------------------------------------------------- SCP-682
+
+def scp682():
+    """Our own SCP-682: a huge, heavy reptile on four splayed legs, low to the ground. A long
+    head with the jaw hanging open and rows of uneven teeth; small orange eyes; a ridge of
+    bony plates down the spine; a thick tail curling round. The dark olive hide is
+    covered in scars and raw, half-regrown patches where acid has eaten into it."""
+    m = Model()
+
+    def hide(p, n, a):
+        g = fbm(p * 14, 4, 682)
+        scale = vnoise(p * 95, 683)
+        a = a * (0.72 + 0.5 * g)[:, None] * (0.85 + 0.25 * scale)[:, None]
+        belly = smoothstep(0.0, -0.6, n[:, 1]) * smoothstep(0.24, 0.1, p[:, 1])
+        a = mix(a, V(0.42, 0.38, 0.26), (belly * 0.6)[:, None])
+        # Acid burns: raw pink-red flesh with pale crusted edges
+        burn = fbm(p * 6, 3, 684)
+        raw = smoothstep(0.68, 0.73, burn)
+        rim = smoothstep(0.62, 0.67, burn) * (1 - raw)
+        a = mix(a, V(0.4, 0.34, 0.28), (rim * 0.6)[:, None])
+        a = mix(a, V(0.36, 0.12, 0.1) * (0.8 + 0.4 * g)[:, None], (raw * 0.85)[:, None])
+        # Long scars
+        sc = smoothstep(0.035, 0.0, np.abs(fbm(p * V(3, 9, 3), 2, 685) - 0.5)) * smoothstep(0.15, 0.4, p[:, 1])
+        return mix(a, V(0.4, 0.34, 0.28), (sc * 0.4)[:, None])
+    skin = mat((40, 40, 28), spec=0.35, rough=0.5, sss=0.15, tex=hide, bump=(0.55, 70, 686))
+    bone = mat((150, 136, 104), spec=0.5, rough=0.4, tex=skin_tex(0.4, seed=687), bump=(0.2, 60, 688))
+    maw = mat((60, 16, 16), spec=1.0, rough=0.25)
+    eye = mat((250, 140, 30), spec=2.0, rough=0.05, sss=1.0)
+
+    def scaly(f, seed):
+        return displaced(f, 0.012, 9, seed)
+    # Body: deep chest, heavy hips, belly sagging toward the floor
+    m.add(scaly(ellipsoid((0.05, 0.3, 0.0), (0.36, 0.17, 0.19)), 690), skin)
+    m.add(scaly(ellipsoid((-0.2, 0.36, 0.02), (0.25, 0.23, 0.22)), 691), skin, 0.08)
+    m.add(scaly(ellipsoid((0.32, 0.29, -0.01), (0.19, 0.16, 0.17)), 692), skin, 0.08)
+    # Neck and the long head, jaw hanging open
+    m.add(scaly(cone((-0.34, 0.35, 0.03), (-0.5, 0.31, 0.07), 0.14, 0.1), 693), skin, 0.06)
+    m.add(scaly(ellipsoid((-0.59, 0.31, 0.08), (0.14, 0.088, 0.1)), 694), skin, 0.05)
+    m.add(scaly(cone((-0.62, 0.3, 0.09), (-0.84, 0.25, 0.11), 0.08, 0.05), 695), skin, 0.03)
+    m.add(scaly(cone((-0.57, 0.22, 0.09), (-0.78, 0.11, 0.13), 0.056, 0.034), 696), skin, 0.03)
+    m.add(ellipsoid((-0.7, 0.2, 0.11), (0.09, 0.035, 0.035)), maw, 0.02)                  # inside of the mouth
+    for k in range(7):                                                                       # uneven teeth
+        t = k / 6.0
+        ux, uy, uz = -0.64 - 0.17 * t, 0.245 - 0.045 * t, 0.12 + 0.02 * t
+        m.add(cone((ux, uy, uz), (ux - 0.004, uy - 0.03 - 0.01 * (k % 2), uz + 0.004), 0.008, 0.001), bone, 0)
+        lx, ly, lz = -0.62 - 0.15 * t, 0.2 - 0.06 * t, 0.12 + 0.03 * t
+        m.add(cone((lx, ly, lz), (lx + 0.003, ly + 0.026 + 0.008 * (k % 3 == 0), lz), 0.007, 0.001), bone, 0)
+    m.add(sphere((-0.63, 0.34, 0.15), 0.017), eye, 0)
+    m.add(scaly(ellipsoid((-0.62, 0.36, 0.13), (0.035, 0.014, 0.03)), 697), skin, 0.01)         # heavy brow
+    # Legs: thick, splayed out to the sides, clawed feet
+    for x0, sh_y, r0 in ((-0.22, 0.34, 0.105), (0.33, 0.29, 0.115)):
+        for sz in (-1, 1):
+            sh = (x0, sh_y, sz * 0.16)
+            el = (x0 + (0.06 if x0 > 0 else -0.04), 0.17, sz * 0.31)
+            ft = (x0 + (0.02 if x0 > 0 else -0.07), 0.035, sz * 0.32)
+            m.add(scaly(cone(sh, el, r0, r0 * 0.75), 700 + int(x0 * 10) + sz), skin, 0.05)
+            m.add(scaly(cone(el, ft, r0 * 0.75, r0 * 0.6), 702 + int(x0 * 10) + sz), skin, 0.03)
+            m.add(scaly(ellipsoid((ft[0] - 0.02, 0.025, ft[2] + sz * 0.02), (0.075, 0.03, 0.06)), 704), skin, 0.03)
+            for c in range(3):
+                cx = ft[0] - 0.09
+                cz = ft[2] + sz * 0.02 + (c - 1) * 0.035
+                m.add(cone((cx + 0.02, 0.03, cz), (cx - 0.035, 0.006, cz + (c - 1) * 0.01), 0.013, 0.002), bone, 0)
+    # Tail: thick at the root, curling round toward the camera
+    pts = [(0.45, 0.27, 0.0), (0.66, 0.2, -0.06), (0.83, 0.12, 0.02), (0.88, 0.07, 0.17), (0.8, 0.045, 0.3),
+           (0.66, 0.035, 0.36)]
+    rads = [0.13, 0.1, 0.075, 0.055, 0.035, 0.018]
+    for i in range(len(pts) - 1):
+        m.add(scaly(cone(pts[i], pts[i + 1], rads[i], rads[i + 1]), 710 + i), skin, 0.05)
+    # Bony plates down the spine, biggest over the shoulders
+    for k in range(13):
+        t = k / 12.0
+        x = -0.46 + 1.0 * t
+        y = float(np.interp(x, [-0.46, -0.2, 0.05, 0.32, 0.54], [0.45, 0.58, 0.47, 0.44, 0.36])) - 0.025
+        h = 0.1 * (1.0 - 0.6 * t) + 0.035
+        m.add(cone((x, y - 0.03, 0.0), (x + 0.025, y + h, -0.01), 0.042 * (1.1 - 0.5 * t), 0.006), bone, 0.015)
+
+    def ground(pg):
+        d = length(pg[:, [0, 2]] / V(1.2, 0.6))
+        g = fbm(pg * 7, 3, 720)
+        a = smoothstep(0.75, 0.45, d + (g - 0.5) * 0.3) * 0.7
+        col = mix(V(0.24, 0.26, 0.08), V(0.1, 0.11, 0.04), g[:, None])           # acid residue
+        scorch = smoothstep(0.6, 0.8, vnoise(pg * 30, 721)) * smoothstep(0.8, 0.5, d)
+        col = mix(col, V(0.05, 0.05, 0.04), scorch[:, None])
+        return col, np.maximum(a, scorch * 0.6), a * 0.8
+    m.ground = ground
+    return m
+
+
+# ---------------------------------------------------------------- SCP-529
+
+def scp529():
+    """Josie: a grey tabby cat, front half only. Halfway along the body it simply stops,
+    smooth and furred over, with nothing behind it. Walking along, head turned to look up
+    at the viewer: green eyes, pink nose, striped fur, white chin and paws."""
+    m = Model()
+
+    def tabby(p, n, a):
+        g = fbm(p * 40, 3, 529)
+        a = a * (0.85 + 0.3 * g)[:, None]
+        stripe = smoothstep(0.7, 0.85, np.sin(p[:, 0] * 160 + p[:, 1] * 40 + 8 * fbm(p * 14, 2, 530)) * 0.5 + 0.5)
+        a = mix(a, V(0.16, 0.15, 0.14), (stripe * 0.7)[:, None])
+        white = smoothstep(0.06, 0.03, p[:, 1]) + smoothstep(0.02, 0.0, length((p - V(-0.17, 0.215, 0.075)) / V(1, 1.4, 1)) - 0.03)
+        return mix(a, V(0.86, 0.84, 0.8), clamp(white)[:, None])
+    fur = mat((104, 100, 94), spec=0.12, rough=0.85, sss=0.2, tex=tabby, bump=(0.35, 140, 531))
+    pink = mat((214, 130, 130), spec=0.5, rough=0.3, sss=0.5)
+
+    def eye_tex(p, n, a):
+        for cx in (-0.205, -0.148):
+            pupil = (np.abs(p[:, 0] - cx) < 0.003) & (np.abs(p[:, 1] - 0.287) < 0.011)
+            a = np.where(pupil[:, None], V(0.03, 0.03, 0.02), a)
+        return a
+    eyes = mat((150, 186, 60), spec=2.0, rough=0.05, tex=eye_tex)
+
+    # Front half of the body: chest and shoulders, cut off cleanly and furred over
+    body = ellipsoid((0.0, 0.16, 0.0), (0.15, 0.095, 0.085))
+    m.add(lambda p: -smin(-body(p), 0.06 - p[:, 0], 0.03), fur)
+    m.add(ellipsoid((-0.1, 0.2, 0.01), (0.07, 0.08, 0.07)), fur, 0.04)                        # shoulders
+    for sz, lift in ((-1, 0.0), (1, 0.02)):                                                    # front legs, mid-step
+        m.add(cone((-0.1, 0.15, sz * 0.045), (-0.115 - lift, 0.03 + lift, sz * 0.05), 0.026, 0.02), fur, 0.02)
+        m.add(ellipsoid((-0.125 - lift, 0.018 + lift, sz * 0.05 + 0.01), (0.026, 0.017, 0.022)), fur, 0.01)
+    # Head, turned toward the viewer
+    m.add(ellipsoid((-0.175, 0.29, 0.035), (0.068, 0.06, 0.06)), fur, 0.03)
+    m.add(ellipsoid((-0.177, 0.252, 0.075), (0.034, 0.026, 0.03)), fur, 0.015)               # muzzle
+    for ex in (-0.215, -0.135):                                                               # ears
+        m.add(cone((ex, 0.33, 0.03), (ex + (ex + 0.175) * 0.4, 0.385, 0.025), 0.026, 0.003), fur, 0.01)
+    m.add(ellipsoid((-0.177, 0.267, 0.104), (0.009, 0.006, 0.006)), pink, 0)                 # nose
+    for ex in (-0.205, -0.148):
+        m.add(ellipsoid((ex, 0.287, 0.085), (0.014, 0.012, 0.008)), eyes, 0)
+
+    def ground(pg):
+        d = length((pg[:, [0, 2]] - V(-0.05, 0.0)) / V(1.0, 0.7))
+        a = smoothstep(0.22, 0.1, d) * 0.0
+        return np.zeros_like(pg), a, a
+    m.ground = ground
+    return m
+
+
+FEET = {"999": 0.78, "682": 0.8}
 
 MODELS = {
     "173": (scp173, 1.15), "106": (scp106, 1.25), "096": (scp096, 1.55), "049": (scp049, 1.3),
     "914": (scp914, 5.6), "131": (scp131, 1.1), "999": (scp999, 1.1), "500": (scp500, 1.1),
+    "682": (scp682, 1.95), "529": (scp529, 1.0),
     "unknown": (unknown, 1.1),
 }
 

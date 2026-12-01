@@ -91,6 +91,7 @@ You lay floors, raise walls, install doors and zone rooms, then keep the site ru
 | `R` | Rotate furniture or a module a quarter turn |
 | `G` | Toggle grid |
 | `T` | Open/close the Research window |
+| `O` | Open/close the O5 Directives (goals, rewards, site events) |
 | `P` | Open/close the Personnel office (hire / dismiss staff) |
 | `Space` | Pause / resume the simulation (building still works while paused) |
 | `+` / `-` | Simulation speed: normal, fast, fastest |
@@ -98,9 +99,24 @@ You lay floors, raise walls, install doors and zone rooms, then keep the site ru
 | `F3` | Show/hide the debug panel (when Debug mode is on in Settings) |
 | `F5` | Save (in game) |
 
-## Current features (v0.8)
+## Current features (v0.9)
 
-**New in v0.8: old-school menus**
+**New in v0.9: directives, site events, two new anomalies**
+- **O5 Directives** (`O` or the O5 button): goals from the O5 Council, three open at a time, each paid out when met: open your first rooms, receive and document anomalies, hire security, finish a research project, pass an inspection, drive a breach back with your own guards, keep a clean record for three days, fully document a Keter... Later directives stay classified until earlier ones are done. 14 in all, $2,000 to $15,000 each
+- **Site events**, a few times a day:
+  - *Power fluctuation*: generators run at half output for 45 s; overloaded networks go dark, and unpowered cell doors make breaches far more likely
+  - *D-Class unrest*: several D-Class rush the guards and try to escape at once
+  - *O5 inspection*: an inspector is on site for 75 s. No breach and no deaths: a $3,500 bonus. Otherwise a $2,500 fine
+  - *Budget surplus*, *staff transfer* (a free Researcher or Guard), and a *cafeteria incident* that sends everyone for food at once
+  - Running events show in the Directives window; new sounds for good news and warnings
+- **SCP-682** (Keter): a huge scarred reptile. It smashes through doors, heals while it fights, and takes a lot of sustained fire to drive back. New menu and loading art
+- **SCP-529 "Josie the Half-Cat"** (Safe): a grey tabby whose back half simply isn't there. Wanders its pen
+- Model sheet and lineup tools: `tools/make_sheet.py`, `tools/make_lineup.py`
+
+**v0.8**
+
+
+**Old-school menus**
 - Main menu, New Game and startup screens restyled after classic indie horror menus: plain black, grey worn-metal buttons with a bevelled frame, white typewriter text, and a dark, grainy, flickering picture of an anomaly standing in a pool of light
 - A **loading screen** when a game starts: a picture of an SCP and a few lines about it, "LOADING - xx %" over a bar of white blocks, then "PRESS ANY KEY TO CONTINUE". The game loads in the background
 - Startup shows the Foundation logo, a content note and a loading bar, then the menu

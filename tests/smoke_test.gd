@@ -669,6 +669,93 @@ func _example_site() -> void:
 		"lockdown seals doors for everyone but guards")
 	cont.set_lockdown(false)
 	check(g.staff.walkable(f0, dc, Defs.Role.RESEARCHER), "lockdown lifted")
+
+	print("New anomalies:")
+	g.research.held = [{"idx": idx_of.call("682"), "known": []}, {"idx": idx_of.call("529"), "known": []}]
+	cont.entities.clear()
+	cont.sync()
+	check(cont.entities[0]["state"] == "contained" and cont.entities[1]["state"] == "contained", "682 and 529 contained")
+	check(not cont.start_breach(1), "529 never breaches")
+	check(cont.start_breach(0), "682 breaches")
+	cont.damage(cont.entities[0], 20)
+	var hp0 := int(cont.entities[0]["hp"])
+	for i in 200:
+		cont._update_breach(cont.entities[0], 0.05)
+	check(int(cont.entities[0]["hp"]) > hp0 or cont.entities[0]["state"] != "breach", "682 heals while loose (%d -> %d)" % [hp0, int(cont.entities[0]["hp"])])
+	var shots := 0
+	while cont.entities[0]["state"] == "breach" and shots < 200:
+		cont.damage(cont.entities[0], 2)
+		shots += 1
+	check(cont.entities[0]["state"] == "contained", "sustained fire drives 682 back (%d shots)" % shots)
+	check(ResourceLoader.exists("res://assets/anomalies/682.png") and ResourceLoader.exists("res://assets/anomalies/529.png"),
+		"682 and 529 sprites exist")
+
+	print("O5 directives:")
+	var dirs: Directives = g.directives
+	check(dirs.active().size() == Directives.ACTIVE, "three directives open")
+	check(dirs.done.size() >= 3, "ready-made site starts with its easy directives done (%d)" % dirs.done.size())
+	var m1: int = g.money
+	var rep0 := dirs.repelled
+	cont.start_breach(0)
+	cont.recontain(0, false)
+	check(dirs.repelled == rep0 + 1, "security recontainment counted")
+	dirs.load_dict({})
+	dirs.on_day_end()
+	dirs.on_day_end()
+	check(dirs.clean_days == 2, "two clean days in a row")
+	dirs.on_death()
+	dirs.on_day_end()
+	check(dirs.clean_days == 0, "a death resets the clean streak")
+	check(not dirs.done.is_empty() and g.money > m1, "directives pay out when met (+%s)" % (g.money - m1))
+	var dd := dirs.to_dict()
+	dirs.load_dict(dd)
+	check(dirs.done.size() == (dd["done"] as Array).size(), "directives save and load")
+
+	print("Site events:")
+	var ev: SiteEvents = g.events
+	var out0 := Defs.generator_output()
+	ev.start("brownout")
+	check(Defs.generator_output() < out0, "brownout halves generator output (%d -> %d)" % [out0, Defs.generator_output()])
+	ev.running[0]["left"] = 0.01
+	ev._process(1.0)
+	check(Defs.generator_output() == out0 and not ev.is_running("brownout"), "power back after the brownout")
+	var rogue0 := 0
+	for p: Person in g.staff.people:
+		rogue0 += int(p.rogue)
+	ev.start("riot")
+	var rogue1 := 0
+	for p: Person in g.staff.people:
+		rogue1 += int(p.rogue)
+	check(rogue1 >= rogue0 + 2, "riot: D-Class go rogue (%d)" % (rogue1 - rogue0))
+	for p: Person in g.staff.people:
+		p.rogue = false
+	var m2: int = g.money
+	ev.start("inspection")
+	ev.running[0]["left"] = 0.01
+	ev._process(1.0)
+	check(g.money >= m2 + SiteEvents.INSPECTION_BONUS and dirs.inspections == 1, "clean inspection pays a bonus")
+	m2 = g.money
+	ev.start("inspection")
+	cont.start_breach(0)
+	check(g.money == m2 - SiteEvents.INSPECTION_FINE, "a breach during an inspection is fined")
+	cont.recontain(0, false)
+	ev.running.clear()
+	var n0: int = g.staff.count()
+	ev.start("transfer")
+	check(g.staff.count() == n0 + 1, "staff transfer arrives")
+	m2 = g.money
+	ev.start("surplus")
+	check(g.money > m2, "budget surplus paid")
+	ev.start("food")
+	var hungry := 0
+	for p: Person in g.staff.people:
+		if p.role != Defs.Role.DCLASS and p.hunger < 0.25:
+			hungry += 1
+	check(hungry >= 3, "cafeteria incident makes staff hungry (%d)" % hungry)
+	check(not ev.possible().is_empty(), "events possible on the example site")
+	var ed := ev.to_dict()
+	ev.load_dict(ed)
+	check(ev.next == float(ed["next"]), "events save and load")
 	g.queue_free()
 	await process_frame
 

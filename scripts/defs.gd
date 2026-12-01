@@ -34,10 +34,12 @@ const GENERATOR_COST := 4000
 const GENERATOR_OUTPUT := 40   ## power units
 ## Research bonuses (set by Research).
 static var generator_bonus := 0.0
+## Share of generator output lost to a site event (brownout), 0-1.
+static var power_penalty := 0.0
 
 
 static func generator_output() -> int:
-	return int(round(GENERATOR_OUTPUT * (1.0 + generator_bonus)))
+	return int(round(GENERATOR_OUTPUT * (1.0 + generator_bonus) * (1.0 - power_penalty)))
 const GENERATOR_SIZE := 2
 const LAMP_POWER := 1
 const LAMP_RADIUS := 5.5

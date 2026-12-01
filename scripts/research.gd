@@ -94,6 +94,22 @@ const ANOMALIES := [
 			Test.INTERVIEW: "Not sentient.",
 		},
 		"containment": "Locked safe; use requires O5 approval."},
+	{"id": "682", "name": "The Hard-to-Destroy Reptile", "class": "Keter", "lethal": true, "panic": 0.0,
+		"facts": {
+			Test.OBSERVE: "Huge reptile-like creature of unknown origin, hostile to every living thing it sees.",
+			Test.MATERIAL: "Its tissue regrows from almost any damage, and its body keeps adapting to whatever hurt it last.",
+			Test.EXPOSURE: "The D-Class was dead within seconds. The creature looked stronger afterwards.",
+			Test.INTERVIEW: "Intelligent and able to speak, but only to say how much it loathes all life.",
+		},
+		"containment": "Reinforced tank of hydrochloric acid that keeps it weakened. Destroy it if that ever becomes possible."},
+	{"id": "529", "name": "Josie the Half-Cat", "class": "Safe", "lethal": false, "panic": 0.0,
+		"facts": {
+			Test.OBSERVE: "A grey tabby cat whose back half simply is not there. It walks about as if nothing were missing.",
+			Test.MATERIAL: "The front half is an ordinary healthy cat. Where the rest should be there is nothing to see or touch, and no wound.",
+			Test.EXPOSURE: "It purred and climbed into the D-Class's lap. No harm done.",
+			Test.INTERVIEW: "Meows. Likes being petted and chasing string.",
+		},
+		"containment": "Ordinary pet enclosure with a litter box, bed and toys. Staff may visit."},
 ]
 
 ## Facility projects. cost: research points. needs: anomaly id that must be documented.

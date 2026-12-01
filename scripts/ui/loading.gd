@@ -11,6 +11,7 @@ const SCREENS := [
 	["096", "SCP-096", "A pale, emaciated humanoid about 2.4 metres tall. It is docile until someone sees its face, by any means. It will then reach that person, wherever they are."],
 	["049", "SCP-049", "A humanoid in the dress of a medieval plague doctor. It speaks of \"the Pestilence\" and is convinced it can cure it. Its touch is lethal."],
 	["914", "SCP-914", "A large clockwork device: an Intake booth, an Output booth and a dial between them. Whatever goes in comes out refined: Rough, Coarse, 1:1, Fine or Very Fine."],
+	["682", "SCP-682", "A large, reptile-like creature that hates all life. It regrows from almost any injury and adapts to whatever hurt it. Kept weakened in a tank of acid; destroy it if that ever becomes possible."],
 ]
 const BLOCKS := 24
 const MIN_TIME := 2.2

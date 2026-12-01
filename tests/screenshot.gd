@@ -218,7 +218,7 @@ func _initialize() -> void:
 	root.add_child(ex)
 	await process_frame
 	ex.staff.random_events = false
-	var ids := ["049", "106"]
+	var ids := ["049", "106", "682", "529"]
 	ex.research.held = []
 	for id in ids:
 		for i in Research.ANOMALIES.size():
@@ -241,6 +241,20 @@ func _initialize() -> void:
 	ex.camera.zoom = Vector2(1.6, 1.6)
 	await create_timer(0.5).timeout
 	await _shot("game_anomaly_cell.png")
+	for k in [2, 3]:
+		var ek: Dictionary = ex.containment.entities[k]
+		ex.set_level(int(ek["level"]))
+		ex.camera.position = Vector2(ek["pos"]) * Defs.TILE
+		ex.camera.zoom = Vector2(1.6, 1.6)
+		await create_timer(0.5).timeout
+		await _shot("game_scp%s.png" % ek["id"])
+	# O5 directives with an inspection under way
+	ex.events.start("inspection")
+	ex.directives_panel.toggle()
+	await create_timer(0.6).timeout
+	await _shot("game_directives.png")
+	ex.directives_panel.toggle()
+	ex.events.running.clear()
 	ex.set_level(1)
 	ex.camera.position = Vector2(c0 + Vector2i(-24, 1)) * Defs.TILE
 	ex.camera.zoom = Vector2(1.0, 1.0)

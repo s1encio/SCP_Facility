@@ -292,7 +292,7 @@ func _build_top_bar() -> void:
 		_speed_buttons.append(sb)
 	row.add_child(speeds)
 
-	for pair: Array in [["Lockdown", "lockdown"], ["Staff", "staff"], ["Research", "research"], ["Undo", "undo"],
+	for pair: Array in [["Lockdown", "lockdown"], ["O5", "directives"], ["Staff", "staff"], ["Research", "research"], ["Undo", "undo"],
 			["Save", "save"], ["Menu", "menu"]]:
 		var b := Button.new()
 		if pair[1] == "lockdown":

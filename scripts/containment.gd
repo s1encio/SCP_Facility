@@ -15,21 +15,28 @@ extends Node2D
 ##   096  calm until someone sees its face (exposure test); then hunts that one person
 ##        through any door, kills them, and sits down again
 ##   049  slow; can be shot down
+##   682  fast, smashes through doors and heals while it fights; it takes a lot of
+##        sustained fire to drive it back
 ##   others are Safe and never breach
 
 signal changed
 signal breach_started(id: String)
 signal breach_ended(id: String)
+## Security drove a breached anomaly back (not the MTF).
+signal repelled(id: String)
 
 const BEHAVIOUR := {
 	"173": {"hostile": true, "speed": 9.0, "hp": 0, "rate": 1.0 / 700.0, "unseen": true, "draw": 1.62},
 	"106": {"hostile": true, "speed": 1.3, "hp": 30, "rate": 1.0 / 500.0, "walls": true, "draw": 1.76},
 	"096": {"hostile": true, "speed": 5.5, "hp": 0, "rate": 1.0 / 2400.0, "doors": true, "draw": 2.2},
 	"049": {"hostile": true, "speed": 1.6, "hp": 14, "rate": 1.0 / 1100.0, "draw": 1.83},
+	"682": {"hostile": true, "speed": 3.0, "hp": 70, "regen": 2.5, "rate": 1.0 / 1500.0, "doors": true,
+		"draw": 3.4, "hover": 1.4, "feet": 0.8},
 	"914": {"hostile": false, "big": true, "draw": 5.6, "hover": 2.4, "fill_room": true},
 	"131": {"hostile": false, "speed": 0.8, "wander": true},
-	"999": {"hostile": false, "speed": 0.5, "wander": true},
+	"999": {"hostile": false, "speed": 0.5, "wander": true, "feet": 0.78},
 	"500": {"hostile": false},
+	"529": {"hostile": false, "speed": 1.1, "wander": true, "draw": 2.4},
 }
 const MTF_TIME := 70.0            ## sim seconds until the Mobile Task Force arrives
 const MTF_COST := 4000
@@ -213,6 +220,7 @@ func recontain(slot: int, by_mtf: bool) -> void:
 		game.hud.flash("MTF Epsilon-11 recontained %s (-%s)" % [name, UiStyle.format_money(MTF_COST)], UiStyle.ACCENT)
 	else:
 		game.hud.flash("Security drove %s back into containment" % name, UiStyle.GOOD)
+		repelled.emit(e["id"])
 	breach_ended.emit(e["id"])
 	changed.emit()
 
@@ -341,6 +349,8 @@ func _update_breach(e: Dictionary, delta: float) -> void:
 		recontain(int(e["slot"]), true)
 		return
 	e["kill_cd"] = maxf(0.0, float(e["kill_cd"]) - delta)
+	if b.has("regen"):
+		e["hp"] = mini(int(b["hp"]), int(e["hp"]) + int(_rng.randf() < float(b["regen"]) * delta))
 	# Who to hunt
 	var prey: Person = null
 	if int(e["target"]) >= 0:
@@ -518,7 +528,7 @@ func _draw() -> void:
 		draw_set_transform(ground - Vector2(0, bob), 0.0, Vector2(float(e["facing"]) * (1.0 + wob), 1.0 - wob))
 		var tex := _sprite(e["id"])
 		if tex:
-			var feet := 0.78 if e["id"] == "999" else 0.93
+			var feet := float(b.get("feet", 0.93))     # where the ground line sits in the sprite
 			draw_texture_rect(tex, Rect2(-sz / 2.0, -sz * feet, sz, sz), false, tint)
 		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 		if breach:

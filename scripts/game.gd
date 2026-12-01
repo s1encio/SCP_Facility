@@ -62,6 +62,11 @@ var research_panel: ResearchPanel
 var _pending_research := {}
 var staff_panel: StaffPanel
 var containment: Containment
+var directives: Directives
+var events: SiteEvents
+var directives_panel: DirectivesPanel
+var _pending_directives := {}
+var _pending_events := {}
 var _pending_lockdown := false
 ## Anomaly under the mouse (inspect)
 var _hover_anomaly := {}
@@ -98,6 +103,19 @@ func _ready() -> void:
 	add_child(containment)
 	containment.lockdown = _pending_lockdown
 	research.changed.connect(func() -> void: containment.sync())
+	directives = Directives.new()
+	directives.game = self
+	add_child(directives)
+	events = SiteEvents.new()
+	events.game = self
+	add_child(events)
+	containment.breach_started.connect(func(_id: String) -> void:
+		directives.on_breach()
+		events.on_breach())
+	containment.repelled.connect(func(_id: String) -> void: directives.on_repelled())
+	staff.died.connect(func(_p: Person) -> void:
+		directives.on_death()
+		events.on_death())
 
 	overlay = Overlay.new()
 	overlay.draw_callback = _draw_overlay
@@ -156,6 +174,10 @@ func _ready() -> void:
 	research_panel.research = research
 	hud.add_child(research_panel)
 	research.reapply()
+	directives_panel = DirectivesPanel.new()
+	directives_panel.directives = directives
+	directives_panel.events = events
+	hud.add_child(directives_panel)
 
 	staff_panel = StaffPanel.new()
 	hud.add_child(staff_panel)
@@ -163,6 +185,8 @@ func _ready() -> void:
 	staff_panel.fire_requested.connect(func(r: int) -> void: dismiss(r))
 	staff.changed.connect(_refresh_staff_panel)
 	_load_clock(_pending_clock)
+	directives.load_dict(_pending_directives)
+	events.load_dict(_pending_events)
 	set_sim_speed(1.0)
 	hud.set_lockdown(containment.lockdown)
 	containment.breach_started.connect(func(_id: String) -> void: _update_alarm())
@@ -181,6 +205,7 @@ func _ready() -> void:
 	_on_facility_replaced()
 	if _build_example:
 		ExampleSite.build(self)
+		directives.check(true)      # what the ready-made site already meets isn't paid out
 		_dirty = true
 		welcome = "%s: an example site. Explore, hire staff (P), research the anomaly (T)." % site_name
 	hud.flash(welcome, UiStyle.ACCENT)
@@ -202,6 +227,8 @@ func _init_from_game_state() -> String:
 			_pending_research = data.get("research", {})
 			_pending_clock = data.get("clock", {})
 			_pending_lockdown = bool(data.get("lockdown", false))
+			_pending_directives = data.get("directives", {})
+			_pending_events = data.get("events", {})
 			return "%s loaded. Welcome back, Site Director." % site_name
 	var opts := gs.pending_new
 	gs.pending_new = {}
@@ -1068,9 +1095,10 @@ func _unhandled_input(event: InputEvent) -> void:
 			get_viewport().set_input_as_handled()
 			if debug_spawn_role >= 0:
 				set_debug_spawn(-1)
-			elif staff_panel.visible or research_panel.visible:
+			elif staff_panel.visible or research_panel.visible or directives_panel.visible:
 				staff_panel.visible = false
 				research_panel.visible = false
+				directives_panel.visible = false
 			elif _dragging:
 				_cancel_drag()
 			elif tool != Tool.INSPECT:
@@ -1089,6 +1117,8 @@ func _unhandled_input(event: InputEvent) -> void:
 		elif k.keycode == KEY_L:
 			containment.set_lockdown(not containment.lockdown)
 			hud.set_lockdown(containment.lockdown)
+		elif k.keycode == KEY_O:
+			_on_action("directives")
 		elif k.keycode == KEY_P:
 			staff_panel.toggle()
 			_refresh_staff_panel()
@@ -1131,6 +1161,8 @@ func _on_action(action: String) -> void:
 		"lockdown":
 			containment.set_lockdown(not containment.lockdown)
 			hud.set_lockdown(containment.lockdown)
+		"directives":
+			directives_panel.toggle()
 		"staff":
 			staff_panel.toggle()
 			_refresh_staff_panel()
@@ -1458,6 +1490,8 @@ func save_game() -> void:
 		"research": research.to_dict(),
 		"clock": {"day": day, "time": day_time, "report": last_report},
 		"lockdown": containment.lockdown,
+		"directives": directives.to_dict(),
+		"events": events.to_dict(),
 	}
 	var err := GameState.write_save(GameState.slot_path(site_name), data)
 	if err != OK:
@@ -1477,6 +1511,9 @@ func set_facility(f: Facility, cash: int) -> void:
 	if research:
 		research.load_dict({})
 		research.reapply()
+	if directives:
+		directives.load_dict({})
+		events.load_dict({})
 	_undo.clear()
 	_dirty = false
 	_on_facility_replaced()
@@ -1591,6 +1628,8 @@ func grant_per_day() -> Dictionary:
 
 ## Pays the daily grant and the wages, and shows the report.
 func end_of_day() -> void:
+	if directives:
+		directives.on_day_end()
 	var g := grant_per_day()
 	var wages := wages_per_day()
 	var net: int = int(g["total"]) - wages
@@ -1702,3 +1741,4 @@ func _update_alarm() -> void:
 
 func _exit_tree() -> void:
 	Audio.set_alarm(false)
+	Defs.power_penalty = 0.0
