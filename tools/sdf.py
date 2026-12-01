@@ -248,7 +248,7 @@ def bump_normal(p, n, amp, freq, seed):
 # ---------------------------------------------------------------- renderer
 
 def render(model, out_path, width=1.1, size=192, ss=2, tilt=36.0, feet=0.93, outline=0.55,
-           shadow_alpha=0.45, steps=140, floor_reach=None):
+           shadow_alpha=0.45, steps=140, floor_reach=None, light=(-0.4, 1.0, 0.5), exposure=1.6):
     """Renders the model to an RGBA sprite. width: world units across the sprite."""
     N = size * ss
     a = np.radians(tilt)
@@ -288,7 +288,7 @@ def render(model, out_path, width=1.1, size=192, ss=2, tilt=36.0, feet=0.93, out
     rgb = np.zeros((n_rays, 3), np.float32)
     alpha = np.zeros(n_rays, np.float32)
 
-    L = normalize(V(-0.4, 1.0, 0.5))
+    L = normalize(V(*light))
     L2 = normalize(V(0.8, 0.35, 0.3))
 
     def soft_shadow(p0, ldir, k=10.0):
@@ -395,7 +395,7 @@ def render(model, out_path, width=1.1, size=192, ss=2, tilt=36.0, feet=0.93, out
         alpha = 1 - (1 - alpha) * (1 - oa)
 
     # Film-like tone curve
-    rgb = 1 - np.exp(-rgb * 1.6)
+    rgb = 1 - np.exp(-rgb * exposure)
     rgb = np.power(clamp(rgb), 1 / 1.25)
 
     img = np.zeros((N, N, 4), np.float32)
