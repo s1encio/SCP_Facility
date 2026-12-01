@@ -3,14 +3,15 @@
 
     python3 tools/gen_blood.py
 
-blood_pool_N   a pool under someone who is bleeding out: thick, glossy, darker
-               where it has started to dry at the rim
-blood_splat_N  where someone was killed or shot: a central splash with spikes,
-               satellite droplets and a few streaks
-blood_drop_N   a trail of drips from someone walking while bleeding
+blood_pool_N   a pool under someone who is bleeding out
+blood_splat_N  where someone was shot or killed: an impact splash, spines ending in
+               beads, flung droplets with tails, a fine mist
+blood_drop_N   drips from someone walking while bleeding
 
-Shaded as a thin wet height field lit from the top-left like the rest of the game,
-with a sharp specular glint.
+Every decal is a thickness field. Thin blood is translucent and brighter red, thick
+blood is opaque and nearly black-maroon; edges dry first into a darker brown ring
+(the "coffee ring"); clots darken patches; the wet surface gives a soft sheen with a
+few sharp glints. Light from the top-left like the rest of the game.
 """
 import os
 
@@ -28,39 +29,68 @@ def smooth(a, b, x):
 
 
 def vnoise(n, scale, rng):
-    small = rng.random((n // scale + 2, n // scale + 2)).astype(np.float32)
+    small = rng.random((max(2, int(n / scale)) + 2,) * 2).astype(np.float32)
     return np.asarray(Image.fromarray((small * 255).astype(np.uint8)).resize((n, n), Image.BICUBIC), np.float32) / 255.0
 
 
-def shade(field, n, rng, thick=1.0, wet=1.0):
-    """field: >0 inside the blood. Returns RGBA."""
-    a = smooth(0.0, 0.08, field)
-    h = np.clip(field, 0, 0.6) * thick
-    gy, gx = np.gradient(h * n * 0.08)
+def fbm(n, rng, scales=(64, 24, 9, 4), gain=0.55):
+    out = np.zeros((n, n), np.float32)
+    amp, tot = 1.0, 0.0
+    for s in scales:
+        out += vnoise(n, s * n / 384, rng) * amp
+        tot += amp
+        amp *= gain
+    return out / tot
+
+
+def warp_coords(n, rng, amount):
+    yy, xx = np.mgrid[0:n, 0:n].astype(np.float32) / n
+    wx = (fbm(n, rng, (48, 16)) - 0.5) * amount
+    wy = (fbm(n, rng, (48, 16)) - 0.5) * amount
+    return xx + wx, yy + wy
+
+
+def shade(h, rng, sheen=1.0):
+    """h: blood thickness (0 = none, ~1 = deep). Returns RGBA uint8."""
+    n = h.shape[0]
+    h = np.clip(h, 0, 1.2)
+    present = smooth(0.0, 0.035, h)
+    # Thin films let the floor through; thick blood is opaque
+    alpha = present * np.clip(0.55 + h * 1.4, 0, 0.97)
+    thick = smooth(0.0, 0.55, h)
+    fresh = np.array([0.62, 0.05, 0.035])
+    deep = np.array([0.2, 0.012, 0.012])
+    col = fresh * (1 - thick[..., None]) + deep * thick[..., None]
+    # Drying rim (coffee ring) and dry, browner patches
+    rim = smooth(0.12, 0.0, h) * present
+    dry = smooth(0.55, 0.8, fbm(n, rng, (40, 14, 6))) * present
+    brown = np.array([0.24, 0.06, 0.03])
+    col = col * (1 - 0.55 * rim[..., None]) + brown * (0.55 * rim)[..., None]
+    col = col * (1 - 0.3 * dry[..., None]) + brown * (0.3 * dry)[..., None]
+    # Clots: darker specks inside thick blood
+    clot = smooth(0.72, 0.86, fbm(n, rng, (10, 4))) * thick
+    col = col * (1 - 0.45 * clot[..., None])
+    # Surface: soft wet sheen from the thickness slope, plus small sharp glints
+    gy, gx = np.gradient(h * n * 0.035)
     nn = np.dstack([-gx, -gy, np.ones_like(h)])
     nn /= np.linalg.norm(nn, axis=2, keepdims=True)
     diff = np.clip(nn @ LIGHT, 0, None)
     half = LIGHT + np.array([0, 0, 1.0])
     half /= np.linalg.norm(half)
-    spec = np.clip(nn @ half, 0, 1) ** 60 * 1.6 * wet
-    depth = smooth(0.0, 0.5, field)
-    tone = vnoise(n, 10, rng) * 0.25 + vnoise(n, 40, rng) * 0.2
-    base = np.array([0.42, 0.03, 0.03]) * (0.65 + 0.35 * depth[..., None]) * (0.85 + tone[..., None])
-    # Drying rim: darker and browner at the edge
-    rim = smooth(0.25, 0.0, field) * a
-    base = base * (1 - 0.45 * rim[..., None]) + np.array([0.18, 0.04, 0.02]) * (0.45 * rim)[..., None]
-    rgb = base * (0.55 + 0.6 * diff[..., None]) + spec[..., None] * np.array([1.0, 0.85, 0.8])
+    ndh = np.clip(nn @ half, 0, 1)
+    wet = present * (1 - dry * 0.8)
+    spec = (ndh ** 28 * 0.35 + ndh ** 220 * 1.4) * wet * sheen
+    rgb = col * (0.62 + 0.5 * diff[..., None]) + spec[..., None] * np.array([1.0, 0.86, 0.82])
     out = np.zeros((n, n, 4), np.uint8)
     out[..., :3] = (np.clip(rgb, 0, 1) * 255).astype(np.uint8)
-    out[..., 3] = (np.clip(a * 0.96, 0, 1) * 255).astype(np.uint8)
+    out[..., 3] = (np.clip(alpha, 0, 1) * 255).astype(np.uint8)
     return out
 
 
-def metaballs(n, balls):
-    yy, xx = np.mgrid[0:n, 0:n].astype(np.float32) / n
-    f = np.zeros((n, n), np.float32)
+def metaballs(xx, yy, balls):
+    f = np.zeros_like(xx)
     for cx, cy, r in balls:
-        f += r * r / np.maximum((xx - cx) ** 2 + (yy - cy) ** 2, 1e-5)
+        f += r * r / np.maximum((xx - cx) ** 2 + (yy - cy) ** 2, 1e-6)
     return f
 
 
@@ -70,67 +100,90 @@ def save(name, rgba):
     print("wrote", name)
 
 
-def pool(seed, n=256):
+def pool(seed, n=384):
     rng = np.random.default_rng(seed)
-    balls = [(0.5, 0.5, 0.13)]
-    for _ in range(11):
+    xx, yy = warp_coords(n, rng, 0.12)
+    balls = [(0.5, 0.5, 0.12)]
+    for _ in range(12):
         ang = rng.uniform(0, 2 * np.pi)
-        d = rng.uniform(0.08, 0.28)
-        balls.append((0.5 + np.cos(ang) * d, 0.5 + np.sin(ang) * d * 0.85, rng.uniform(0.025, 0.07)))
-    f = metaballs(n, balls)
-    edge = vnoise(n, 24, rng) * 0.4
-    field = np.clip((f - 1.0 + (edge - 0.2)) * 0.5, -1, 1)
-    # A flat pool: steep at the very edge, level on top
-    field = np.where(field > 0, 0.25 + 0.05 * field, field)
-    return shade(field, n, rng, 0.5, 1.0)
+        d = rng.uniform(0.05, 0.27)
+        balls.append((0.5 + np.cos(ang) * d, 0.5 + np.sin(ang) * d * 0.85, rng.uniform(0.02, 0.065)))
+    f = metaballs(xx, yy, balls)
+    # Thickness: rises quickly from the edge, then levels out with a slight belly
+    level = np.clip(np.log(np.maximum(f, 1e-6)) * 0.55, -1, 1)
+    h = np.where(level > 0, 0.3 + 0.16 * np.sqrt(np.clip(level, 0, 1)), level * 0.5)
+    # A thin translucent film that spread a little further than the pool itself
+    film = np.clip(np.log(np.maximum(f, 1e-6)) * 0.55 + 0.16, -1, 1)
+    h = np.maximum(h, np.where(film > 0, 0.02 + film * 0.12, -1))
+    # Runnels where it crept along floor seams
+    for _ in range(3):
+        ang = rng.uniform(0, 2 * np.pi)
+        ln = rng.uniform(0.12, 0.2)
+        ex = 0.5 + np.cos(ang) * 0.24
+        ey = 0.5 + np.sin(ang) * 0.2
+        t = np.clip(((xx - ex) * np.cos(ang) + (yy - ey) * np.sin(ang)) / ln, 0, 1)
+        d = np.hypot(xx - (ex + np.cos(ang) * ln * t), yy - (ey + np.sin(ang) * ln * t))
+        h = np.maximum(h, (0.012 * (1 - t) + 0.004 - d) * 14)
+    h += (fbm(n, rng, (30, 12)) - 0.5) * 0.025 * (h > 0)
+    return shade(h, rng)
 
 
-def splat(seed, n=256):
+def splat(seed, n=384):
     rng = np.random.default_rng(seed)
-    yy, xx = np.mgrid[0:n, 0:n].astype(np.float32) / n
-    balls = [(0.5, 0.5, 0.09)]
-    for _ in range(6):
+    xx, yy = warp_coords(n, rng, 0.05)
+    # Impact: an irregular central splash
+    balls = [(0.5, 0.5, 0.07)]
+    for _ in range(9):
         ang = rng.uniform(0, 2 * np.pi)
-        d = rng.uniform(0.03, 0.09)
-        balls.append((0.5 + np.cos(ang) * d, 0.5 + np.sin(ang) * d, rng.uniform(0.03, 0.05)))
-    f = metaballs(n, balls)
-    # Spikes thrown out from the middle
+        d = rng.uniform(0.02, 0.08)
+        balls.append((0.5 + np.cos(ang) * d, 0.5 + np.sin(ang) * d, rng.uniform(0.015, 0.04)))
+    f = metaballs(xx, yy, balls)
+    h = np.clip(np.log(np.maximum(f, 1e-6)) * 0.6, -1, 1)
+    h = np.where(h > 0, 0.15 + 0.4 * np.sqrt(np.clip(h, 0, 1)), h * 0.5)
     ang = np.arctan2(yy - 0.5, xx - 0.5)
     rad = np.hypot(xx - 0.5, yy - 0.5)
-    spikes = np.zeros_like(f)
-    for _ in range(11):
+    # Spines: tapering streaks from the splash, each ending in a bead
+    for _ in range(rng.integers(9, 15)):
         a0 = rng.uniform(-np.pi, np.pi)
-        ln = rng.uniform(0.15, 0.34)
-        w = rng.uniform(0.03, 0.055) * (1.0 - rad / ln)          # tapering tendril
+        ln = rng.uniform(0.13, 0.32)
+        w0 = rng.uniform(0.012, 0.026)
         da = np.abs(np.angle(np.exp(1j * (ang - a0)))) * rad
-        spikes = np.maximum(spikes, smooth(np.maximum(w, 0.002), 0.0, da) * (rad < ln))
-    field = np.maximum(np.maximum((f - 1.0) * 0.5, spikes * 0.5 - 0.2), -0.4)
-    # Satellite droplets, some stretched along their flight
-    for _ in range(26):
+        taper = w0 * np.clip(1 - (rad - 0.05) / ln, 0.15, 1)
+        streak = (taper - da) * 20 * (rad < ln + 0.05)
+        h = np.maximum(h, np.clip(streak, -1, 0.3))
+        bx, by = 0.5 + np.cos(a0) * (ln + 0.05), 0.5 + np.sin(a0) * (ln + 0.05)
+        br = rng.uniform(0.008, 0.018)
+        h = np.maximum(h, (br - np.hypot(xx - bx, yy - by)) * 30)
+    # Flung droplets: elongated along their flight, with a thin tail behind
+    for _ in range(rng.integers(22, 34)):
         a0 = rng.uniform(-np.pi, np.pi)
-        d = rng.uniform(0.18, 0.46)
+        d = rng.uniform(0.15, 0.47)
         cx, cy = 0.5 + np.cos(a0) * d, 0.5 + np.sin(a0) * d
-        r = rng.uniform(0.006, 0.02)
-        st = rng.uniform(1.0, 2.6)
+        r = rng.uniform(0.004, 0.016) * (1.2 - d)
+        st = 1.0 + d * rng.uniform(1.0, 3.0)
         u = (xx - cx) * np.cos(a0) + (yy - cy) * np.sin(a0)
         v = -(xx - cx) * np.sin(a0) + (yy - cy) * np.cos(a0)
-        field = np.maximum(field, (1 - np.hypot(u / st, v) / r) * 0.35)
-    field += (vnoise(n, 6, rng) - 0.5) * 0.08
-    field = np.clip(field, -1, 1)
-    field = np.where(field > 0, 0.2 + 0.08 * field, field)
-    return shade(field, n, rng, 0.5, 0.9)
+        drop = (r - np.hypot(u / st, v)) * 40
+        tail = (r * 0.35 * np.clip(1 + u / (r * 6), 0, 1) - np.abs(v)) * 40 * (u < 0) * (u > -r * 6)
+        h = np.maximum(h, np.clip(np.maximum(drop, tail), -1, 0.45))
+    # Fine mist
+    mist = (vnoise(n, 1.6, rng) > 0.985) * smooth(0.45, 0.15, rad) * smooth(0.06, 0.12, rad)
+    h = np.maximum(h, mist * 0.08)
+    return shade(h, rng, 0.9)
 
 
-def drops(seed, n=64):
+def drops(seed, n=96):
     rng = np.random.default_rng(seed)
     yy, xx = np.mgrid[0:n, 0:n].astype(np.float32) / n
-    field = np.full((n, n), -1.0, np.float32)
-    for _ in range(rng.integers(2, 5)):
-        cx, cy = rng.uniform(0.3, 0.7), rng.uniform(0.3, 0.7)
-        r = rng.uniform(0.07, 0.16)
-        field = np.maximum(field, (1 - np.hypot(xx - cx, yy - cy) / r) * 0.4)
-    field += (vnoise(n, 4, rng) - 0.5) * 0.12
-    return shade(field, n, rng, 0.8, 0.8)
+    h = np.full((n, n), -1.0, np.float32)
+    for k in range(rng.integers(2, 4)):
+        cx, cy = rng.uniform(0.35, 0.65), rng.uniform(0.35, 0.65)
+        r = rng.uniform(0.07, 0.13) if k == 0 else rng.uniform(0.03, 0.06)
+        ang = np.arctan2(yy - cy, xx - cx)
+        scallop = 1 + 0.12 * np.sin(ang * rng.integers(7, 12) + rng.uniform(0, 6))
+        h = np.maximum(h, (r * scallop - np.hypot(xx - cx, yy - cy)) * 6)
+    h = np.where(h > 0, 0.1 + h, h)
+    return shade(h, rng, 0.8)
 
 
 if __name__ == "__main__":
