@@ -1,0 +1,844 @@
+#!/usr/bin/env python3
+"""Personnel sprites (assets/people/), drawn as vector art and rasterised with rsvg-convert.
+
+    python3 tools/gen_people_svg.py [role ...]
+
+Style: a blend of colony-sim top-down characters (original designs): a small round head
+with dot eyes and simple brows on a tall bell-shaped body, arms as soft lines down the
+sides with small hands, flat colours with one cool shadow tone and one highlight, and a
+dark warm outline (thicker outside, thinner inside).
+
+Files: <role>_<variant>_<dir>.png, 192x192. Directions: s (front), n (back), e (side,
+facing right; the game mirrors it for west). Feet at 93% of the height.
+"""
+import os
+import random
+import subprocess
+import sys
+import tempfile
+
+OUT = os.path.join(os.path.dirname(__file__), "..", "assets", "people")
+W = 192
+G = 178.5                    # ground line (0.93 * 192)
+INK = "#211c1e"
+OL = 5.0                     # outer outline
+IL = 2.6                     # inner lines
+VARIANTS = 4
+
+SKIN = ["#f0c9a6", "#d9a37c", "#a8714c", "#6e4630", "#e8b995", "#8c5a3c"]
+HAIR = ["#2a2220", "#4a3326", "#7a5432", "#c9a25a", "#a4532d", "#8e8a86", "#1c1c1f"]
+
+
+# ---------------------------------------------------------------- small helpers
+
+def shade(hexc, k):
+    """k < 1 darker (shifted a touch toward cool), k > 1 lighter (toward warm)."""
+    h = hexc.lstrip("#")
+    r, g, b = (int(h[i:i + 2], 16) for i in (0, 2, 4))
+    if k < 1:
+        r, g, b = r * k * 0.96, g * k * 0.98, b * k * 1.06
+    else:
+        r, g, b = r + (255 - r) * (k - 1) * 1.05, g + (255 - g) * (k - 1), b + (255 - b) * (k - 1) * 0.9
+    return "#%02x%02x%02x" % tuple(max(0, min(255, int(v))) for v in (r, g, b))
+
+
+def P(*pts):
+    return " ".join("%.1f,%.1f" % p for p in pts)
+
+
+class S:
+    """SVG builder for one sprite."""
+
+    def __init__(self):
+        self.defs = []
+        self.parts = []
+        self.n = 0
+
+    def add(self, s):
+        self.parts.append(s)
+
+    def clip(self, d):
+        self.n += 1
+        cid = "c%d" % self.n
+        self.defs.append('<clipPath id="%s"><path d="%s"/></clipPath>' % (cid, d))
+        return cid
+
+    def path(self, d, fill, stroke=INK, sw=OL, extra=""):
+        self.add('<path d="%s" fill="%s" stroke="%s" stroke-width="%.1f" stroke-linejoin="round" '
+                 'stroke-linecap="round" %s/>' % (d, fill, stroke, sw, extra))
+
+    def line(self, d, stroke=INK, sw=IL, op=1.0):
+        self.add('<path d="%s" fill="none" stroke="%s" stroke-width="%.1f" stroke-linecap="round" '
+                 'stroke-linejoin="round" opacity="%.2f"/>' % (d, stroke, sw, op))
+
+    def circle(self, cx, cy, r, fill, stroke=INK, sw=OL, op=1.0):
+        self.add('<circle cx="%.1f" cy="%.1f" r="%.1f" fill="%s" stroke="%s" stroke-width="%.1f" opacity="%.2f"/>'
+                 % (cx, cy, r, fill, stroke, sw, op))
+
+    def ellipse(self, cx, cy, rx, ry, fill, stroke=INK, sw=OL, op=1.0, rot=0):
+        self.add('<ellipse cx="%.1f" cy="%.1f" rx="%.1f" ry="%.1f" fill="%s" stroke="%s" stroke-width="%.1f" '
+                 'opacity="%.2f" transform="rotate(%.1f %.1f %.1f)"/>' % (cx, cy, rx, ry, fill, stroke, sw, op, rot, cx, cy))
+
+    def rect(self, x, y, w, h, fill, rx=2, stroke=INK, sw=IL, op=1.0):
+        self.add('<rect x="%.1f" y="%.1f" width="%.1f" height="%.1f" rx="%.1f" fill="%s" stroke="%s" '
+                 'stroke-width="%.1f" opacity="%.2f"/>' % (x, y, w, h, rx, fill, stroke, sw, op))
+
+    def text(self, x, y, s, size, fill, weight="bold"):
+        self.add('<text x="%.1f" y="%.1f" font-family="DejaVu Sans" font-weight="%s" font-size="%.1f" '
+                 'text-anchor="middle" fill="%s">%s</text>' % (x, y, weight, size, fill, s))
+
+    def group(self, cid, inner):
+        self.add('<g clip-path="url(#%s)">%s</g>' % (cid, "".join(inner)))
+
+    def svg(self):
+        return ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 %d %d" width="%d" height="%d"><defs>%s</defs>%s</svg>'
+                % (W, W, W, W, "".join(self.defs), "".join(self.parts)))
+
+
+# ---------------------------------------------------------------- body geometry
+
+HEAD = {"s": (96, 44, 27), "n": (96, 44, 27), "e": (99, 44, 26)}
+
+
+def body_d(view, bulk=1.0):
+    """Bell-shaped body outline: narrow rounded shoulders flaring to a wide base."""
+    if view == "e":
+        hb, hs, x0 = 36 * bulk, 24 * bulk, 96
+    else:
+        hb, hs, x0 = 44 * bulk, 29 * bulk, 96
+    top = 66
+    return ("M%.1f,%.1f C%.1f,%.1f %.1f,%.1f %.1f,%.1f C%.1f,%.1f %.1f,%.1f %.1f,%.1f "
+            "C%.1f,%.1f %.1f,%.1f %.1f,%.1f Q%.1f,%.1f %.1f,%.1f Z" % (
+                x0 - hb, G - 2,
+                x0 - hb - 2, 128, x0 - hs - 4, top + 8, x0 - hs + 6, top + 2,
+                x0 - 8, top - 4, x0 + 8, top - 4, x0 + hs - 6, top + 2,
+                x0 + hs + 4, top + 8, x0 + hb + 2, 128, x0 + hb, G - 2,
+                x0, G + 6, x0 - hb, G - 2))
+
+
+def half_at(view, y, bulk=1.0):
+    """Approximate half width of the body at height y (for placing details)."""
+    hb, hs = (36, 24) if view == "e" else (44, 29)
+    t = max(0.0, min(1.0, (y - 70) / (G - 70)))
+    return (hs + (hb - hs) * (1 - (1 - t) ** 1.6)) * bulk
+
+
+def body(s, view, col, bulk=1.0, lower=None, split=128):
+    """Body fill (optional lower colour below `split`), cool shadow down the right side."""
+    d = body_d(view, bulk)
+    s.path(d, col, sw=0)
+    cid = s.clip(d)
+    inner = []
+    if lower:
+        inner.append('<rect x="0" y="%.1f" width="192" height="80" fill="%s"/>' % (split, lower))
+    # shadow: a band down the right side and a soft floor bounce at the bottom
+    inner.append('<path d="M%.1f,40 Q%.1f,120 %.1f,190 L200,190 L200,40 Z" fill="#1b1432" opacity="0.2"/>'
+                 % (96 + (12 if view != "e" else 6), 96 + (22 if view != "e" else 10), 96 + (30 if view != "e" else 16)))
+    inner.append('<path d="M40,%.1f Q96,%.1f 152,%.1f L152,190 L40,190 Z" fill="#1b1432" opacity="0.12"/>' % (G - 10, G - 16, G - 10))
+    inner.append('<path d="M%.1f,74 Q%.1f,100 %.1f,140" fill="none" stroke="#fff" stroke-width="5" opacity="0.18" '
+                 'stroke-linecap="round"/>' % (96 - half_at(view, 80, bulk) + 9, 96 - half_at(view, 100, bulk) + 8,
+                                               96 - half_at(view, 140, bulk) + 9))
+    s.group(cid, inner)
+    return d, cid
+
+
+def outline(s, d):
+    s.path(d, "none", sw=OL)
+
+
+def shadow(s, rx=48):
+    s.ellipse(96, G + 2, rx, 9, "#000", sw=0, op=0.22)
+
+
+def arms(s, view, skin, sleeve_line=INK, hands=True, at_gun=False, glove=None):
+    """Arm creases down the sides and small hands (or hands on a weapon)."""
+    hand = glove or skin
+    if view == "e":
+        s.line("M100,84 Q108,116 104,146", sleeve_line, IL, 0.55)
+        if hands and not at_gun:
+            s.circle(105, 149, 7.5, hand, sw=3.2)
+        return
+    for sx in (-1, 1):
+        x1 = 96 + sx * 25
+        s.line("M%.1f,84 Q%.1f,118 %.1f,146" % (x1, 96 + sx * 33, 96 + sx * 34), sleeve_line, IL, 0.55)
+    if hands and not at_gun:
+        for sx in (-1, 1):
+            s.circle(96 + sx * 42, 150, 7.5, hand, sw=3.2)
+
+
+def head(s, view, skin):
+    cx, cy, r = HEAD[view]
+    s.circle(cx, cy, r, skin, sw=0)
+    cid = s.clip("M%.1f,%.1f a%.1f,%.1f 0 1,0 %.1f,0 a%.1f,%.1f 0 1,0 %.1f,0" % (cx - r, cy, r, r, 2 * r, r, r, -2 * r))
+    s.group(cid, ['<circle cx="%.1f" cy="%.1f" r="%.1f" fill="#1b1432" opacity="0.16"/>' % (cx + r * 0.55, cy + r * 0.5, r),
+                  '<circle cx="%.1f" cy="%.1f" r="%.1f" fill="#fff4e0" opacity="0.14"/>' % (cx - r * 0.45, cy - r * 0.5, r * 0.55)])
+    return cid
+
+
+def head_outline(s, view):
+    cx, cy, r = HEAD[view]
+    s.circle(cx, cy, r, "none", sw=OL)
+
+
+def face(s, view, brows=0, eyes="#211c1e", eye_y=0, glasses=False):
+    cx, cy, r = HEAD[view]
+    ey = cy + 4 + eye_y
+    if view == "s":
+        pts = [cx - 9.5, cx + 9.5]
+    elif view == "e":
+        pts = [cx + 14]
+    else:
+        return
+    for x in pts:
+        s.circle(x, ey, 3.3, eyes, sw=0)
+        s.circle(x - 1.0, ey - 1.2, 1.0, "#ffffff", sw=0, op=0.7)
+    if brows:
+        tilt = {1: 0, 2: 2.2, 3: -2.0}.get(brows, 0)
+        for k, x in enumerate(pts):
+            side = -1 if (view == "s" and k == 0) else 1
+            s.line("M%.1f,%.1f L%.1f,%.1f" % (x - 4.5, ey - 8 + tilt * side * (1 if view == "s" else 0), x + 4.5,
+                                               ey - 8 - tilt * side * (1 if view == "s" else 0)), INK, 2.4)
+    if glasses:
+        for x in pts:
+            s.circle(x, ey, 6.2, "#d8eef5", stroke=INK, sw=2.0, op=0.85)
+            s.circle(x, ey, 2.6, "#211c1e", sw=0)
+        if view == "s":
+            s.line("M%.1f,%.1f L%.1f,%.1f" % (pts[0] + 6, ey, pts[1] - 6, ey), INK, 2.0)
+        else:
+            s.line("M%.1f,%.1f L%.1f,%.1f" % (pts[0] - 6, ey, cx - 8, ey - 2), INK, 2.0)
+
+
+def hair(s, view, style, col, hcid=None):
+    """Hair drawn over the head (clipped to it), plus pieces that stick out."""
+    cx, cy, r = HEAD[view]
+    dark = shade(col, 0.75)
+    inner = []
+    if view == "n":
+        # back of the head: hair covers most of it
+        if style == 3:
+            inner.append('<rect x="0" y="0" width="192" height="%.1f" fill="%s" opacity="0.35"/>' % (cy + r * 0.4, col))
+        else:
+            inner.append('<path d="M0,0 L192,0 L192,%.1f Q%.1f,%.1f 0,%.1f Z" fill="%s"/>' % (cy + r * 0.55, cx, cy + r * 0.8,
+                                                                                          cy + r * 0.55, col))
+            inner.append('<path d="M%.1f,%.1f Q%.1f,%.1f %.1f,%.1f" stroke="%s" stroke-width="2.2" fill="none" opacity="0.7"/>'
+                         % (cx - 6, cy - r, cx - 2, cy, cx - 8, cy + r * 0.5, dark))
+    elif view == "s":
+        if style == 0:      # short crop
+            inner.append('<path d="M0,0 L192,0 L192,%.1f Q%.1f,%.1f %.1f,%.1f Q%.1f,%.1f %.1f,%.1f Q%.1f,%.1f 0,%.1f Z" fill="%s"/>'
+                         % (cy - 2, cx + r * 0.7, cy - r * 0.55, cx, cy - r * 0.5, cx - r * 0.5, cy - r * 0.48,
+                            cx - r * 0.7, cy - r * 0.3, cx - r, cy - r * 0.2, cy - 2, col))
+        elif style == 1:    # side part, fringe sweeping right
+            inner.append('<path d="M0,0 L192,0 L192,%.1f Q%.1f,%.1f %.1f,%.1f Q%.1f,%.1f %.1f,%.1f L0,%.1f Z" fill="%s"/>'
+                         % (cy + 4, cx + r * 0.9, cy - r * 0.1, cx + r * 0.2, cy - r * 0.42, cx - r * 0.5, cy - r * 0.5,
+                            cx - r * 0.75, cy - r * 0.05, cy, col))
+            inner.append('<path d="M%.1f,%.1f Q%.1f,%.1f %.1f,%.1f" stroke="%s" stroke-width="2" fill="none"/>'
+                         % (cx - r * 0.35, cy - r * 0.95, cx - r * 0.3, cy - r * 0.6, cx - r * 0.45, cy - r * 0.45, dark))
+        elif style == 2:    # long: fringe with locks down the sides
+            inner.append('<path d="M0,0 L192,0 L192,%.1f Q%.1f,%.1f %.1f,%.1f Q%.1f,%.1f %.1f,%.1f L0,%.1f Z" fill="%s"/>'
+                         % (cy + r, cx + r * 0.65, cy - r * 0.05, cx + r * 0.1, cy - r * 0.5, cx - r * 0.6, cy - r * 0.45,
+                            cx - r * 0.7, cy + r, cy + r, col))
+        elif style == 3:    # buzzed
+            inner.append('<path d="M0,0 L192,0 L192,%.1f Q%.1f,%.1f 0,%.1f Z" fill="%s" opacity="0.55"/>'
+                         % (cy - r * 0.25, cx, cy - r * 0.7, cy - r * 0.25, col))
+        elif style == 4:    # pulled back with a bun
+            inner.append('<path d="M0,0 L192,0 L192,%.1f Q%.1f,%.1f %.1f,%.1f Q%.1f,%.1f 0,%.1f Z" fill="%s"/>'
+                         % (cy - 1, cx + r * 0.6, cy - r * 0.62, cx, cy - r * 0.62, cx - r * 0.6, cy - r * 0.62, cy - 1, col))
+        elif style == 5:    # curls
+            for k in range(7):
+                ax = cx - r + k * r / 3
+                inner.append('<circle cx="%.1f" cy="%.1f" r="%.1f" fill="%s"/>' % (ax, cy - r * 0.55 + abs(k - 3) * 2.2, r * 0.42, col))
+            inner.append('<rect x="0" y="0" width="192" height="%.1f" fill="%s"/>' % (cy - r * 0.6, col))
+    else:  # side view: hair over the top and back of the head
+        if style == 3:
+            inner.append('<path d="M0,0 L192,0 L192,%.1f Q%.1f,%.1f 0,%.1f Z" fill="%s" opacity="0.55"/>'
+                         % (cy - r * 0.3, cx, cy - r * 0.75, cy + r * 0.3, col))
+        else:
+            back = cy + r * (0.9 if style == 2 else 0.35)
+            inner.append('<path d="M0,0 L192,0 L192,%.1f Q%.1f,%.1f %.1f,%.1f Q%.1f,%.1f %.1f,%.1f L0,%.1f Z" fill="%s"/>'
+                         % (cy - r * 0.35, cx + r * 0.6, cy - r * 0.62, cx + r * 0.1, cy - r * 0.48, cx - r * 0.1,
+                            cy - r * 0.1, cx - r * 0.35, back, back, col))
+            if style == 5:
+                for k in range(5):
+                    inner.append('<circle cx="%.1f" cy="%.1f" r="%.1f" fill="%s"/>' % (cx - r + k * r * 0.45, cy - r * 0.6, r * 0.4, col))
+    if hcid:
+        s.group(hcid, inner)
+    # pieces outside the head outline
+    if style == 4 and view in ("s", "n", "e"):
+        bx = cx if view != "e" else cx - r * 0.75
+        by = cy - r - 2 if view != "e" else cy - r * 0.6
+        s.circle(bx, by, 9, col, sw=3.5)
+    if style == 2 and view == "n":
+        s.path("M%.1f,%.1f Q%.1f,%.1f %.1f,%.1f L%.1f,%.1f Q%.1f,%.1f %.1f,%.1f Z" % (
+            cx - r * 0.85, cy + r * 0.4, cx - r * 0.9, cy + r * 1.35, cx - r * 0.4, cy + r * 1.45,
+            cx + r * 0.4, cy + r * 1.45, cx + r * 0.9, cy + r * 1.35, cx + r * 0.85, cy + r * 0.4), col, sw=3.5)
+
+
+def beard(s, view, style, col):
+    cx, cy, r = HEAD[view]
+    if view == "n" or style == 0:
+        return
+    hc = s.clip("M%.1f,%.1f a%.1f,%.1f 0 1,0 %.1f,0 a%.1f,%.1f 0 1,0 %.1f,0" % (cx - r, cy, r, r, 2 * r, r, r, -2 * r))
+    if view == "s":
+        if style == 1:   # full beard
+            d = "M%.1f,%.1f Q%.1f,%.1f %.1f,%.1f Q%.1f,%.1f %.1f,%.1f Q%.1f,%.1f %.1f,%.1f Z" % (
+                cx - r, cy + 2, cx - r * 0.6, cy + r * 1.2, cx, cy + r * 1.15, cx + r * 0.6, cy + r * 1.2, cx + r, cy + 2,
+                cx, cy + r * 0.35, cx - r, cy + 2)
+        else:            # moustache + goatee
+            d = "M%.1f,%.1f Q%.1f,%.1f %.1f,%.1f Q%.1f,%.1f %.1f,%.1f Q%.1f,%.1f %.1f,%.1f Z" % (
+                cx - 9, cy + 14, cx, cy + 10, cx + 9, cy + 14, cx + 5, cy + r, cx, cy + r + 1, cx - 5, cy + r, cx - 9, cy + 14)
+    else:
+        d = "M%.1f,%.1f L%.1f,%.1f Q%.1f,%.1f %.1f,%.1f Q%.1f,%.1f %.1f,%.1f Q%.1f,%.1f %.1f,%.1f Z" % (
+            cx - r * 0.25, cy - 2, cx - r * 0.05, cy + 8, cx + r * 0.5, cy + 12, cx + r * 1.0, cy + 12,
+            cx + r * 0.8, cy + r * 1.05, cx + r * 0.1, cy + r * 1.05, cx - r * 0.4, cy + r * 0.6, cx - r * 0.25, cy - 2)
+        if style == 2:
+            d = "M%.1f,%.1f Q%.1f,%.1f %.1f,%.1f Q%.1f,%.1f %.1f,%.1f Z" % (
+                cx + r * 0.35, cy + 13, cx + r * 0.85, cy + 12, cx + r * 0.75, cy + r * 0.95, cx + r * 0.4, cy + r, cx + r * 0.35, cy + 13)
+    s.add('<g clip-path="url(#%s)"><path d="%s" fill="%s" stroke="%s" stroke-width="2"/></g>' % (hc, d, col, shade(col, 0.7)))
+
+
+# ---------------------------------------------------------------- props
+
+def gun(s, view, kind="smg", dark="#26282c"):
+    """Weapon held across the body, hands on it (front and side views only)."""
+    if view == "n":
+        # slung on the back: only the muzzle shows over the right shoulder
+        if kind != "flamer":
+            s.path("M114,72 L124,48 L131,51 L121,76 Z", dark, sw=2.6)
+        return
+    if kind == "flamer":
+        if view == "s":
+            s.path("M58,150 L140,104 L146,112 L64,158 Z", "#9aa0a8", sw=3)
+            s.rect(138, 99, 14, 14, "#3a3a3e", rx=3, sw=2.6)
+            s.circle(152, 104, 6, "#ff9a2e", stroke="#ffd27a", sw=2)
+            s.circle(70, 146, 7.5, "#3a3a3e", sw=3)
+            s.circle(120, 120, 7.5, "#3a3a3e", sw=3)
+        else:
+            s.path("M86,128 L170,118 L171,127 L87,137 Z", "#9aa0a8", sw=3)
+            s.rect(166, 114, 12, 16, "#3a3a3e", rx=3, sw=2.6)
+            s.circle(181, 122, 6, "#ff9a2e", stroke="#ffd27a", sw=2)
+            s.circle(104, 134, 7.5, "#3a3a3e", sw=3)
+            s.circle(140, 128, 7.5, "#3a3a3e", sw=3)
+        return
+    long_ = kind == "lmg"
+    if view == "s":
+        x1, y1 = (152, 100) if long_ else (142, 106)
+        s.path("M54,154 L%.1f,%.1f L%.1f,%.1f L62,162 Z" % (x1, y1, x1 + 4, y1 + 9), dark, sw=3)
+        s.path("M84,138 L92,152 L100,148 L94,134 Z", dark, sw=2.6)          # magazine
+        if long_:
+            s.rect(96, 124, 20, 18, "#4b5236", rx=2, sw=2.6)
+    else:
+        x1 = 182 if long_ else 172
+        s.path("M78,130 L%.1f,122 L%.1f,131 L80,140 Z" % (x1, x1), dark, sw=3)
+        s.path("M112,134 L114,150 L122,149 L121,132 Z", dark, sw=2.6)
+        if long_:
+            s.rect(124, 130, 18, 16, "#4b5236", rx=2, sw=2.6)
+
+
+def gun_hands(s, view, col):
+    if view == "s":
+        s.circle(70, 148, 7.5, col, sw=3.2)
+        s.circle(118, 122, 7.5, col, sw=3.2)
+    elif view == "e":
+        s.circle(104, 138, 7.5, col, sw=3.2)
+        s.circle(148, 128, 7.5, col, sw=3.2)
+
+
+# ---------------------------------------------------------------- roles
+
+def look(v, role):
+    rng = random.Random(hash(role) % 1000 + v * 31)
+    return {
+        "skin": SKIN[(v * 2 + len(role)) % len(SKIN)],
+        "hair": HAIR[(v * 3 + len(role) * 2) % len(HAIR)],
+        "style": [0, 1, 2, 5, 4, 3][(v + len(role)) % 6],
+        "beard": [0, 0, 1, 2][(v * 3 + len(role)) % 4],
+        "brows": 1 + (v + len(role)) % 3,
+        "rng": rng,
+    }
+
+
+def person(view, lk, outfit_fn, bulk=1.0, hat=None, face_fn=None, beardable=True, armed=None, glove=None):
+    """Draws a person. outfit_fn(s, view) paints clothes over the body base; hat(s, view)
+    draws head gear; face_fn replaces the default face (masks, hoods)."""
+    s = S()
+    shadow(s, 48 * bulk if view != "e" else 40 * bulk)
+    d = outfit_fn(s, view, "base")
+    outfit_fn(s, view, "detail")
+    arms(s, view, lk["skin"], hands=armed is None, glove=glove)
+    if armed:
+        gun(s, view, armed)
+    outline(s, d)
+    if armed:
+        gun_hands(s, view, glove or lk["skin"])
+    # head
+    hcid = head(s, view, lk["skin"])
+    if face_fn:
+        face_fn(s, view, hcid)
+    else:
+        hair(s, view, lk["style"], lk["hair"], hcid)
+        if beardable:
+            beard(s, view, lk["beard"], lk["hair"])
+        face(s, view, brows=lk["brows"], glasses=lk.get("glasses", False))
+    head_outline(s, view)
+    if hat:
+        hat(s, view)
+    return s
+
+
+def coverall(col, lower=None, bulk=1.0, collar=None, zip_=True):
+    """Generic outfit painter: returns the body path on 'base'."""
+    def fn(s, view, stage):
+        if stage == "base":
+            d, _ = body(s, view, col, bulk, lower)
+            fn.d = d
+            return d
+        if collar and view == "s":
+            s.path("M80,70 L96,90 L112,70", collar, sw=IL)
+        elif collar and view == "e":
+            s.path("M98,66 L112,72 L102,82 Z", collar, sw=IL)
+        if zip_ and view == "s":
+            s.line("M96,90 L96,170", shade(col, 0.7), 2.2, 0.8)
+        return fn.d
+    return fn
+
+
+def dclass(v, view):
+    lk = look(v, "dclass")
+    orange = "#e07a2a"
+
+    def outfit(s, view, stage):
+        if stage == "base":
+            d, _ = body(s, view, orange)
+            outfit.d = d
+            return d
+        if view == "s":
+            s.path("M80,69 L96,88 L112,69", shade(orange, 0.82), sw=IL)
+            s.rect(100, 98, 24, 13, "#f3ead6", rx=2)
+            s.text(112, 108, "D-%d" % (10 + v * 7), 8.5, INK)
+            s.line("M96,88 L96,170", shade(orange, 0.72), 2.2, 0.8)
+            s.line("M58,160 L134,160", shade(orange, 0.72), 2.0, 0.5)
+        elif view == "n":
+            s.text(96, 136, "D", 44, shade(orange, 0.72))
+        else:
+            s.path("M99,66 L112,73 L103,82 Z", shade(orange, 0.82), sw=IL)
+            s.rect(108, 100, 12, 12, "#f3ead6", rx=2)
+        return outfit.d
+    lk["style"] = [3, 0, 3, 1][v]
+    return person(view, lk, outfit)
+
+
+def researcher(v, view):
+    lk = look(v, "researcher")
+    lk["glasses"] = v in (0, 2)
+    coat = "#eeece6"
+    shirt = ["#7ea6c9", "#c98e8e", "#93b089", "#d6c27a"][v]
+    tie = ["#3b4f7a", "#7a2f36", "#2f3f2f", "#5b3b6b"][v]
+
+    def outfit(s, view, stage):
+        if stage == "base":
+            d, cid = body(s, view, coat)
+            outfit.d = d
+            if view == "s":
+                s.group(cid, ['<path d="M80,64 L96,104 L112,64 Z" fill="%s"/>' % shirt,
+                              '<path d="M93,78 L96,74 L99,78 L98,100 L96,104 L94,100 Z" fill="%s"/>' % tie])
+            return d
+        if view == "s":
+            s.line("M80,66 L92,118 L90,172", INK, IL, 0.8)
+            s.line("M112,66 L100,118 L102,172", INK, IL, 0.8)
+            s.rect(110, 132, 16, 14, shade(coat, 0.92), rx=2, sw=2)
+            s.rect(70, 104, 13, 17, "#ffffff", rx=2, sw=2)                 # ID badge
+            s.rect(72, 107, 9, 5, "#6aa0c8", rx=1, sw=0)
+            s.line("M77,104 L84,72", "#b03a3a", 2.2)
+            s.line("M114,128 L116,122", "#2a5ab0", 2.2)
+        elif view == "n":
+            s.line("M96,120 L96,176", INK, IL, 0.6)
+            s.line("M74,92 Q96,98 118,92", INK, IL, 0.4)
+        else:
+            s.path("M98,66 L110,72 L103,90 Z", shirt, sw=IL)
+            s.line("M110,72 L106,176", INK, IL, 0.7)
+        return outfit.d
+    return person(view, lk, outfit)
+
+
+def janitor(v, view):
+    lk = look(v, "janitor")
+    col = ["#5f7a92", "#5a7f86", "#6a7690", "#5f7a92"][v]
+
+    def outfit(s, view, stage):
+        if stage == "base":
+            d, _ = body(s, view, col)
+            outfit.d = d
+            return d
+        belt_y = 134
+        hw = half_at(view, belt_y)
+        cx = 96
+        s.path("M%.1f,%.1f L%.1f,%.1f L%.1f,%.1f L%.1f,%.1f Z" % (cx - hw + 1, belt_y, cx + hw - 1, belt_y,
+                                                                   cx + hw - 1, belt_y + 7, cx - hw + 1, belt_y + 7),
+               "#3b3530", sw=IL)
+        if view == "s":
+            s.path("M82,70 L96,84 L110,70", shade(col, 0.8), sw=IL)
+            s.rect(104, 96, 20, 10, "#f1ede2", rx=2, sw=2)
+            s.line("M108,101 L120,101", "#4a6a8a", 2)
+            s.rect(64, 136, 14, 14, "#4b4038", rx=2, sw=2.2)
+            s.rect(84, 92, 14, 16, shade(col, 0.9), rx=2, sw=2)
+        elif view == "e":
+            s.rect(84, 138, 12, 14, "#4b4038", rx=2, sw=2.2)
+        return outfit.d
+
+    def cap(s, view):
+        if v % 2:
+            return
+        cx, cy, r = HEAD[view]
+        c = "#3d5a78"
+        if view == "e":
+            s.path("M%.1f,%.1f A%.1f,%.1f 0 0 1 %.1f,%.1f L%.1f,%.1f Z" % (cx - r - 1, cy - 4, r + 1, r + 1, cx + r + 1, cy - 4,
+                                                                             cx + r + 14, cy - 2), c)
+        else:
+            s.path("M%.1f,%.1f A%.1f,%.1f 0 0 1 %.1f,%.1f Z" % (cx - r - 1, cy - 4, r + 1, r + 1, cx + r + 1, cy - 4), c)
+            if view == "s":
+                s.path("M%.1f,%.1f Q%.1f,%.1f %.1f,%.1f Q%.1f,%.1f %.1f,%.1f Z" % (cx - r + 2, cy - 5, cx, cy + 2, cx + r - 2, cy - 5,
+                                                                                    cx, cy - 1, cx - r + 2, cy - 5), shade(c, 0.8), sw=3)
+    return person(view, lk, outfit, hat=cap)
+
+
+def engineer(v, view):
+    lk = look(v, "engineer")
+    suit = "#34465e"
+    vest = "#f08a24"
+
+    def outfit(s, view, stage):
+        if stage == "base":
+            d, cid = body(s, view, suit)
+            outfit.d = d
+            hw = 30 if view != "e" else 26
+            vx = 96 if view != "e" else 98
+            s.group(cid, ['<rect x="%.1f" y="60" width="%.1f" height="84" fill="%s"/>' % (vx - hw - 20, 2 * hw + 40, vest),
+                          '<rect x="0" y="104" width="192" height="7" fill="#e8eef0"/>',
+                          '<rect x="0" y="124" width="192" height="7" fill="#e8eef0"/>',
+                          '<rect x="0" y="144" width="192" height="40" fill="%s"/>' % suit])
+            if view == "s":
+                s.group(cid, ['<rect x="93" y="60" width="6" height="84" fill="%s"/>' % shade(vest, 0.8)])
+            return d
+        s.line("M50,144 L142,144", INK, IL, 0.6)
+        if view == "s":
+            s.rect(108, 146, 16, 14, "#6b5034", rx=2, sw=2.2)
+            s.rect(68, 146, 12, 16, "#6b5034", rx=2, sw=2.2)
+            s.line("M74,146 L74,136", "#9aa0a6", 3)
+        elif view == "e":
+            s.rect(84, 146, 14, 14, "#6b5034", rx=2, sw=2.2)
+        return outfit.d
+
+    def hardhat(s, view):
+        cx, cy, r = HEAD[view]
+        c = "#f2c230"
+        if view == "e":
+            s.path("M%.1f,%.1f A%.1f,%.1f 0 0 1 %.1f,%.1f L%.1f,%.1f L%.1f,%.1f Z" % (cx - r - 2, cy - 3, r + 2, r + 3, cx + r + 2, cy - 3,
+                                                                                    cx + r + 12, cy - 1, cx - r - 6, cy - 1), c)
+        else:
+            s.path("M%.1f,%.1f A%.1f,%.1f 0 0 1 %.1f,%.1f Z" % (cx - r - 3, cy - 3, r + 3, r + 4, cx + r + 3, cy - 3), c)
+            s.path("M%.1f,%.1f L%.1f,%.1f L%.1f,%.1f L%.1f,%.1f Z" % (cx - r - 7, cy - 4, cx + r + 7, cy - 4, cx + r + 5, cy + 1,
+                                                                       cx - r - 5, cy + 1), shade(c, 0.85), sw=3.5)
+            s.line("M%.1f,%.1f L%.1f,%.1f" % (cx, cy - r - 3, cx, cy - 5), shade(c, 0.7), 3)
+    return person(view, lk, outfit, hat=hardhat)
+
+
+def doctor(v, view):
+    lk = look(v, "doctor")
+    scrub = ["#4fa3a0", "#5d8fc4", "#4fa3a0", "#6fa86f"][v]
+
+    def outfit(s, view, stage):
+        if stage == "base":
+            d, _ = body(s, view, scrub)
+            outfit.d = d
+            return d
+        if view == "s":
+            s.path("M82,68 L96,90 L110,68", shade(scrub, 0.78), sw=IL)
+            s.rect(104, 100, 16, 14, shade(scrub, 0.9), rx=2, sw=2)
+            s.line("M108,100 L108,94", "#2a5ab0", 2.2)
+            s.line("M113,100 L113,95", "#d23a3a", 2.2)
+            # stethoscope around the neck
+            s.line("M78,72 Q74,100 84,112", "#5a5f66", 3.2)
+            s.line("M114,72 Q118,96 106,108", "#5a5f66", 3.2)
+            s.circle(84, 114, 4.5, "#aeb4ba", sw=2)
+        elif view == "e":
+            s.line("M100,68 Q112,90 106,104", "#5a5f66", 3.2)
+            s.circle(106, 106, 4.2, "#aeb4ba", sw=2)
+        return outfit.d
+
+    def mask_face(s, view, hcid):
+        hair(s, view, lk["style"], lk["hair"], hcid)
+        face(s, view, brows=lk["brows"])
+        if v in (1, 3) and view != "n":
+            cx, cy, r = HEAD[view]
+            if view == "s":
+                s.add('<g clip-path="url(#%s)"><path d="M%.1f,%.1f Q%.1f,%.1f %.1f,%.1f L%.1f,%.1f Q%.1f,%.1f %.1f,%.1f Z" '
+                      'fill="#bfe0ea" stroke="%s" stroke-width="2"/></g>' % (hcid, cx - r, cy + 9, cx, cy + 6, cx + r, cy + 9,
+                                                                             cx + r, cy + r, cx, cy + r + 4, cx - r, cy + r, INK))
+            else:
+                s.add('<g clip-path="url(#%s)"><path d="M%.1f,%.1f L%.1f,%.1f L%.1f,%.1f L%.1f,%.1f Z" fill="#bfe0ea" '
+                      'stroke="%s" stroke-width="2"/></g>' % (hcid, cx, cy + 9, cx + r + 2, cy + 8, cx + r + 2, cy + r, cx, cy + r, INK))
+
+    def cap(s, view):
+        if v not in (0, 2):
+            return
+        cx, cy, r = HEAD[view]
+        s.path("M%.1f,%.1f A%.1f,%.1f 0 0 1 %.1f,%.1f Q%.1f,%.1f %.1f,%.1f Z" % (cx - r - 1, cy - 2, r + 1, r + 2, cx + r + 1, cy - 2,
+                                                                                cx, cy - 7, cx - r - 1, cy - 2), shade(scrub, 1.08), sw=3.5)
+    return person(view, lk, outfit, hat=cap, face_fn=mask_face)
+
+
+def employee(v, view):
+    """Ethics Committee delegate: dark suit, white shirt, tie."""
+    lk = look(v, "employee")
+    suit = ["#363a46", "#2e3a52", "#4a4440", "#3a3a3e"][v]
+    tie = ["#8a2a2a", "#c9a23a", "#2a5a8a", "#6a2a6a"][v]
+
+    def outfit(s, view, stage):
+        if stage == "base":
+            d, cid = body(s, view, suit)
+            outfit.d = d
+            if view == "s":
+                s.group(cid, ['<path d="M82,64 L96,100 L110,64 Z" fill="#f4f2ee"/>',
+                              '<path d="M93,74 L96,70 L99,74 L98,96 L96,100 L94,96 Z" fill="%s"/>' % tie])
+            return d
+        if view == "s":
+            s.line("M82,66 L94,112", INK, IL, 0.8)
+            s.line("M110,66 L98,112", INK, IL, 0.8)
+            s.circle(96, 124, 2.2, "#c9c9c9", sw=0)
+            s.circle(96, 138, 2.2, "#c9c9c9", sw=0)
+            s.path("M108,82 L118,80 L117,86 Z", "#f4f2ee", sw=1.6)            # pocket square
+            s.rect(70, 98, 10, 12, "#f4f2ee", rx=1, sw=1.8)                    # ethics badge
+            s.circle(75, 104, 2.6, "#7a6ac9", sw=0)
+        elif view == "e":
+            s.path("M99,66 L110,72 L102,86 Z", "#f4f2ee", sw=IL)
+        return outfit.d
+    return person(view, lk, outfit)
+
+
+def guard(v, view):
+    lk = look(v, "guard")
+    uni = "#5c6672"
+    vest = "#2a2d33"
+    return _armed(v, view, lk, uni, vest, "#2c3036", "visor", "#cdd66c", "#e0c040", "smg", None, "SECURITY")
+
+
+# ---------------------------------------------------------------- armed units (guards and MTF)
+
+def _armed(v, view, lk, uni, vest, helm, head_kind, lens, patch, weapon, glove, tag, lower=None, heavy=False,
+           novest=False, tanks=False, bottle=False):
+    bulk = 1.08 if heavy else 1.0
+
+    def outfit(s, view, stage):
+        if stage == "base":
+            if tanks and view == "n":
+                pass
+            d, cid = body(s, view, uni, bulk, lower, split=132)
+            outfit.d = d
+            if not novest:
+                vw = (32 if view != "e" else 25) * bulk
+                vx = 96 if view != "e" else 99
+                s.group(cid, ['<path d="M%.1f,66 L%.1f,66 L%.1f,%.1f L%.1f,%.1f Z" fill="%s"/>'
+                              % (vx - vw, vx + vw, vx + vw + 4, 136 if not heavy else 146, vx - vw - 4,
+                                 136 if not heavy else 146, vest)])
+            return d
+        if not novest:
+            vw = (32 if view != "e" else 25) * bulk
+            vx = 96 if view != "e" else 99
+            yb = 136 if not heavy else 146
+            s.line("M%.1f,%.1f L%.1f,%.1f" % (vx - vw - 4, yb, vx + vw + 4, yb), INK, IL, 0.9)
+            if view == "s":
+                if heavy:
+                    for k in range(3):
+                        s.line("M%.1f,%.1f L%.1f,%.1f" % (vx - vw + 4, 104 + k * 13, vx + vw - 4, 104 + k * 13), INK, 2.0, 0.6)
+                else:
+                    for k in range(3):
+                        s.rect(vx - 26 + k * 18, 108, 15, 16, shade(vest, 1.18), rx=2, sw=2)
+                if tag:
+                    s.rect(vx - 20, 86, 40, 11, shade(vest, 1.3), rx=2, sw=1.6)
+                    s.text(vx, 94.5, tag, 7.2 if len(tag) > 5 else 8, "#e8e6e0")
+            elif view == "n" and not tanks and not bottle:
+                s.rect(vx - 18, 84, 36, 34, shade(vest, 1.15), rx=3, sw=2)
+                if tag:
+                    s.text(vx, 128, tag, 9 if len(tag) > 5 else 11, "#d8d6d0")
+        if bottle and view == "s":
+            # hazmat: storm flap and a biohazard mark
+            s.rect(92, 72, 9, 92, shade(uni, 0.9), rx=3, sw=2)
+            for k in range(3):
+                import math
+                a = -math.pi / 2 + k * 2 * math.pi / 3
+                s.circle(118 + math.cos(a) * 5, 100 + math.sin(a) * 5, 5.2, "none", stroke=INK, sw=2.2)
+            s.circle(118, 100, 2.4, INK, sw=0)
+        if bottle:
+            for sx in ((-1, 1) if view != "e" else (0,)):
+                x = 96 + sx * 34 if view != "e" else 104
+                s.line("M%.1f,140 L%.1f,140" % (x - 8, x + 8), "#2a2a2a", 5, 0.9)
+            s.line("M%.1f,168 L%.1f,168" % (54 if view != "e" else 64, 138 if view != "e" else 130), "#2a2a2a", 6, 0.8)
+        # shoulder patch / pauldrons
+        if view != "e":
+            if heavy:
+                for sx in (-1, 1):
+                    s.path("M%.1f,70 Q%.1f,66 %.1f,80 Q%.1f,96 %.1f,96 Q%.1f,86 %.1f,70 Z" % (
+                        96 + sx * 18, 96 + sx * 40, 96 + sx * 44, 96 + sx * 42, 96 + sx * 30, 96 + sx * 24, 96 + sx * 18),
+                        shade(vest, 1.1), sw=3.2)
+            px = 96 - 30 if view == "s" else 96 + 30
+            s.rect(px - 5, 80, 10, 8, patch, rx=1.5, sw=1.8)
+        else:
+            s.rect(95, 80, 9, 8, patch, rx=1.5, sw=1.8)
+        if tanks and view == "n":
+            for x in (82, 110):
+                s.rect(x - 12, 74, 24, 76, "#c8402a", rx=11, sw=3)
+                s.line("M%.1f,84 L%.1f,136" % (x - 5, x - 5), "#ffd0c0", 3, 0.55)
+                s.circle(x, 74, 5, "#b8bcc2", sw=2.2)
+            s.line("M110,150 Q124,166 138,150", "#2a2a2c", 4)
+        if tanks and view == "s":
+            s.line("M80,68 L80,134", "#4a3e30", 5, 0.9)
+            s.line("M112,68 L112,134", "#4a3e30", 5, 0.9)
+        if tanks and view == "e":
+            s.rect(66, 76, 18, 68, "#c8402a", rx=8, sw=3)
+        if bottle and view == "n":
+            s.rect(84, 74, 24, 70, "#8ea2b4", rx=11, sw=3)
+            s.circle(96, 74, 5, "#3a3a3c", sw=2.2)
+        if bottle and view == "e":
+            s.rect(68, 80, 16, 56, "#8ea2b4", rx=7, sw=3)
+        return outfit.d
+
+    def headgear(s, view, hcid):
+        cx, cy, r = HEAD[view]
+        if head_kind in ("hazmat", "fire"):
+            # hood over the whole head
+            s.add('<g clip-path="url(#%s)"><rect x="0" y="0" width="192" height="120" fill="%s"/>'
+                  '<circle cx="%.1f" cy="%.1f" r="%.1f" fill="#fff" opacity="0.2"/></g>' % (hcid, helm, cx - r * 0.45, cy - r * 0.5, r * 0.45))
+            if view == "n":
+                return
+            if head_kind == "hazmat":
+                wx = cx if view == "s" else cx + 9
+                s.ellipse(wx, cy + 1, 17 if view == "s" else 12, 15, "#bfe0e6", sw=3)
+                s.add('<g clip-path="url(#%s)"></g>' % hcid)
+                s.circle(wx - (6 if view == "s" else -4), cy - 1, 2.6, INK, sw=0)
+                if view == "s":
+                    s.circle(wx + 6, cy - 1, 2.6, INK, sw=0)
+                s.ellipse(wx, cy + 14, 10, 7, "#2c2c2e", sw=2.6)
+                for gx in ((wx - 12, wx + 12) if view == "s" else (wx + 10,)):
+                    s.circle(gx, cy + 17, 6, "#5d6066", sw=2.6)
+                s.path("M%.1f,%.1f Q%.1f,%.1f %.1f,%.1f" % (wx - 8, cy - 10, wx - 4, cy - 13, wx + 2, cy - 12), "none",
+                       stroke="#ffffff", sw=2.2)
+            else:
+                wx = cx if view == "s" else cx + 10
+                s.rect(wx - (16 if view == "s" else 10), cy - 8, 32 if view == "s" else 20, 18, lens, rx=5, sw=3)
+                s.line("M%.1f,%.1f L%.1f,%.1f" % (wx - 12 if view == "s" else wx - 6, cy - 4, wx, cy - 4), "#fff6d0", 2.6, 0.8)
+            return
+        if head_kind == "blind":
+            s.add('<g clip-path="url(#%s)"><rect x="0" y="0" width="192" height="120" fill="%s"/>'
+                  '<rect x="0" y="%.1f" width="192" height="12" fill="%s"/></g>' % (hcid, helm, cy - 6, patch))
+            if view != "n":
+                for x in ((cx - 9.5, cx + 9.5) if view == "s" else (cx + 14,)):
+                    s.circle(x, cy, 5.5, lens, sw=2.2)
+            return
+        # helmet over hair; lower face shows
+        face(s, view, brows=0)
+        if head_kind == "shield":
+            pass
+    def hat(s, view):
+        cx, cy, r = HEAD[view]
+        if head_kind in ("hazmat", "fire", "blind"):
+            return
+        # helmet dome with a brim line
+        if view == "e":
+            s.path("M%.1f,%.1f A%.1f,%.1f 0 0 1 %.1f,%.1f L%.1f,%.1f L%.1f,%.1f Z" % (cx - r - 3, cy + 2, r + 3, r + 3, cx + r + 3, cy - 2,
+                                                                                    cx + r + 5, cy + 1, cx - r - 4, cy + 6), helm)
+        else:
+            s.path("M%.1f,%.1f A%.1f,%.1f 0 0 1 %.1f,%.1f L%.1f,%.1f L%.1f,%.1f Z" % (cx - r - 3, cy, r + 3, r + 3, cx + r + 3, cy,
+                                                                                    cx + r + 5, cy + 4, cx - r - 5, cy + 4), helm)
+        s.add('<circle cx="%.1f" cy="%.1f" r="%.1f" fill="#fff" opacity="0.16"/>' % (cx - r * 0.45, cy - r * 0.55, r * 0.35))
+        if view == "n":
+            s.rect(cx - 8, cy - 18, 16, 9, shade(helm, 1.3), rx=2, sw=1.8)
+            return
+        if head_kind == "visor":
+            if view == "s":
+                s.rect(cx - r + 3, cy + 1, 2 * r - 6, 10, lens, rx=4, sw=3)
+                s.line("M%.1f,%.1f L%.1f,%.1f" % (cx - r + 8, cy + 4, cx - 2, cy + 4), "#ffffff", 2, 0.6)
+            else:
+                s.rect(cx + 2, cy + 1, r + 2, 10, lens, rx=4, sw=3)
+        elif head_kind == "goggles":
+            for x in ((cx - 9.5, cx + 9.5) if view == "s" else (cx + 14,)):
+                s.circle(x, cy + 5, 6.5, lens, sw=2.6)
+                s.circle(x - 2, cy + 3, 1.8, "#ffffff", sw=0, op=0.7)
+            # night vision mount
+            mx = cx if view == "s" else cx + r * 0.7
+            s.rect(mx - 6, cy - r - 2, 12, 8, "#1e1e20", rx=2, sw=2.2)
+        elif head_kind == "shield":
+            if view == "s":
+                s.rect(cx - r - 1, cy - 1, 2 * r + 2, r + 2, lens, rx=8, sw=3, op=0.95)
+                s.line("M%.1f,%.1f L%.1f,%.1f" % (cx - r + 6, cy + 4, cx - 4, cy + 4), "#d0e0c8", 2.2, 0.6)
+            else:
+                s.rect(cx + 2, cy - 1, r + 4, r + 2, lens, rx=7, sw=3, op=0.95)
+
+    lk = dict(lk)
+    s_hair = lk["style"]
+
+    def face_fn(s, view, hcid):
+        if head_kind in ("hazmat", "fire", "blind"):
+            headgear(s, view, hcid)
+            return
+        # balaclava for MTF, bare face for guards
+        if head_kind != "visor":
+            s.add('<g clip-path="url(#%s)"><rect x="0" y="0" width="192" height="120" fill="#2a2a2d"/></g>' % hcid)
+            if view != "n":
+                cx, cy, r = HEAD[view]
+                wx = cx if view == "s" else cx + 12
+                s.add('<g clip-path="url(#%s)"><rect x="%.1f" y="%.1f" width="%.1f" height="12" rx="5" fill="%s"/></g>'
+                      % (hcid, wx - (18 if view == "s" else 10), cy - 1, 36 if view == "s" else 22, lk["skin"]))
+        else:
+            if view != "n":
+                beard(s, view, lk["beard"], lk["hair"])
+            if view == "n":
+                hair(s, view, s_hair, lk["hair"], hcid)
+    return person(view, lk, outfit, hat=hat, face_fn=face_fn, armed=weapon, glove=glove, bulk=bulk)
+
+
+def mtf(unit):
+    cfg = {
+        "mtf_e11": ("#3c4659", "#23262c", "#2b2f36", "goggles", "#6e9ed0", "#e8822a", "smg", "#26262a", "E-11", {}),
+        "mtf_eta10": ("#4a4a50", "#2a2a2e", "#222225", "blind", "#0c0c0e", "#eeeeea", "smg", "#202022", "ETA-10", {}),
+        "mtf_b7": ("#e2bc36", "#2c2c2c", "#e2bc36", "hazmat", "#bfe0e6", "#2a2a2a", "smg", "#2a2a2a", None,
+                   {"novest": True, "bottle": True}),
+        "mtf_e9": ("#c5c9cf", "#5a4a38", "#d0d3d8", "fire", "#e0b040", "#d64a24", "flamer", "#7a6248", "E-9",
+                   {"lower": "#a88d62", "tanks": True, "novest": True}),
+        "mtf_n7": ("#5d6844", "#454d33", "#56603e", "shield", "#2a3228", "#b8302a", "lmg", "#2e2a24", "N-7", {"heavy": True}),
+    }[unit]
+    uni, vest, helm, hk, lens, patch, weapon, glove, tag, extra = cfg
+
+    def draw(v, view):
+        lk = look(v, unit)
+        return _armed(v, view, lk, uni, vest, helm, hk, lens, patch, weapon, glove, tag, **extra)
+    return draw
+
+
+ROLES = {"dclass": dclass, "researcher": researcher, "janitor": janitor, "guard": guard, "employee": employee,
+         "engineer": engineer, "doctor": doctor}
+for _u in ("mtf_e11", "mtf_eta10", "mtf_b7", "mtf_e9", "mtf_n7"):
+    ROLES[_u] = mtf(_u)
+
+
+def render(svg_text, out_png):
+    with tempfile.NamedTemporaryFile("w", suffix=".svg", delete=False) as fh:
+        fh.write(svg_text)
+        tmp = fh.name
+    subprocess.run(["rsvg-convert", tmp, "-w", str(W), "-h", str(W), "-o", out_png], check=True)
+    os.unlink(tmp)
+
+
+if __name__ == "__main__":
+    out = OUT
+    args = sys.argv[1:]
+    if args and args[0] == "--out":
+        out = args[1]
+        args = args[2:]
+    os.makedirs(out, exist_ok=True)
+    for name, fn in ROLES.items():
+        if args and name not in args:
+            continue
+        for v in range(VARIANTS):
+            for view in ("s", "n", "e"):
+                render(fn(v, view).svg(), os.path.join(out, "%s_%d_%s.png" % (name, v, view)))
+        print("wrote", name)
