@@ -128,14 +128,31 @@ FILTERS = (
     '<feComposite in="w1" in2="w2" operator="arithmetic" k1="0" k2="0.5" k3="0.5" k4="0" result="w"/>'
     '<feComposite in="w" in2="mo" operator="arithmetic" k1="0" k2="0.45" k3="0.55" k4="0" result="n"/>'
     '<feColorMatrix in="n" type="matrix" values="0.33 0.33 0.33 0 0  0.33 0.33 0.33 0 0  0.33 0.33 0.33 0 0  0 0 0 0 1" result="g"/>'
-    '<feComponentTransfer in="g" result="m"><feFuncR type="linear" slope="0.55" intercept="0.225"/>'
-    '<feFuncG type="linear" slope="0.55" intercept="0.225"/><feFuncB type="linear" slope="0.55" intercept="0.225"/></feComponentTransfer>'
+    '<feComponentTransfer in="g" result="m"><feFuncR type="linear" slope="0.42" intercept="0.29"/>'
+    '<feFuncG type="linear" slope="0.42" intercept="0.29"/><feFuncB type="linear" slope="0.42" intercept="0.29"/></feComponentTransfer>'
     '<feComposite in="SourceGraphic" in2="m" operator="arithmetic" k1="2" k2="0" k3="0" k4="0" result="t"/>'
     '<feComposite in="t" in2="SourceGraphic" operator="in"/></filter>'
     + _grain("fSkin", "0.55", 2, 21, 0.12)
     + _grain("fHair", "0.04 0.75", 2, 31, 0.5)
     + _grain("fHard", "0.18", 2, 41, 0.1)
     + '<filter id="fSoft" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation="4"/></filter>'
+    # lighting: key light from the upper left, cool bounce from the lower right
+    + '<linearGradient id="gForm" x1="0" y1="0" x2="1" y2="0">'
+      '<stop offset="0" stop-color="#fff8ea" stop-opacity="0.26"/><stop offset="0.3" stop-color="#fff8ea" stop-opacity="0.04"/>'
+      '<stop offset="0.55" stop-color="#1b1432" stop-opacity="0.04"/><stop offset="0.86" stop-color="#1b1432" stop-opacity="0.4"/>'
+      '<stop offset="1" stop-color="#1b1432" stop-opacity="0.3"/></linearGradient>'
+    + '<linearGradient id="gVert" x1="0" y1="0" x2="0" y2="1">'
+      '<stop offset="0" stop-color="#fff8ea" stop-opacity="0.12"/><stop offset="0.45" stop-color="#fff8ea" stop-opacity="0"/>'
+      '<stop offset="0.8" stop-color="#1b1432" stop-opacity="0.12"/><stop offset="1" stop-color="#1b1432" stop-opacity="0.38"/></linearGradient>'
+    + '<radialGradient id="gSphere" cx="0.36" cy="0.3" r="0.78">'
+      '<stop offset="0" stop-color="#fffaf0" stop-opacity="0.42"/><stop offset="0.3" stop-color="#fffaf0" stop-opacity="0.06"/>'
+      '<stop offset="0.62" stop-color="#1b1432" stop-opacity="0.08"/><stop offset="0.9" stop-color="#1b1432" stop-opacity="0.42"/>'
+      '<stop offset="1" stop-color="#1b1432" stop-opacity="0.5"/></radialGradient>'
+    + '<radialGradient id="gGloss" cx="0.32" cy="0.26" r="0.7">'
+      '<stop offset="0" stop-color="#ffffff" stop-opacity="0.75"/><stop offset="0.16" stop-color="#ffffff" stop-opacity="0.35"/>'
+      '<stop offset="0.32" stop-color="#ffffff" stop-opacity="0"/><stop offset="0.78" stop-color="#000" stop-opacity="0.1"/>'
+      '<stop offset="1" stop-color="#000" stop-opacity="0.45"/></radialGradient>'
+    + '<filter id="fRim" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation="2.2"/></filter>'
     + '<filter id="fSoft2" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation="1.6"/></filter>'
 )
 
@@ -182,11 +199,16 @@ def body(s, view, col, bulk=1.0, lower=None, split=128):
     inner = []
     if lower:
         inner.append('<rect x="0" y="%.1f" width="192" height="80" fill="%s"/>' % (split, lower))
-    # form shadow down the right side (soft), floor bounce, the head's shadow on the shoulders
-    inner.append('<path d="M%.1f,40 Q%.1f,120 %.1f,190 L220,190 L220,40 Z" fill="#1b1432" opacity="0.28" filter="url(#fSoft)"/>'
-                 % (96 + (10 if view != "e" else 4), 96 + (20 if view != "e" else 8), 96 + (28 if view != "e" else 14)))
-    inner.append('<path d="M30,%.1f Q96,%.1f 162,%.1f L162,196 L30,196 Z" fill="#1b1432" opacity="0.2" filter="url(#fSoft)"/>'
-                 % (G - 8, G - 18, G - 8))
+    # form lighting over the whole body (a cylinder lit from the upper left)
+    inner.append('<path d="%s" fill="url(#gForm)"/>' % d)
+    inner.append('<path d="%s" fill="url(#gVert)"/>' % d)
+    # cool bounce light along the right edge
+    inner.append('<path d="M%.1f,84 Q%.1f,130 %.1f,%.1f" fill="none" stroke="#a9c2ff" stroke-width="6" opacity="0.28" '
+                 'filter="url(#fRim)"/>' % (96 + half_at(view, 84, bulk) - 3, 96 + half_at(view, 130, bulk) - 2,
+                                            96 + half_at(view, G - 8, bulk) - 3, G - 8))
+    # contact shadow where the body meets the floor
+    inner.append('<path d="M30,%.1f Q96,%.1f 162,%.1f L162,196 L30,196 Z" fill="#1b1432" opacity="0.3" filter="url(#fRim)"/>'
+                 % (G - 5, G - 9, G - 5))
     inner.append('<ellipse cx="%.1f" cy="70" rx="%.1f" ry="12" fill="#1b1432" opacity="0.34" filter="url(#fSoft)"/>'
                  % (99 if view != "e" else 100, 30 if view != "e" else 24))
     # light catching the left shoulder and side
@@ -242,11 +264,11 @@ def head(s, view, skin):
     cid = s.clip("M%.1f,%.1f a%.1f,%.1f 0 1,0 %.1f,0 a%.1f,%.1f 0 1,0 %.1f,0" % (cx - r, cy, r, r, 2 * r, r, r, -2 * r))
     s.add('<g filter="url(#fSkin)"><circle cx="%.1f" cy="%.1f" r="%.1f" fill="%s"/>'
           '<g clip-path="url(#%s)">'
-          '<circle cx="%.1f" cy="%.1f" r="%.1f" fill="#1b1432" opacity="0.3" filter="url(#fSoft)"/>'
-          '<circle cx="%.1f" cy="%.1f" r="%.1f" fill="#fff4e0" opacity="0.22" filter="url(#fSoft)"/>'
-          '<ellipse cx="%.1f" cy="%.1f" rx="%.1f" ry="%.1f" fill="#d4604a" opacity="0.10" filter="url(#fSoft)"/>'
-          '</g></g>' % (cx, cy, r, skin, cid, cx + r * 0.75, cy + r * 0.7, r * 1.05, cx - r * 0.4, cy - r * 0.45, r * 0.5,
-                        cx, cy + r * 0.35, r * 0.7, r * 0.3))
+          '<ellipse cx="%.1f" cy="%.1f" rx="%.1f" ry="%.1f" fill="#d4604a" opacity="0.12" filter="url(#fSoft)"/>'
+          '<circle cx="%.1f" cy="%.1f" r="%.1f" fill="url(#gSphere)"/>'
+          '<path d="M%.1f,%.1f A%.1f,%.1f 0 0 1 %.1f,%.1f" fill="none" stroke="#a9c2ff" stroke-width="4" opacity="0.3" filter="url(#fRim)"/>'
+          '</g></g>' % (cx, cy, r, skin, cid, cx, cy + r * 0.38, r * 0.72, r * 0.3, cx, cy, r,
+                        cx + r * 0.95, cy - r * 0.1, r, r, cx + r * 0.1, cy + r * 0.96))
     return cid
 
 
@@ -323,6 +345,11 @@ def hair(s, view, style, col, hcid=None):
                     inner.append('<circle cx="%.1f" cy="%.1f" r="%.1f" fill="%s"/>' % (cx - r + k * r * 0.45, cy - r * 0.6, r * 0.4, col))
     if hcid:
         s.add('<g filter="url(#fHair)"><g clip-path="url(#%s)">%s</g></g>' % (hcid, "".join(inner)))
+        if inner and style != 3:
+            # sheen across the crown and a soft shadow at the hair's lower edge
+            s.add('<g clip-path="url(#%s)"><g opacity="0.9">'
+                  '<path d="M%.1f,%.1f Q%.1f,%.1f %.1f,%.1f" fill="none" stroke="#fff" stroke-width="5" opacity="0.22" filter="url(#fRim)"/>'
+                  '</g></g>' % (hcid, cx - r * 0.7, cy - r * 0.45, cx - r * 0.2, cy - r * 0.92, cx + r * 0.35, cy - r * 0.8))
     # pieces outside the head outline
     if style == 4 and view in ("s", "n", "e"):
         bx = cx if view != "e" else cx - r * 0.75
@@ -359,6 +386,11 @@ def beard(s, view, style, col):
     s.add('<g clip-path="url(#%s)"><path d="%s" fill="%s" stroke="%s" stroke-width="2"/></g>' % (hc, d, col, shade(col, 0.7)))
 
 
+def gloss(s, d):
+    """Glossy hard-shell lighting (helmets, hard hats) over the shape d."""
+    s.add('<path d="%s" fill="url(#gGloss)"/>' % d)
+
+
 # ---------------------------------------------------------------- props
 
 def gun(s, view, kind="smg", dark="#26282c"):
@@ -386,12 +418,18 @@ def gun(s, view, kind="smg", dark="#26282c"):
     if view == "s":
         x1, y1 = (152, 100) if long_ else (142, 106)
         s.path("M54,154 L%.1f,%.1f L%.1f,%.1f L62,162 Z" % (x1, y1, x1 + 4, y1 + 9), dark, sw=3)
+        s.line("M57,154 L%.1f,%.1f" % (x1 - 2, y1 + 1.5), "#8a8e96", 1.4, 0.8)        # edge highlight
+        s.path("M%.1f,%.1f l3,-6 l4,2 l-3,6 Z" % (x1 - 30, y1 + 12), dark, sw=2)     # sight
+        s.path("M70,152 L76,166 L82,163 L78,150 Z", dark, sw=2.4)                       # grip
         s.path("M84,138 L92,152 L100,148 L94,134 Z", dark, sw=2.6)          # magazine
         if long_:
             s.rect(96, 124, 20, 18, "#4b5236", rx=2, sw=2.6)
     else:
         x1 = 182 if long_ else 172
         s.path("M78,130 L%.1f,122 L%.1f,131 L80,140 Z" % (x1, x1), dark, sw=3)
+        s.line("M80,131 L%.1f,123.5" % (x1 - 2), "#8a8e96", 1.4, 0.8)
+        s.path("M%.1f,124 l1,-6 l6,0 l-1,6 Z" % (x1 - 40), dark, sw=2)
+        s.path("M96,136 L98,150 L105,149 L103,134 Z", dark, sw=2.4)
         s.path("M112,134 L114,150 L122,149 L121,132 Z", dark, sw=2.6)
         if long_:
             s.rect(124, 130, 18, 16, "#4b5236", rx=2, sw=2.6)
@@ -485,10 +523,20 @@ def dclass(v, view):
             outfit.d = d
             return d
         if view == "s":
-            s.path("M80,69 L96,88 L112,69", shade(orange, 0.82), sw=IL)
-            s.rect(100, 98, 24, 13, "#f3ead6", rx=2)
-            s.text(112, 108, "D-%d" % (10 + v * 7), 8.5, INK)
-            s.line("M96,88 L96,170", shade(orange, 0.72), 2.2, 0.8)
+            s.path("M80,66 L96,90 L112,66 Z", "#e9e4da", sw=IL)                       # undershirt
+            s.add('<path d="M82,66 L96,86 L110,66" fill="none" stroke="#1b1432" stroke-width="4" opacity="0.25" filter="url(#fRim)"/>')
+            for sx in (-1, 1):                                                         # collar flaps
+                s.path("M%.1f,64 L%.1f,66 L%.1f,82 L%.1f,74 Z" % (96 + sx * 18, 96 + sx * 2, 96 + sx * 6, 96 + sx * 22),
+                       shade(orange, 1.08), sw=2.2)
+            s.line("M96,90 L96,172", shade(orange, 0.62), 2.6, 0.9)                   # zip
+            s.line("M96,90 L96,172", "#ffe0b0", 0.8, 0.5)
+            s.rect(93, 90, 6, 9, "#c8c8c4", rx=1.5, sw=1.6)                           # zip pull
+            s.rect(64, 96, 22, 18, shade(orange, 0.95), rx=2, sw=2)                   # chest pocket
+            s.add('<rect x="66" y="98" width="18" height="14" rx="1.5" fill="none" stroke="#000" stroke-width="1" '
+                  'stroke-dasharray="2 2" opacity="0.35"/>')
+            s.rect(100, 98, 26, 13, "#f3ead6", rx=2)
+            s.add('<rect x="101" y="99" width="24" height="4" fill="#fff" opacity="0.4"/>')
+            s.text(113, 108, "D-%d" % (10 + v * 7), 8.5, INK)
             s.line("M58,160 L134,160", shade(orange, 0.72), 2.0, 0.5)
         elif view == "n":
             s.text(96, 136, "D", 44, shade(orange, 0.72))
@@ -516,8 +564,16 @@ def researcher(v, view):
                               '<path d="M93,78 L96,74 L99,78 L98,100 L96,104 L94,100 Z" fill="%s"/>' % tie])
             return d
         if view == "s":
+            for sx in (-1, 1):
+                # lapel: a folded-back flap with a soft shadow under its edge
+                s.add('<path d="M%.1f,66 L%.1f,118 L%.1f,172" fill="none" stroke="#1b1432" stroke-width="6" opacity="0.18" '
+                      'filter="url(#fRim)"/>' % (96 + sx * 14, 96 + sx * 2, 96 + sx * 4))
+                s.path("M%.1f,64 L%.1f,66 L%.1f,104 L%.1f,96 Z" % (96 + sx * 20, 96 + sx * 15, 96 + sx * 5, 96 + sx * 14),
+                       shade(coat, 1.0), sw=2.0)
             s.line("M80,66 L92,118 L90,172", INK, IL, 0.8)
             s.line("M112,66 L100,118 L102,172", INK, IL, 0.8)
+            for y in (126, 144, 162):
+                s.circle(104, y, 2.4, "#d8d6d0", stroke=INK, sw=1.2)
             s.rect(110, 132, 16, 14, shade(coat, 0.92), rx=2, sw=2)
             s.rect(70, 104, 13, 17, "#ffffff", rx=2, sw=2)                 # ID badge
             s.rect(72, 107, 9, 5, "#6aa0c8", rx=1, sw=0)
@@ -586,8 +642,12 @@ def engineer(v, view):
             hw = 30 if view != "e" else 26
             vx = 96 if view != "e" else 98
             s.group(cid, ['<rect x="%.1f" y="60" width="%.1f" height="84" fill="%s"/>' % (vx - hw - 20, 2 * hw + 40, vest),
-                          '<rect x="0" y="104" width="192" height="7" fill="#e8eef0"/>',
-                          '<rect x="0" y="124" width="192" height="7" fill="#e8eef0"/>',
+                          '<rect x="0" y="104" width="192" height="7" fill="#d9e0e4"/>',
+                          '<rect x="0" y="124" width="192" height="7" fill="#d9e0e4"/>',
+                          '<rect x="0" y="104" width="192" height="2.2" fill="#ffffff" opacity="0.8"/>',
+                          '<rect x="0" y="124" width="192" height="2.2" fill="#ffffff" opacity="0.8"/>',
+                          '<rect x="0" y="110" width="192" height="1.2" fill="#000" opacity="0.25"/>',
+                          '<rect x="0" y="130" width="192" height="1.2" fill="#000" opacity="0.25"/>',
                           '<rect x="0" y="144" width="192" height="40" fill="%s"/>' % suit])
             if view == "s":
                 s.group(cid, ['<rect x="93" y="60" width="6" height="84" fill="%s"/>' % shade(vest, 0.8)])
@@ -605,10 +665,14 @@ def engineer(v, view):
         cx, cy, r = HEAD[view]
         c = "#f2c230"
         if view == "e":
-            s.path("M%.1f,%.1f A%.1f,%.1f 0 0 1 %.1f,%.1f L%.1f,%.1f L%.1f,%.1f Z" % (cx - r - 2, cy - 3, r + 2, r + 3, cx + r + 2, cy - 3,
-                                                                                    cx + r + 12, cy - 1, cx - r - 6, cy - 1), c)
+            dd = "M%.1f,%.1f A%.1f,%.1f 0 0 1 %.1f,%.1f L%.1f,%.1f L%.1f,%.1f Z" % (cx - r - 2, cy - 3, r + 2, r + 3, cx + r + 2, cy - 3,
+                                                                                 cx + r + 12, cy - 1, cx - r - 6, cy - 1)
+            s.path(dd, c)
+            gloss(s, dd)
         else:
-            s.path("M%.1f,%.1f A%.1f,%.1f 0 0 1 %.1f,%.1f Z" % (cx - r - 3, cy - 3, r + 3, r + 4, cx + r + 3, cy - 3), c)
+            dd = "M%.1f,%.1f A%.1f,%.1f 0 0 1 %.1f,%.1f Z" % (cx - r - 3, cy - 3, r + 3, r + 4, cx + r + 3, cy - 3)
+            s.path(dd, c)
+            gloss(s, dd)
             s.path("M%.1f,%.1f L%.1f,%.1f L%.1f,%.1f L%.1f,%.1f Z" % (cx - r - 7, cy - 4, cx + r + 7, cy - 4, cx + r + 5, cy + 1,
                                                                        cx - r - 5, cy + 1), shade(c, 0.85), sw=3.5)
             s.line("M%.1f,%.1f L%.1f,%.1f" % (cx, cy - r - 3, cx, cy - 5), shade(c, 0.7), 3)
@@ -780,7 +844,7 @@ def _armed(v, view, lk, uni, vest, helm, head_kind, lens, patch, weapon, glove, 
         if head_kind in ("hazmat", "fire"):
             # hood over the whole head
             s.add('<g clip-path="url(#%s)"><rect x="0" y="0" width="192" height="120" fill="%s"/>'
-                  '<circle cx="%.1f" cy="%.1f" r="%.1f" fill="#fff" opacity="0.2"/></g>' % (hcid, helm, cx - r * 0.45, cy - r * 0.5, r * 0.45))
+                  '<circle cx="%.1f" cy="%.1f" r="%.1f" fill="url(#%s)"/></g>' % (hcid, helm, cx, cy, r, "gGloss" if head_kind == "fire" else "gSphere"))
             if view == "n":
                 return
             if head_kind == "hazmat":
@@ -817,12 +881,13 @@ def _armed(v, view, lk, uni, vest, helm, head_kind, lens, patch, weapon, glove, 
             return
         # helmet dome with a brim line
         if view == "e":
-            s.path("M%.1f,%.1f A%.1f,%.1f 0 0 1 %.1f,%.1f L%.1f,%.1f L%.1f,%.1f Z" % (cx - r - 3, cy + 2, r + 3, r + 3, cx + r + 3, cy - 2,
-                                                                                    cx + r + 5, cy + 1, cx - r - 4, cy + 6), helm)
+            dd = "M%.1f,%.1f A%.1f,%.1f 0 0 1 %.1f,%.1f L%.1f,%.1f L%.1f,%.1f Z" % (cx - r - 3, cy + 2, r + 3, r + 3, cx + r + 3, cy - 2,
+                                                                                 cx + r + 5, cy + 1, cx - r - 4, cy + 6)
         else:
-            s.path("M%.1f,%.1f A%.1f,%.1f 0 0 1 %.1f,%.1f L%.1f,%.1f L%.1f,%.1f Z" % (cx - r - 3, cy, r + 3, r + 3, cx + r + 3, cy,
-                                                                                    cx + r + 5, cy + 4, cx - r - 5, cy + 4), helm)
-        s.add('<circle cx="%.1f" cy="%.1f" r="%.1f" fill="#fff" opacity="0.16"/>' % (cx - r * 0.45, cy - r * 0.55, r * 0.35))
+            dd = "M%.1f,%.1f A%.1f,%.1f 0 0 1 %.1f,%.1f L%.1f,%.1f L%.1f,%.1f Z" % (cx - r - 3, cy, r + 3, r + 3, cx + r + 3, cy,
+                                                                                 cx + r + 5, cy + 4, cx - r - 5, cy + 4)
+        s.path(dd, helm)
+        gloss(s, dd)
         if view == "n":
             s.rect(cx - 8, cy - 18, 16, 9, shade(helm, 1.3), rx=2, sw=1.8)
             return
