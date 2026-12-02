@@ -91,6 +91,12 @@ class S:
         self.add('<g clip-path="url(#%s)">%s</g>' % (cid, "".join(inner)))
 
     def svg(self):
+        import re
+        body = re.sub(r'stroke-width="', 'vector-effect="non-scaling-stroke" stroke-width="', "".join(self.parts))
+        return ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 %d %d" width="%d" height="%d"><defs>%s</defs>%s</svg>'
+                % (W, W, W, W, "".join(self.defs), body))
+
+    def svg_raw(self):
         return ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 %d %d" width="%d" height="%d"><defs>%s</defs>%s</svg>'
                 % (W, W, W, W, "".join(self.defs), "".join(self.parts)))
 
@@ -98,6 +104,11 @@ class S:
 # ---------------------------------------------------------------- body geometry
 
 HEAD = {"s": (96, 44, 27), "n": (96, 44, 27), "e": (99, 44, 26)}
+# Proportions: a big round head resting on a short, wide body, no arms
+BODY_SY = 0.66               # body height squash (design height 112 px -> ~74 px)
+HEAD_K = 1.36                # head enlargement
+HEAD_Y = 80.0                # head centre after placement
+NO_ARMS = True
 
 
 def body_d(view, bulk=1.0):
@@ -361,16 +372,22 @@ def person(view, lk, outfit_fn, bulk=1.0, hat=None, face_fn=None, beardable=True
     """Draws a person. outfit_fn(s, view) paints clothes over the body base; hat(s, view)
     draws head gear; face_fn replaces the default face (masks, hoods)."""
     s = S()
-    shadow(s, 48 * bulk if view != "e" else 40 * bulk)
+    shadow(s, 46 * bulk if view != "e" else 38 * bulk)
+    # Body: drawn at the full design height, then squashed into a short, wide bell
+    b0 = len(s.parts)
     d = outfit_fn(s, view, "base")
     outfit_fn(s, view, "detail")
-    arms(s, view, lk["skin"], hands=armed is None, glove=glove)
+    if not NO_ARMS:
+        arms(s, view, lk["skin"], hands=armed is None, glove=glove)
     if armed:
         gun(s, view, armed)
     outline(s, d)
-    if armed:
+    if armed and not NO_ARMS:
         gun_hands(s, view, glove or lk["skin"])
-    # head
+    s.parts[b0:] = ['<g transform="translate(0,%.1f) scale(1,%.3f) translate(0,%.1f)">%s</g>'
+                    % (G, BODY_SY, -G, "".join(s.parts[b0:]))]
+    # head: drawn at design size, then enlarged and set down onto the shoulders
+    h0 = len(s.parts)
     hcid = head(s, view, lk["skin"])
     if face_fn:
         face_fn(s, view, hcid)
@@ -382,6 +399,9 @@ def person(view, lk, outfit_fn, bulk=1.0, hat=None, face_fn=None, beardable=True
     head_outline(s, view)
     if hat:
         hat(s, view)
+    cx, cy, _r = HEAD[view]
+    s.parts[h0:] = ['<g transform="translate(%.1f,%.1f) scale(%.3f) translate(%.1f,%.1f)">%s</g>'
+                    % (cx, HEAD_Y, HEAD_K, -cx, -cy, "".join(s.parts[h0:]))]
     return s
 
 
