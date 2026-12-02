@@ -93,12 +93,51 @@ class S:
     def svg(self):
         import re
         body = re.sub(r'stroke-width="', 'vector-effect="non-scaling-stroke" stroke-width="', "".join(self.parts))
-        return ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 %d %d" width="%d" height="%d"><defs>%s</defs>%s</svg>'
-                % (W, W, W, W, "".join(self.defs), body))
+        return ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 %d %d" width="%d" height="%d"><defs>%s%s</defs>%s</svg>'
+                % (W, W, W, W, FILTERS, "".join(self.defs), body))
 
     def svg_raw(self):
         return ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 %d %d" width="%d" height="%d"><defs>%s</defs>%s</svg>'
                 % (W, W, W, W, "".join(self.defs), "".join(self.parts)))
+
+
+# ---------------------------------------------------------------- materials
+# Procedural surface textures, applied as SVG filters: each one modulates the colours
+# already painted (so shading and colour stay), clipped to the shape's own alpha.
+
+def _grain(fid, freq, octaves, seed, amount, extra=""):
+    """Multiplies the source by (1 + amount * noise), noise centred on 0."""
+    lo = 0.5 - amount / 2
+    return ('<filter id="%s" x="0" y="0" width="1" height="1" color-interpolation-filters="sRGB">'
+            '<feTurbulence type="fractalNoise" baseFrequency="%s" numOctaves="%d" seed="%d" result="n"/>'
+            '<feColorMatrix in="n" type="matrix" values="0.33 0.33 0.33 0 0  0.33 0.33 0.33 0 0  0.33 0.33 0.33 0 0  0 0 0 0 1" result="g"/>'
+            '%s'
+            '<feComponentTransfer in="g" result="m"><feFuncR type="linear" slope="%.3f" intercept="%.3f"/>'
+            '<feFuncG type="linear" slope="%.3f" intercept="%.3f"/><feFuncB type="linear" slope="%.3f" intercept="%.3f"/></feComponentTransfer>'
+            '<feComposite in="SourceGraphic" in2="m" operator="arithmetic" k1="2" k2="0" k3="0" k4="0" result="t"/>'
+            '<feComposite in="t" in2="SourceGraphic" operator="in"/></filter>'
+            % (fid, freq, octaves, seed, extra, amount, lo, amount, lo, amount, lo))
+
+
+FILTERS = (
+    # woven fabric: fine cross weave plus larger soft mottling (wear, folds)
+    '<filter id="fCloth" x="0" y="0" width="1" height="1" color-interpolation-filters="sRGB">'
+    '<feTurbulence type="fractalNoise" baseFrequency="0.9 0.28" numOctaves="2" seed="4" result="w1"/>'
+    '<feTurbulence type="fractalNoise" baseFrequency="0.28 0.9" numOctaves="2" seed="8" result="w2"/>'
+    '<feTurbulence type="fractalNoise" baseFrequency="0.045 0.03" numOctaves="3" seed="11" result="mo"/>'
+    '<feComposite in="w1" in2="w2" operator="arithmetic" k1="0" k2="0.5" k3="0.5" k4="0" result="w"/>'
+    '<feComposite in="w" in2="mo" operator="arithmetic" k1="0" k2="0.45" k3="0.55" k4="0" result="n"/>'
+    '<feColorMatrix in="n" type="matrix" values="0.33 0.33 0.33 0 0  0.33 0.33 0.33 0 0  0.33 0.33 0.33 0 0  0 0 0 0 1" result="g"/>'
+    '<feComponentTransfer in="g" result="m"><feFuncR type="linear" slope="0.55" intercept="0.225"/>'
+    '<feFuncG type="linear" slope="0.55" intercept="0.225"/><feFuncB type="linear" slope="0.55" intercept="0.225"/></feComponentTransfer>'
+    '<feComposite in="SourceGraphic" in2="m" operator="arithmetic" k1="2" k2="0" k3="0" k4="0" result="t"/>'
+    '<feComposite in="t" in2="SourceGraphic" operator="in"/></filter>'
+    + _grain("fSkin", "0.55", 2, 21, 0.12)
+    + _grain("fHair", "0.04 0.75", 2, 31, 0.5)
+    + _grain("fHard", "0.18", 2, 41, 0.1)
+    + '<filter id="fSoft" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation="4"/></filter>'
+    + '<filter id="fSoft2" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation="1.6"/></filter>'
+)
 
 
 # ---------------------------------------------------------------- body geometry
@@ -109,6 +148,7 @@ BODY_SY = 0.66               # body height squash (design height 112 px -> ~74 p
 HEAD_K = 1.36                # head enlargement
 HEAD_Y = 80.0                # head centre after placement
 NO_ARMS = True
+NO_BEARDS = True
 
 
 def body_d(view, bulk=1.0):
@@ -142,13 +182,33 @@ def body(s, view, col, bulk=1.0, lower=None, split=128):
     inner = []
     if lower:
         inner.append('<rect x="0" y="%.1f" width="192" height="80" fill="%s"/>' % (split, lower))
-    # shadow: a band down the right side and a soft floor bounce at the bottom
-    inner.append('<path d="M%.1f,40 Q%.1f,120 %.1f,190 L200,190 L200,40 Z" fill="#1b1432" opacity="0.2"/>'
-                 % (96 + (12 if view != "e" else 6), 96 + (22 if view != "e" else 10), 96 + (30 if view != "e" else 16)))
-    inner.append('<path d="M40,%.1f Q96,%.1f 152,%.1f L152,190 L40,190 Z" fill="#1b1432" opacity="0.12"/>' % (G - 10, G - 16, G - 10))
-    inner.append('<path d="M%.1f,74 Q%.1f,100 %.1f,140" fill="none" stroke="#fff" stroke-width="5" opacity="0.18" '
-                 'stroke-linecap="round"/>' % (96 - half_at(view, 80, bulk) + 9, 96 - half_at(view, 100, bulk) + 8,
-                                               96 - half_at(view, 140, bulk) + 9))
+    # form shadow down the right side (soft), floor bounce, the head's shadow on the shoulders
+    inner.append('<path d="M%.1f,40 Q%.1f,120 %.1f,190 L220,190 L220,40 Z" fill="#1b1432" opacity="0.28" filter="url(#fSoft)"/>'
+                 % (96 + (10 if view != "e" else 4), 96 + (20 if view != "e" else 8), 96 + (28 if view != "e" else 14)))
+    inner.append('<path d="M30,%.1f Q96,%.1f 162,%.1f L162,196 L30,196 Z" fill="#1b1432" opacity="0.2" filter="url(#fSoft)"/>'
+                 % (G - 8, G - 18, G - 8))
+    inner.append('<ellipse cx="%.1f" cy="70" rx="%.1f" ry="12" fill="#1b1432" opacity="0.34" filter="url(#fSoft)"/>'
+                 % (99 if view != "e" else 100, 30 if view != "e" else 24))
+    # light catching the left shoulder and side
+    inner.append('<path d="M%.1f,74 Q%.1f,104 %.1f,150" fill="none" stroke="#fff6e6" stroke-width="9" opacity="0.22" '
+                 'stroke-linecap="round" filter="url(#fSoft)"/>' % (96 - half_at(view, 80, bulk) + 9, 96 - half_at(view, 104, bulk) + 9,
+                                                                       96 - half_at(view, 150, bulk) + 10))
+    # cloth folds: soft dark creases at the waist and down from the arms, each with a light edge
+    folds = ([(70, 120, 78, 150, 74, 172), (122, 120, 114, 150, 118, 172), (86, 140, 96, 146, 106, 140)]
+             if view != "e" else [(96, 118, 102, 146, 98, 172), (84, 138, 94, 144, 106, 138)])
+    for x0, y0, x1, y1, x2, y2 in folds:
+        inner.append('<path d="M%.1f,%.1f Q%.1f,%.1f %.1f,%.1f" fill="none" stroke="#1b1432" stroke-width="5" opacity="0.22" '
+                     'filter="url(#fSoft2)"/>' % (x0, y0, x1, y1, x2, y2))
+        inner.append('<path d="M%.1f,%.1f Q%.1f,%.1f %.1f,%.1f" fill="none" stroke="#fff" stroke-width="2" opacity="0.14" '
+                     'filter="url(#fSoft2)"/>' % (x0 - 3, y0, x1 - 3, y1, x2 - 3, y2))
+    # side seams (dashed stitching)
+    if view != "e":
+        for sx in (-1, 1):
+            inner.append('<path d="M%.1f,86 Q%.1f,130 %.1f,176" fill="none" stroke="#000" stroke-width="1.2" opacity="0.28" '
+                         'stroke-dasharray="3 3"/>' % (96 + sx * 27, 96 + sx * 36, 96 + sx * 40))
+    # hem
+    inner.append('<path d="M40,%.1f Q96,%.1f 152,%.1f" fill="none" stroke="#000" stroke-width="1.2" opacity="0.3" '
+                 'stroke-dasharray="3 3"/>' % (G - 7, G - 1, G - 7))
     s.group(cid, inner)
     return d, cid
 
@@ -179,10 +239,14 @@ def arms(s, view, skin, sleeve_line=INK, hands=True, at_gun=False, glove=None):
 
 def head(s, view, skin):
     cx, cy, r = HEAD[view]
-    s.circle(cx, cy, r, skin, sw=0)
     cid = s.clip("M%.1f,%.1f a%.1f,%.1f 0 1,0 %.1f,0 a%.1f,%.1f 0 1,0 %.1f,0" % (cx - r, cy, r, r, 2 * r, r, r, -2 * r))
-    s.group(cid, ['<circle cx="%.1f" cy="%.1f" r="%.1f" fill="#1b1432" opacity="0.16"/>' % (cx + r * 0.55, cy + r * 0.5, r),
-                  '<circle cx="%.1f" cy="%.1f" r="%.1f" fill="#fff4e0" opacity="0.14"/>' % (cx - r * 0.45, cy - r * 0.5, r * 0.55)])
+    s.add('<g filter="url(#fSkin)"><circle cx="%.1f" cy="%.1f" r="%.1f" fill="%s"/>'
+          '<g clip-path="url(#%s)">'
+          '<circle cx="%.1f" cy="%.1f" r="%.1f" fill="#1b1432" opacity="0.3" filter="url(#fSoft)"/>'
+          '<circle cx="%.1f" cy="%.1f" r="%.1f" fill="#fff4e0" opacity="0.22" filter="url(#fSoft)"/>'
+          '<ellipse cx="%.1f" cy="%.1f" rx="%.1f" ry="%.1f" fill="#d4604a" opacity="0.10" filter="url(#fSoft)"/>'
+          '</g></g>' % (cx, cy, r, skin, cid, cx + r * 0.75, cy + r * 0.7, r * 1.05, cx - r * 0.4, cy - r * 0.45, r * 0.5,
+                        cx, cy + r * 0.35, r * 0.7, r * 0.3))
     return cid
 
 
@@ -192,6 +256,7 @@ def head_outline(s, view):
 
 
 def face(s, view, brows=0, eyes="#211c1e", eye_y=0, glasses=False):
+    """The whole face is two dark dots (nothing else: no brows, mouth or nose)."""
     cx, cy, r = HEAD[view]
     ey = cy + 4 + eye_y
     if view == "s":
@@ -201,22 +266,7 @@ def face(s, view, brows=0, eyes="#211c1e", eye_y=0, glasses=False):
     else:
         return
     for x in pts:
-        s.circle(x, ey, 3.3, eyes, sw=0)
-        s.circle(x - 1.0, ey - 1.2, 1.0, "#ffffff", sw=0, op=0.7)
-    if brows:
-        tilt = {1: 0, 2: 2.2, 3: -2.0}.get(brows, 0)
-        for k, x in enumerate(pts):
-            side = -1 if (view == "s" and k == 0) else 1
-            s.line("M%.1f,%.1f L%.1f,%.1f" % (x - 4.5, ey - 8 + tilt * side * (1 if view == "s" else 0), x + 4.5,
-                                               ey - 8 - tilt * side * (1 if view == "s" else 0)), INK, 2.4)
-    if glasses:
-        for x in pts:
-            s.circle(x, ey, 6.2, "#d8eef5", stroke=INK, sw=2.0, op=0.85)
-            s.circle(x, ey, 2.6, "#211c1e", sw=0)
-        if view == "s":
-            s.line("M%.1f,%.1f L%.1f,%.1f" % (pts[0] + 6, ey, pts[1] - 6, ey), INK, 2.0)
-        else:
-            s.line("M%.1f,%.1f L%.1f,%.1f" % (pts[0] - 6, ey, cx - 8, ey - 2), INK, 2.0)
+        s.circle(x, ey, 3.1, eyes, sw=0)
 
 
 def hair(s, view, style, col, hcid=None):
@@ -272,7 +322,7 @@ def hair(s, view, style, col, hcid=None):
                 for k in range(5):
                     inner.append('<circle cx="%.1f" cy="%.1f" r="%.1f" fill="%s"/>' % (cx - r + k * r * 0.45, cy - r * 0.6, r * 0.4, col))
     if hcid:
-        s.group(hcid, inner)
+        s.add('<g filter="url(#fHair)"><g clip-path="url(#%s)">%s</g></g>' % (hcid, "".join(inner)))
     # pieces outside the head outline
     if style == 4 and view in ("s", "n", "e"):
         bx = cx if view != "e" else cx - r * 0.75
@@ -285,6 +335,8 @@ def hair(s, view, style, col, hcid=None):
 
 
 def beard(s, view, style, col):
+    if NO_BEARDS:          # faces stay as plain as possible
+        return
     cx, cy, r = HEAD[view]
     if view == "n" or style == 0:
         return
@@ -377,6 +429,7 @@ def person(view, lk, outfit_fn, bulk=1.0, hat=None, face_fn=None, beardable=True
     b0 = len(s.parts)
     d = outfit_fn(s, view, "base")
     outfit_fn(s, view, "detail")
+    s.parts[b0:] = ['<g filter="url(#fCloth)">%s</g>' % "".join(s.parts[b0:])]
     if not NO_ARMS:
         arms(s, view, lk["skin"], hands=armed is None, glove=glove)
     if armed:

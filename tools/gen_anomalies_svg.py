@@ -34,14 +34,18 @@ def bell(cx, top, base_y, hs, hb):
                 cx, base_y + 6, cx - hb, base_y - 2))
 
 
-def shaded(s, d, col, light=True, dark=0.22):
+def shaded(s, d, col, light=True, dark=0.22, mat="fCloth"):
+    """Fill with soft form shading and a material texture (fCloth, fSkin, fHard)."""
+    i0 = len(s.parts)
     s.path(d, col, sw=0)
     cid = s.clip(d)
-    inner = ['<path d="M110,0 Q130,100 150,200 L260,200 L260,0 Z" fill="#1b1432" opacity="%.2f"/>' % dark,
-             '<rect x="0" y="%.1f" width="260" height="40" fill="#1b1432" opacity="0.12"/>' % (G - 14)]
+    inner = ['<path d="M108,0 Q128,100 148,200 L260,200 L260,0 Z" fill="#1b1432" opacity="%.2f" filter="url(#fSoft)"/>' % (dark + 0.08),
+             '<rect x="0" y="%.1f" width="260" height="40" fill="#1b1432" opacity="0.18" filter="url(#fSoft)"/>' % (G - 16)]
     if light:
-        inner.append('<path d="M70,60 Q60,110 64,150" fill="none" stroke="#fff" stroke-width="6" opacity="0.16" stroke-linecap="round"/>')
+        inner.append('<path d="M70,60 Q60,110 64,150" fill="none" stroke="#fff6e6" stroke-width="10" opacity="0.2" '
+                     'stroke-linecap="round" filter="url(#fSoft)"/>')
     s.group(cid, inner)
+    s.parts[i0:] = ['<g filter="url(#%s)">%s</g>' % (mat, "".join(s.parts[i0:]))]
     return cid
 
 
@@ -59,7 +63,7 @@ def scp173():
     ground_shadow(s, 44)
     concrete = "#a8a49a"
     d = bell(96, 70, G, 26, 38)
-    cid = shaded(s, d, concrete)
+    cid = shaded(s, d, concrete, mat="fHard")
     speck = "".join('<circle cx="%.1f" cy="%.1f" r="%.1f" fill="%s" opacity="0.5"/>' % (
         rng.uniform(56, 136), rng.uniform(66, 178), rng.uniform(0.8, 2.2), rng.choice(["#7d7a72", "#c9c5bb"]))
         for _ in range(90))
@@ -78,7 +82,7 @@ def scp173():
         s.line("M%.1f,%.1f L%.1f,%.1f" % (x0, y0, x1, y1), "#8a5a38", 2.4)
     # lumpy head
     hd = "M74,46 Q72,22 92,18 Q114,16 118,36 Q122,56 108,64 Q90,70 80,62 Q72,56 74,46 Z"
-    hc = shaded(s, hd, shade(concrete, 1.04))
+    hc = shaded(s, hd, shade(concrete, 1.04), mat="fHard")
     s.group(hc, ['<circle cx="%.1f" cy="%.1f" r="%.1f" fill="#7d7a72" opacity="0.5"/>' % (rng.uniform(76, 116), rng.uniform(20, 64),
                                                                                          rng.uniform(1, 2)) for _ in range(20)])
     s.path(hd, "none")
@@ -142,7 +146,7 @@ def scp096():
     ground_shadow(s, 34)
     skin = "#ece6dc"
     d = bell(96, 52, G, 16, 24)
-    cid = shaded(s, d, skin)
+    cid = shaded(s, d, skin, mat="fSkin")
     s.group(cid, ['<path d="M84,70 Q96,76 108,70 M84,82 Q96,88 108,82 M84,94 Q96,100 108,94" stroke="#b5ab9c" '
                   'stroke-width="2.2" fill="none"/>'])                     # ribs
     s.path(d, "none")
