@@ -114,9 +114,11 @@ You lay floors, raise walls, install doors and zone rooms, then keep the site ru
   | Epsilon-9 "Fire Eaters" | SCP-106, driven back with flamethrowers | 80 s | $5,000 | 4 |
   | Nu-7 "Hammer Down" | a second breach while another is still going | 100 s | $9,000 | 6 |
 
-  An anomaly needs at least two tests before the Foundation knows which specialists to send. Each unit has its own gear: navy fatigues and smoked visors (Epsilon-11), blacked-out goggles under a white band (Eta-10), yellow hazmat suits with respirators (Beta-7), aluminised hoods, fuel tanks and flamethrowers (Epsilon-9), and heavy olive armour (Nu-7). Click a breached anomaly to see which unit is coming and when. MTF Rapid Response research makes every unit 40% faster and 35% cheaper
+  An anomaly needs at least two tests before the Foundation knows which specialists to send. Each unit has its own kit (v0.12.1: boots, knee pads, gloved hands on the weapon, magazine pouches, radios, unit tags and shoulder flashes): slate camouflage, a helmet with a night-vision mount, ear protection and two-lens goggles (Epsilon-11), blacked-out goggles under a white band (Eta-10), yellow hazmat suits with respirators (Beta-7), aluminised hoods, twin fuel tanks and flamethrowers (Epsilon-9), and olive camouflage with segmented heavy armour, pauldrons, a neck guard, a full face shield and a light machine gun (Nu-7). The Tesla Gate pylons now have capacitor banks, vent panels, status lights, insulator columns, amber beacons and ball electrodes. Click a breached anomaly to see which unit is coming and when. MTF Rapid Response research makes every unit 40% faster and 35% cheaper
 
 ![MTF Beta-7 holding SCP-049](docs/mtf.png)
+
+![The five task forces: front, side and back](docs/mtf_units.png)
 
 ![Tesla Gate](docs/tesla.png)
 

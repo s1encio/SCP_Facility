@@ -1008,145 +1008,371 @@ def doctor(f, v, view, skin, rng):
 
 
 # ---------------------------------------------------------------- MTF operatives
-# One look per Mobile Task Force (original designs). Shared build: fatigues, a plate
-# carrier, shoulder pads and a helmet; each unit changes the colours and the head gear.
+# One look per Mobile Task Force (original designs). Each operative is built from the
+# same kit (boots, knee pads, gloved hands on the weapon, a load-bearing carrier with
+# magazine pouches, radio and unit patch), and each unit swaps the suit, armour,
+# head gear and weapon for its job.
 MTF = {
-    # Epsilon-11: navy fatigues, black carrier, smoked blue visor, orange shoulder patch
-    "mtf_e11": {"suit": (44, 50, 64), "vest": (24, 25, 29), "pad": (58, 64, 78), "helm": (26, 28, 32),
-                "head": "visor", "visor": (70, 104, 146), "patch": (226, 128, 40), "gun": "mp5"},
-    # Eta-10: charcoal, sealed hood with blacked-out goggles and a white band over the eyes
-    "mtf_eta10": {"suit": (58, 58, 62), "vest": (30, 30, 33), "pad": (74, 74, 78), "helm": (34, 34, 38),
-                  "head": "blind", "visor": (12, 12, 14), "patch": (236, 236, 230), "gun": "mp5"},
-    # Beta-7: yellow hazmat suit, black respirator with two filters, clear face shield
-    "mtf_b7": {"suit": (214, 182, 46), "vest": (40, 40, 40), "pad": (190, 160, 38), "helm": (214, 182, 46),
-               "head": "hazmat", "visor": (170, 196, 200), "patch": (40, 40, 40), "gun": "mp5", "novest": True},
-    # Epsilon-9: tan fire-resistant suit, aluminised hood with a gold visor, fuel tanks, flamethrower
-    "mtf_e9": {"suit": (176, 150, 108), "vest": (66, 56, 44), "pad": (150, 126, 90), "helm": (196, 198, 200),
-               "head": "fire", "visor": (214, 168, 60), "patch": (210, 70, 30), "gun": "flamer", "tanks": True},
-    # Nu-7: olive drab, heavy armour plates, big pads, dark visor, red unit stripe
-    "mtf_n7": {"suit": (82, 90, 60), "vest": (52, 58, 40), "pad": (64, 72, 48), "helm": (60, 66, 44),
-               "head": "visor", "visor": (40, 44, 36), "patch": (180, 40, 34), "gun": "mp5", "heavy": True},
+    # Epsilon-11: slate-navy camouflage, plate carrier, ballistic helmet with a night
+    # vision mount, smoked two-lens goggles, orange shoulder flash
+    "mtf_e11": {"suit": (52, 60, 76), "camo": [(36, 42, 56), (74, 82, 96)], "vest": (30, 33, 40), "pad": (44, 50, 62),
+                "helm": (40, 44, 52), "head": "goggles", "lens": (84, 124, 170), "patch": (230, 128, 40),
+                "glove": (30, 30, 32), "gun": "mp5", "tag": "E-11", "nvg": True},
+    # Eta-10: charcoal, no helmet: a sealed black hood, opaque goggles under a white band
+    "mtf_eta10": {"suit": (56, 56, 60), "camo": None, "vest": (32, 32, 35), "pad": (66, 66, 70),
+                  "helm": (26, 26, 28), "head": "blind", "lens": (10, 10, 12), "patch": (236, 236, 230),
+                  "glove": (22, 22, 24), "gun": "mp5", "tag": "ETA-10"},
+    # Beta-7: yellow encapsulating hazmat suit, black taped cuffs and boots, big face
+    # window, twin-filter respirator, biohazard mark on the chest, air bottle on the back
+    "mtf_b7": {"suit": (220, 188, 52), "camo": None, "vest": (44, 44, 44), "pad": (196, 166, 44),
+               "helm": (220, 188, 52), "head": "hazmat", "lens": (178, 206, 212), "patch": (34, 34, 34),
+               "glove": (30, 30, 30), "gun": "mp5", "tag": "B-7", "novest": True, "bottle": True},
+    # Epsilon-9: aluminised proximity jacket and hood with a gold visor over tan trousers,
+    # twin fuel tanks, flamethrower
+    "mtf_e9": {"suit": (186, 190, 196), "legs": (160, 136, 98), "camo": None, "vest": (88, 74, 56),
+               "pad": (150, 128, 94), "helm": (196, 200, 206), "head": "fire", "lens": (222, 176, 64),
+               "patch": (214, 72, 30), "glove": (120, 96, 66), "gun": "flamer", "tag": "E-9", "tanks": True,
+               "foil": True},
+    # Nu-7: olive camouflage, heavy segmented armour, big pauldrons, neck guard, helmet with
+    # a full tinted face shield, light machine gun
+    "mtf_n7": {"suit": (84, 92, 62), "camo": [(62, 70, 46), (110, 110, 78)], "vest": (58, 64, 44),
+               "pad": (70, 78, 52), "helm": (66, 74, 50), "head": "shield", "lens": (34, 40, 34),
+               "patch": (184, 40, 34), "glove": (40, 36, 30), "gun": "lmg", "tag": "N-7", "heavy": True},
 }
 
 
+def _blurm(m, r):
+    return np.asarray(Image.fromarray((np.clip(m, 0, 1) * 255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(r * S)),
+                      np.float32) / 255.0
+
+
+def _camo(f, m, cols, seed):
+    """Blotchy two-tone camouflage inside mask m."""
+    for k, c in enumerate(cols):
+        n = _noise(2.2, seed + k * 5, 1.0, 1.3)
+        blot = (n > 0.58 - k * 0.04).astype(np.float32) * m
+        f._paint(_blurm(blot, 0.004) * m, c)
+
+
 def flamer(f, x0, y0, length, angle=0.0):
-    """Flamethrower wand: grip, long steel tube, igniter at the nozzle, hose to the back."""
+    """Flamethrower wand: shrouded steel tube, valve block with two grips, igniter, hose."""
     c, s_ = np.cos(angle), np.sin(angle)
 
     def T(pts):
         return [(x0 + (x * c - y * s_) * length, y0 + (x * s_ + y * c) * length) for x, y in pts]
-    panel(f, poly(T([(0.25, 0.0), (0.95, 0.0), (0.95, 0.05), (0.25, 0.05)])), (120, 122, 126), edge=(20, 20, 22),
-          tex="hard", shadow=0.4)
-    panel(f, poly(T([(0.95, -0.02), (1.02, -0.02), (1.02, 0.07), (0.95, 0.07)])), (40, 40, 42), edge=(10, 10, 10),
+    f.ink(line(T([(0.22, 0.04), (0.04, 0.16), (-0.08, 0.06)]), 0.018), (30, 30, 32))           # hose
+    panel(f, poly(T([(0.2, -0.01), (0.42, -0.01), (0.42, 0.075), (0.2, 0.075)])), (58, 58, 62), edge=(14, 14, 16),
+          tex="hard", shadow=0.4)                                                                 # valve block
+    panel(f, poly(T([(0.42, 0.0), (0.92, 0.0), (0.92, 0.055), (0.42, 0.055)])), (150, 152, 158), edge=(26, 26, 28),
+          tex="hard", shadow=0.4)                                                                 # tube
+    for k in range(5):                                                                            # heat shroud slots
+        x = 0.5 + k * 0.08
+        f.ink(line(T([(x, 0.012), (x + 0.03, 0.012)]), 0.006), (40, 40, 44))
+    panel(f, poly(T([(0.92, -0.025), (1.0, -0.025), (1.0, 0.08), (0.92, 0.08)])), (40, 40, 42), edge=(8, 8, 8),
           tex="hard")
-    f.glaze(_soft(f, ell(*T([(1.04, 0.025)])[0], 0.018), 0.01), (255, 170, 60), 0.9)          # pilot flame
-    panel(f, poly(T([(0.3, 0.05), (0.38, 0.05), (0.36, 0.2), (0.3, 0.2)])), (30, 30, 32), edge=(8, 8, 8), tex="hard")
-    panel(f, poly(T([(0.6, 0.05), (0.66, 0.05), (0.65, 0.17), (0.6, 0.17)])), (30, 30, 32), edge=(8, 8, 8), tex="hard")
-    f.ink(line(T([(0.25, 0.03), (0.05, 0.1), (-0.05, 0.0)]), 0.014), (34, 34, 36))          # hose
+    f.glaze(_soft(f, ell(*T([(1.04, 0.028)])[0], 0.022), 0.012), (255, 160, 50), 0.95)          # pilot flame
+    f.glaze(_soft(f, ell(*T([(1.04, 0.028)])[0], 0.01), 0.006), (255, 240, 200), 0.9)
+    for gx in (0.26, 0.62):                                                                       # grips
+        panel(f, poly(T([(gx, 0.055), (gx + 0.06, 0.055), (gx + 0.045, 0.2), (gx - 0.01, 0.2)])), (32, 32, 34),
+              edge=(8, 8, 8), tex="hard")
+
+
+def lmg(f, x0, y0, length, angle=0.0):
+    """Light machine gun: skeleton stock, long receiver with a box magazine and a belt,
+    carry handle, ribbed barrel, bipod folded under."""
+    c, s_ = np.cos(angle), np.sin(angle)
+
+    def T(pts):
+        return [(x0 + (x * c - y * s_) * length, y0 + (x * s_ + y * c) * length) for x, y in pts]
+    blk, edge = (34, 36, 32), (8, 8, 8)
+    panel(f, poly(T([(0.0, 0.03), (0.24, 0.03), (0.26, 0.11), (0.06, 0.16), (0.0, 0.15)])), blk, edge=edge,
+          tex="hard", shadow=0.45)                                                                 # stock
+    panel(f, poly(T([(0.24, -0.01), (0.62, -0.01), (0.62, 0.09), (0.24, 0.09)])), (44, 46, 40), edge=edge,
+          tex="hard", shadow=0.45)                                                                 # receiver
+    panel(f, poly(T([(0.36, 0.09), (0.52, 0.09), (0.52, 0.25), (0.36, 0.25)])), (70, 74, 56), edge=edge,
+          tex="hard", shadow=0.45)                                                                 # box mag
+    f.ink(line(T([(0.38, 0.17), (0.5, 0.17)]), 0.006), (40, 44, 32))
+    panel(f, poly(T([(0.28, 0.09), (0.33, 0.09), (0.31, 0.22), (0.26, 0.22)])), blk, edge=edge, tex="hard")  # grip
+    panel(f, poly(T([(0.4, -0.06), (0.52, -0.06), (0.52, -0.01), (0.4, -0.01)])), blk, edge=edge, tex="hard")  # handle
+    panel(f, poly(T([(0.62, 0.01), (0.98, 0.01), (0.98, 0.06), (0.62, 0.06)])), (52, 54, 56), edge=edge,
+          tex="hard")                                                                              # barrel
+    for k in range(6):
+        x = 0.66 + k * 0.045
+        f.ink(line(T([(x, 0.012), (x, 0.058)]), 0.006), (26, 26, 28))
+    panel(f, poly(T([(0.98, 0.0), (1.04, 0.0), (1.04, 0.07), (0.98, 0.07)])), (28, 28, 30), edge=edge, tex="hard")
+    f.ink(line(T([(0.8, 0.06), (0.62, 0.12)]), 0.01), blk)                                         # bipod
+
+
+def _bio(f, cx, cy, r, colour):
+    """Biohazard-style mark: three rings around a centre ring."""
+    for k in range(3):
+        a = -np.pi / 2 + k * 2 * np.pi / 3
+        x, y = cx + np.cos(a) * r * 0.45, cy + np.sin(a) * r * 0.45
+        f.ink(lambda d, x=x, y=y: d.ellipse([P(x - r * 0.42, y - r * 0.42), P(x + r * 0.42, y + r * 0.42)], outline=255,
+                                            width=max(2, int(r * 0.16 * S))), colour)
+    f.ink(lambda d: d.ellipse([P(cx - r * 0.3, cy - r * 0.3), P(cx + r * 0.3, cy + r * 0.3)], outline=255,
+                              width=max(2, int(r * 0.12 * S))), colour)
 
 
 def mtf_operative(cfg):
     def draw(f, v, view, skin, rng):
         suit, vest_c, pad = cfg["suit"], cfg["vest"], cfg["pad"]
+        legs = cfg.get("legs", suit)
         heavy = cfg.get("heavy", False)
+        glove = cfg["glove"]
         split = BODY_TOP + 0.33
         yy, xx = _rows()
         bm = body_mask(f, view)
+        seed = 300 + v * 13 + len(cfg["tag"])
+        # ---- Back kit drawn behind the body for the side view
+        if cfg.get("tanks") and view == "e":
+            panel(f, rrect(0.27, BODY_TOP + 0.02, 0.39, split + 0.1, 0.05), (196, 58, 34), edge=(60, 18, 10),
+                  tex="hard", shadow=0.4)
+        if cfg.get("bottle") and view == "e":
+            panel(f, rrect(0.29, BODY_TOP + 0.04, 0.38, split + 0.02, 0.04), (120, 136, 150), edge=(30, 36, 40),
+                  tex="hard", shadow=0.4)
+        # ---- Suit: jacket over trousers, camouflage, folds
         f.part(bm, suit, tex="cloth")
-        trouser_legs(f, view, split, suit)
+        if legs != suit:
+            f.part(bm * (yy > split), legs, outline=False, tex="cloth")
+        if cfg.get("camo"):
+            _camo(f, bm, cfg["camo"], seed)
+        if cfg.get("foil"):
+            # Aluminised cloth: vertical bright and dark sheen bands on the jacket
+            top = bm * (yy < split)
+            band = (np.sin((xx * 9.0 + _noise(1.4, seed, 1.0, 4.0) * 1.2) * np.pi) * 0.5 + 0.5)
+            f.glaze(top * (band > 0.7), (250, 252, 255), 0.45)
+            f.darken(top * (band < 0.2), 0.18)
+            f.ink(bm * (np.abs(yy - split) < 0.012), (90, 92, 96))
+        trouser_legs(f, view, split, legs)
         wrinkles(f, view, split)
+        # ---- Knee pads and boots
         if view != "n":
             for x in ([0.39, 0.61] if view == "s" else [0.57]):
-                panel(f, ell(x, split + 0.17, 0.065, 0.045), pad, edge=darker(pad, 0.5), tex="hard", shadow=0.35)
-        f.part(bm * (yy > BODY_BOT - 0.06), (20, 20, 22), outline=False, tex="hard")
-        if not cfg.get("novest"):
-            vw = (0.22 if heavy else 0.19) if view != "e" else 0.15
-            vx = 0.5 if view != "e" else 0.51
-            vest = f.mask(rrect(vx - vw, BODY_TOP + 0.02, vx + vw, split + (0.03 if heavy else 0.005), 0.04)) * bm
-            panel(f, vest, vest_c, edge=darker(vest_c, 0.4), shadow=0.45)
-            rows = 2 if heavy else 3
-            for k in range(rows):
-                y = BODY_TOP + 0.12 + k * (0.08 if heavy else 0.055)
-                f.ink(vest * (np.abs(yy - y) < 0.006), darker(vest_c, 0.5))
-                f.ink(vest * (np.abs(yy - (y - 0.009)) < 0.003), lighter(vest_c, 1.5))
-        else:
-            # Hazmat: taped seams and a chest zip
-            if view == "s":
-                f.ink(bm * (np.abs(xx - 0.5) < 0.005) * (yy < split), darker(suit, 0.6))
-            f.ink(bm * (np.abs(yy - split) < 0.01), (40, 40, 40))
-        belt(f, view, split + 0.01, (22, 22, 24), (60, 62, 66))
-        if cfg.get("tanks") and view == "n":
-            # Twin fuel tanks on the back
-            for x in (0.4, 0.6):
-                panel(f, rrect(x - 0.07, BODY_TOP + 0.04, x + 0.07, split + 0.08, 0.06), (200, 60, 34),
-                      edge=(60, 20, 10), tex="hard", shadow=0.4)
-                f.glaze(_soft(f, rrect(x - 0.05, BODY_TOP + 0.06, x - 0.02, split + 0.04, 0.01), 0.005), (255, 220, 200), 0.4)
-        elif cfg.get("tanks") and view == "e":
-            panel(f, rrect(0.3, BODY_TOP + 0.04, 0.4, split + 0.08, 0.05), (200, 60, 34), edge=(60, 20, 10), tex="hard",
-                  shadow=0.4)
-        if cfg.get("tanks") and view == "s":
-            for x in (0.4, 0.6):                                # tank harness straps
-                f.ink(line([(x, BODY_TOP + 0.01), (x, split)], 0.012), (40, 36, 30))
-        if view != "e":
-            k = 1.15 if heavy else 1.0
-            for sx in (-1, 1):
-                panel(f, poly([(0.5 + sx * 0.1, BODY_TOP - 0.01), (0.5 + sx * 0.25 * k, BODY_TOP + 0.03),
-                               (0.5 + sx * 0.27 * k, BODY_TOP + 0.13 * k), (0.5 + sx * 0.17, BODY_TOP + 0.12 * k),
-                               (0.5 + sx * 0.09, BODY_TOP + 0.05)]), pad, edge=darker(pad, 0.5), tex="hard", shadow=0.45)
-            # Unit patch on the left shoulder
-            px = 0.5 - 0.19 if view == "s" else 0.5 + 0.19
-            panel(f, rrect(px - 0.03, BODY_TOP + 0.05, px + 0.03, BODY_TOP + 0.09, 0.008), cfg["patch"],
-                  edge=darker(cfg["patch"], 0.5), tex="hard")
-        else:
-            panel(f, ell(0.5, BODY_TOP + 0.07, 0.1 if not heavy else 0.12, 0.07), pad, edge=darker(pad, 0.5),
-                  tex="hard", shadow=0.45)
-            panel(f, rrect(0.47, BODY_TOP + 0.05, 0.53, BODY_TOP + 0.09, 0.008), cfg["patch"],
-                  edge=darker(cfg["patch"], 0.5), tex="hard")
-        gun = flamer if cfg["gun"] == "flamer" else mp5
+                kp = f.mask(rrect(x - 0.06, split + 0.13, x + 0.06, split + 0.22, 0.03))
+                panel(f, kp, pad, edge=darker(pad, 0.45), tex="hard", shadow=0.35)
+                f.ink(kp * (np.abs(yy - (split + 0.175)) < 0.004), darker(pad, 0.6))
+        boot_c = (24, 22, 20) if not cfg.get("novest") else (20, 20, 20)
+        boots = bm * (yy > BODY_BOT - 0.075)
+        f.part(boots, boot_c, outline=False, tex="hard")
+        f.ink(bm * (np.abs(yy - (BODY_BOT - 0.075)) < 0.004), (70, 70, 72))
         if view == "s":
-            gun(f, 0.24, BODY_TOP + 0.3, 0.56, angle=-0.28)
+            for x in (0.39, 0.61):
+                for k in range(3):                              # laces
+                    f.ink(line([(x - 0.025, BODY_BOT - 0.065 + k * 0.016), (x + 0.025, BODY_BOT - 0.065 + k * 0.016)],
+                               0.004), (90, 88, 84))
+        if cfg.get("novest"):
+            # Hazmat: taped ankle seams, chest zip with storm flap, taped wrists later
+            f.ink(bm * (np.abs(yy - (BODY_BOT - 0.1)) < 0.012), (26, 26, 26))
+            if view == "s":
+                flap = f.mask(rrect(0.485, BODY_TOP + 0.03, 0.53, split + 0.08, 0.01)) * bm
+                panel(f, flap, darker(suit, 0.9), edge=darker(suit, 0.6), tex="cloth", shadow=0.25)
+                _bio(f, 0.38, BODY_TOP + 0.12, 0.05, (24, 24, 24))
+            f.ink(bm * (np.abs(yy - split) < 0.01), (40, 40, 40))
+        # ---- Arms (sleeves), so the gloves on the weapon have something to belong to
+        arms(f, view, suit, skin, hand=glove)
+        if cfg.get("novest"):
+            for sx in ((-1, 1) if view != "e" else (0,)):
+                x = 0.5 + sx * 0.25 if view != "e" else 0.515
+                f.ink(f.mask(rrect(x - 0.07, BODY_TOP + 0.4, x + 0.07, BODY_TOP + 0.43, 0.01)) * bm, (26, 26, 26))
+        # ---- Carrier / armour
+        if not cfg.get("novest"):
+            vw = (0.23 if heavy else 0.19) if view != "e" else (0.17 if heavy else 0.15)
+            vx = 0.5 if view != "e" else 0.51
+            vb = split + (0.04 if heavy else 0.005)
+            vest = f.mask(rrect(vx - vw, BODY_TOP + 0.015, vx + vw, vb, 0.04)) * bm
+            panel(f, vest, vest_c, edge=darker(vest_c, 0.4), shadow=0.45)
+            if heavy:
+                # Chest plate plus segmented belly plates
+                panel(f, f.mask(rrect(vx - vw + 0.03, BODY_TOP + 0.04, vx + vw - 0.03, BODY_TOP + 0.17, 0.03)) * vest,
+                      lighter(vest_c, 1.12), edge=darker(vest_c, 0.4), tex="hard", shadow=0.4)
+                for k in range(3):
+                    y = BODY_TOP + 0.19 + k * 0.05
+                    panel(f, f.mask(rrect(vx - vw + 0.04, y, vx + vw - 0.04, y + 0.042, 0.015)) * vest,
+                          lighter(vest_c, 1.06), edge=darker(vest_c, 0.45), tex="hard", shadow=0.3)
+                if view == "s":                                  # groin guard
+                    panel(f, poly([(0.42, vb), (0.58, vb), (0.56, vb + 0.1), (0.5, vb + 0.12), (0.44, vb + 0.1)]),
+                          vest_c, edge=darker(vest_c, 0.4), tex="hard", shadow=0.4)
+            elif view == "s":
+                # Three magazine pouches with flaps and the mag tops peeking out
+                for k in range(3):
+                    px = 0.5 + (k - 1) * 0.1
+                    pm = f.mask(rrect(px - 0.04, BODY_TOP + 0.17, px + 0.04, BODY_TOP + 0.27, 0.012))
+                    panel(f, pm, lighter(vest_c, 1.08), edge=darker(vest_c, 0.35), tex="cloth", shadow=0.35)
+                    panel(f, rrect(px - 0.042, BODY_TOP + 0.16, px + 0.042, BODY_TOP + 0.195, 0.01),
+                          lighter(vest_c, 1.18), edge=darker(vest_c, 0.35), tex="cloth", shadow=0.3)
+                    f.ink(ell(px, BODY_TOP + 0.18, 0.008), (110, 110, 110))
+                # Admin panel with the unit tag
+                panel(f, rrect(0.43, BODY_TOP + 0.06, 0.57, BODY_TOP + 0.13, 0.01), lighter(vest_c, 1.12),
+                      edge=darker(vest_c, 0.35), tex="cloth", shadow=0.3)
+                _text(f, cfg["tag"], 0.5, BODY_TOP + 0.098, 0.04, (200, 200, 196))
+            elif view == "e":
+                panel(f, rrect(0.55, BODY_TOP + 0.16, 0.65, BODY_TOP + 0.27, 0.012), lighter(vest_c, 1.08),
+                      edge=darker(vest_c, 0.35), tex="cloth", shadow=0.35)
+            else:
+                # Back: hydration pouch and a drag handle
+                panel(f, rrect(0.4, BODY_TOP + 0.08, 0.6, split - 0.04, 0.03), lighter(vest_c, 1.08),
+                      edge=darker(vest_c, 0.35), tex="cloth", shadow=0.35)
+                f.ink(line([(0.45, BODY_TOP + 0.03), (0.5, BODY_TOP + 0.0), (0.55, BODY_TOP + 0.03)], 0.012),
+                      darker(vest_c, 0.5))
+            # Radio on the shoulder strap, antenna up past the shoulder
+            if view != "n" and not heavy:
+                rx = 0.38 if view == "s" else 0.47
+                panel(f, rrect(rx - 0.025, BODY_TOP + 0.03, rx + 0.025, BODY_TOP + 0.1, 0.008), (26, 26, 28),
+                      edge=(6, 6, 6), tex="hard")
+                f.ink(line([(rx + 0.012, BODY_TOP + 0.03), (rx + 0.02, BODY_TOP - 0.09)], 0.006), (20, 20, 22))
+        belt(f, view, split + 0.01, (24, 24, 26), (64, 66, 70))
+        if view == "s":
+            for x in (0.33, 0.67):                               # belt pouches
+                panel(f, rrect(x - 0.035, split + 0.02, x + 0.035, split + 0.08, 0.01), darker(vest_c, 1.1) if not
+                      cfg.get("novest") else (36, 36, 36), edge=(10, 10, 10), tex="cloth", shadow=0.3)
+        # ---- Back kit drawn over the body for the back view
+        if cfg.get("tanks") and view == "n":
+            panel(f, rrect(0.36, BODY_TOP + 0.0, 0.64, BODY_TOP + 0.05, 0.015), (60, 60, 64), edge=(14, 14, 16),
+                  tex="hard")                                                     # yoke
+            for x in (0.42, 0.58):
+                panel(f, rrect(x - 0.07, BODY_TOP + 0.04, x + 0.07, split + 0.1, 0.065), (196, 58, 34),
+                      edge=(60, 18, 10), tex="hard", shadow=0.45)
+                f.glaze(_soft(f, rrect(x - 0.05, BODY_TOP + 0.07, x - 0.025, split + 0.05, 0.01), 0.005),
+                        (255, 220, 200), 0.45)
+                f.ink(f.mask(rrect(x - 0.07, BODY_TOP + 0.2, x + 0.07, BODY_TOP + 0.215, 0.002)), (230, 230, 230))
+                panel(f, ell(x, BODY_TOP + 0.035, 0.022), (180, 182, 186), edge=(30, 30, 30), tex="hard")
+            f.ink(line([(0.58, split + 0.1), (0.68, split + 0.14), (0.74, split + 0.05)], 0.016), (30, 30, 32))
+        if cfg.get("bottle") and view == "n":
+            panel(f, rrect(0.42, BODY_TOP + 0.03, 0.58, split + 0.04, 0.07), (120, 136, 150), edge=(30, 36, 40),
+                  tex="hard", shadow=0.45)
+            panel(f, ell(0.5, BODY_TOP + 0.035, 0.026), (40, 40, 42), edge=(8, 8, 8), tex="hard")
+            f.ink(line([(0.42, BODY_TOP + 0.08), (0.58, BODY_TOP + 0.08)], 0.008), (30, 30, 30))
+        if cfg.get("tanks") and view == "s":
+            for x in (0.4, 0.6):                                 # harness straps
+                f.ink(line([(x, BODY_TOP + 0.01), (x, split)], 0.014), (56, 46, 34))
+        # ---- Shoulders: pads or pauldrons with the unit flash
+        k = 1.22 if heavy else 1.0
+        if view != "e":
+            for sx in (-1, 1):
+                sh = poly([(0.5 + sx * 0.1, BODY_TOP - 0.015), (0.5 + sx * 0.25 * k, BODY_TOP + 0.025),
+                           (0.5 + sx * 0.27 * k, BODY_TOP + 0.13 * k), (0.5 + sx * 0.17, BODY_TOP + 0.12 * k),
+                           (0.5 + sx * 0.09, BODY_TOP + 0.05)])
+                panel(f, sh, pad, edge=darker(pad, 0.45), tex="hard", shadow=0.45)
+                if heavy:
+                    f.ink(line([(0.5 + sx * 0.14, BODY_TOP + 0.07), (0.5 + sx * 0.29, BODY_TOP + 0.1)], 0.006),
+                          darker(pad, 0.55))
+            px = 0.5 - 0.2 * k if view == "s" else 0.5 + 0.2 * k
+            panel(f, rrect(px - 0.032, BODY_TOP + 0.05, px + 0.032, BODY_TOP + 0.095, 0.01), cfg["patch"],
+                  edge=darker(cfg["patch"], 0.45), tex="hard")
+            f.ink(line([(px - 0.02, BODY_TOP + 0.085), (px, BODY_TOP + 0.06), (px + 0.02, BODY_TOP + 0.085)], 0.005),
+                  lighter(cfg["patch"], 1.5) if sum(cfg["patch"]) < 300 else darker(cfg["patch"], 0.4))
+        else:
+            panel(f, ell(0.5, BODY_TOP + 0.07, 0.1 * k, 0.075 * k), pad, edge=darker(pad, 0.45), tex="hard",
+                  shadow=0.45)
+            panel(f, rrect(0.468, BODY_TOP + 0.05, 0.532, BODY_TOP + 0.095, 0.01), cfg["patch"],
+                  edge=darker(cfg["patch"], 0.45), tex="hard")
+        if heavy and view != "n":
+            # Neck guard collar
+            panel(f, rrect(0.4 if view == "s" else 0.43, BODY_TOP - 0.035, 0.6 if view == "s" else 0.62,
+                           BODY_TOP + 0.03, 0.02), lighter(vest_c, 1.1), edge=darker(vest_c, 0.4), tex="hard",
+                  shadow=0.4)
+        # ---- Weapon and the gloved hands holding it
+        gun = {"flamer": flamer, "lmg": lmg}.get(cfg["gun"], mp5)
+        if view == "s":
+            gun(f, 0.22, BODY_TOP + 0.3, 0.6 if cfg["gun"] != "mp5" else 0.56, angle=-0.28)
+            _hand(f, 0.37, BODY_TOP + 0.33, glove, skin)
+            _hand(f, 0.6, BODY_TOP + 0.24, glove, skin)
         elif view == "e":
-            gun(f, 0.34, BODY_TOP + 0.19, 0.6, angle=0.0)
-        # Head gear
+            gun(f, 0.32, BODY_TOP + 0.19, 0.64 if cfg["gun"] != "mp5" else 0.6, angle=0.0)
+            _hand(f, 0.53, BODY_TOP + 0.31, glove, skin)
+            _hand(f, 0.74, BODY_TOP + 0.24, glove, skin)
+        # ---- Head gear
         head_k = cfg["head"]
         hood = cfg["helm"]
-        visor = cfg["visor"]
-        if head_k in ("hazmat", "fire"):
-            # Full hood down to the shoulders
-            f.part(f.mask(ell(HX, HY + 0.01, HR + 0.035, HR + 0.03)), hood, tex="cloth" if head_k == "hazmat" else "hard")
-        else:
-            f.part(ell(HX, HY, HR), (24, 24, 27), tex="cloth")
-            shell = f.mask(ell(HX, HY - 0.015, HR + 0.03, HR + 0.025)) * (yy < HY - 0.03)
-            f.part(shell, hood, tex="hard")
-        if view == "n":
-            return
+        lens = cfg["lens"]
         cx = HX if view == "s" else HX + 0.07
         half = 0.15 if view == "s" else 0.1
-        if head_k == "visor":
-            panel(f, rrect(cx - half, HY - 0.045, cx + half, HY + 0.055, 0.025), visor, edge=darker(visor, 0.4),
-                  tex="hard", shadow=0.35)
-            f.glaze(_soft(f, rrect(cx - half + 0.01, HY - 0.04, cx + half - 0.01, HY - 0.015, 0.012), 0.004),
-                    lighter(visor, 1.8), 0.45)
-        elif head_k == "blind":
-            # Blacked-out goggles under a white band: they don't look at what they hunt
-            panel(f, rrect(cx - half, HY - 0.05, cx + half, HY + 0.03, 0.02), cfg["patch"], edge=(80, 80, 80),
-                  tex="cloth", shadow=0.3)
-            for gx in ((cx - 0.065, cx + 0.065) if view == "s" else (cx + 0.03,)):
-                panel(f, ell(gx, HY + 0.0, 0.045, 0.035), visor, edge=(0, 0, 0), tex="hard")
-        elif head_k == "hazmat":
-            panel(f, rrect(cx - half, HY - 0.07, cx + half, HY + 0.06, 0.04), visor, edge=(60, 70, 70),
-                  tex="hard", shadow=0.25)
-            f.glaze(_soft(f, rrect(cx - half + 0.015, HY - 0.06, cx - 0.02, HY - 0.035, 0.01), 0.004), (240, 250, 250), 0.5)
-            # Respirator with two filter cans
-            panel(f, ell(cx, HY + 0.05, 0.06, 0.045), (30, 30, 32), edge=(8, 8, 8), tex="hard")
-            for gx in ((cx - 0.075, cx + 0.075) if view == "s" else (cx + 0.06,)):
-                panel(f, ell(gx, HY + 0.07, 0.035, 0.035), (60, 62, 66), edge=(10, 10, 10), tex="hard")
-        elif head_k == "fire":
-            panel(f, rrect(cx - half, HY - 0.06, cx + half, HY + 0.05, 0.02), visor, edge=darker(visor, 0.4),
-                  tex="hard", shadow=0.35)
-            f.glaze(_soft(f, rrect(cx - half + 0.01, HY - 0.05, cx + half - 0.01, HY - 0.025, 0.01), 0.004),
-                    (255, 240, 190), 0.6)
-    draw.__name__ = "mtf_" + cfg["head"] + cfg["gun"]
+        if head_k in ("hazmat", "fire"):
+            # Full hood that falls onto the shoulders
+            f.part(poly([(HX - HR - 0.05, HY + 0.08), (HX + HR + 0.05, HY + 0.08), (HX + HR + 0.09, BODY_TOP + 0.06),
+                         (HX - HR - 0.09, BODY_TOP + 0.06)]), darker(hood, 0.92), tex="cloth")
+            f.part(f.mask(ell(HX, HY + 0.005, HR + 0.04, HR + 0.035)), hood,
+                   tex="cloth" if head_k == "hazmat" else "hard")
+            if head_k == "fire":
+                f.glaze(_soft(f, ell(HX - 0.06, HY - 0.08, 0.05, 0.03), 0.01), (255, 255, 255), 0.6)
+            if view == "n":
+                f.ink(f.mask(ell(HX, HY + 0.005, HR + 0.04, HR + 0.035)) * (np.abs(yy - (HY + 0.05)) < 0.005),
+                      darker(hood, 0.6))
+                return
+            if head_k == "hazmat":
+                win = f.mask(ell(cx, HY - 0.005, half * 0.95, 0.1))
+                panel(f, win, lens, edge=(50, 56, 56), tex="hard", shadow=0.25)
+                f.part(win * f.mask(ell(cx, HY - 0.01, half * 0.7, 0.07)), skin, outline=False, tex="skin")
+                for ex_ in ((cx - 0.045, cx + 0.045) if view == "s" else (cx + 0.03,)):
+                    f.ink(ell(ex_, HY - 0.025, 0.012), (30, 24, 20))
+                f.glaze(win * 0.6, lens, 0.45)
+                f.glaze(_soft(f, ell(cx - half * 0.45, HY - 0.06, 0.04, 0.018), 0.006), (255, 255, 255), 0.7)
+                panel(f, ell(cx, HY + 0.06, 0.055, 0.042), (34, 34, 36), edge=(8, 8, 8), tex="hard")
+                for gx in ((cx - 0.08, cx + 0.08) if view == "s" else (cx + 0.07,)):
+                    panel(f, ell(gx, HY + 0.075, 0.04, 0.038), (70, 72, 76), edge=(10, 10, 10), tex="hard")
+                    f.ink(ell(gx, HY + 0.075, 0.018), (30, 30, 32))
+            else:
+                panel(f, rrect(cx - half, HY - 0.065, cx + half, HY + 0.055, 0.03), lens, edge=darker(lens, 0.4),
+                      tex="hard", shadow=0.35)
+                f.glaze(_soft(f, rrect(cx - half + 0.015, HY - 0.055, cx + half * 0.3, HY - 0.03, 0.01), 0.005),
+                        (255, 246, 210), 0.75)
+            return
+        if head_k == "blind":
+            # Sealed hood, nothing of the face
+            f.part(f.mask(ell(HX, HY, HR + 0.012)), hood, tex="cloth")
+            if view == "n":
+                f.ink(f.mask(ell(HX, HY, HR + 0.012)) * (np.abs(xx - HX) < 0.004), (50, 50, 54))
+                f.ink(f.mask(ell(HX, HY, HR + 0.012)) * (np.abs(yy - (HY - 0.01)) < 0.02), cfg["patch"])
+                return
+            band = f.mask(rrect(HX - HR - 0.02, HY - 0.055, HX + HR + 0.02, HY + 0.02, 0.01)) * f.mask(
+                ell(HX, HY, HR + 0.015))
+            f.part(band, cfg["patch"], outline=False, tex="cloth")
+            for gx in ((cx - 0.065, cx + 0.065) if view == "s" else (cx + 0.035,)):
+                panel(f, ell(gx, HY - 0.015, 0.05, 0.042), lens, edge=(0, 0, 0), tex="hard")
+                f.glaze(_soft(f, ell(gx - 0.015, HY - 0.032, 0.014, 0.008), 0.004), (180, 180, 190), 0.6)
+            f.ink(line([(cx - 0.05, HY + 0.07), (cx + 0.05, HY + 0.07)] if view == "s" else
+                       [(cx + 0.0, HY + 0.07), (cx + 0.08, HY + 0.07)], 0.006), (60, 60, 64))   # mouth seam
+            return
+        # Balaclava, then a ballistic helmet with a brim, rails, ear cup and mounts
+        f.part(ell(HX, HY, HR), (28, 28, 30), tex="cloth")
+        shell = f.mask(ell(HX, HY - 0.02, HR + 0.035, HR + 0.03)) * (yy < HY - 0.025)
+        f.part(shell, hood, tex="hard")
+        f.ink(shell * (np.abs(yy - (HY - 0.03)) < 0.008), darker(hood, 0.5))           # brim
+        if cfg.get("camo"):
+            _camo(f, shell, cfg["camo"], seed + 3)
+        if view == "e":
+            panel(f, ell(HX - 0.02, HY + 0.01, 0.05, 0.06), (34, 34, 36), edge=(8, 8, 8), tex="hard")  # ear cup
+            f.ink(line([(HX + 0.04, HY - 0.06), (HX + 0.14, HY - 0.08)], 0.008), darker(hood, 0.55))   # rail
+        elif view == "s":
+            for sx in (-1, 1):
+                panel(f, ell(HX + sx * (HR + 0.025), HY + 0.01, 0.03, 0.055), (34, 34, 36), edge=(8, 8, 8),
+                      tex="hard")
+        else:
+            panel(f, rrect(HX - 0.05, HY - 0.12, HX + 0.05, HY - 0.07, 0.01), darker(hood, 0.8),
+                  edge=darker(hood, 0.5), tex="cloth")                               # back patch
+            f.glaze(_soft(f, ell(HX, HY - 0.155, 0.018), 0.006), (120, 255, 140), 0.8)  # IR strobe
+            return
+        if cfg.get("nvg"):
+            # Flip-up night vision mount on the front of the helmet
+            mx = HX if view == "s" else HX + 0.12
+            panel(f, rrect(mx - 0.035, HY - 0.17, mx + 0.035, HY - 0.115, 0.01), (30, 30, 32), edge=(6, 6, 6),
+                  tex="hard")
+            for gx in ((mx - 0.03, mx + 0.03) if view == "s" else (mx + 0.01,)):
+                panel(f, ell(gx, HY - 0.19, 0.022, 0.025), (24, 24, 26), edge=(6, 6, 6), tex="hard")
+        if head_k == "goggles":
+            for gx in ((cx - 0.06, cx + 0.06) if view == "s" else (cx + 0.04,)):
+                panel(f, ell(gx, HY + 0.0, 0.055, 0.04), lens, edge=(14, 14, 16), tex="hard", shadow=0.35)
+                f.glaze(_soft(f, ell(gx - 0.02, HY - 0.015, 0.018, 0.01), 0.004), (230, 240, 255), 0.6)
+            if view == "s":
+                f.ink(line([(cx - 0.005, HY), (cx + 0.005, HY)], 0.012), (14, 14, 16))
+        elif head_k == "shield":
+            # Full tinted face shield hanging from the brim
+            panel(f, rrect(cx - half - 0.02, HY - 0.035, cx + half + 0.02, HY + 0.13, 0.04), lens,
+                  edge=darker(lens, 0.4), tex="hard", shadow=0.4)
+            f.glaze(_soft(f, rrect(cx - half, HY - 0.025, cx + half * 0.2, HY + 0.0, 0.01), 0.005),
+                    (200, 220, 200), 0.5)
+    draw.__name__ = "mtf_" + cfg["tag"].replace("-", "")
     return draw
 
 

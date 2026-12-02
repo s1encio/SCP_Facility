@@ -434,6 +434,20 @@ func _initialize() -> void:
 	ex.hud.set_lockdown(false)
 	ex.containment.entities[0]["hp"] = 9999
 	ex.containment.entities[0]["mtf"] = 0.05
+	ex.containment._process(0.1)
+	var msq: Dictionary = ex.mtf.squad_for(0)
+	if not msq.is_empty():
+		# Skip the walk from the lift: put them in the corridor next to it
+		var ep: Vector2 = ex.containment.entities[0]["pos"]
+		var mf: Facility = ex.levels[int(ex.containment.entities[0]["level"])]
+		var mi := 0
+		for p: Person in msq["members"]:
+			var q: Vector2i = ex.staff.nearest_walkable(mf, Vector2i(ep) + Vector2i(mi % 2 * 2 - 1, 2 + mi / 2), Defs.Role.MTF, 4)
+			if q.x >= 0:
+				p.level = int(ex.containment.entities[0]["level"])
+				p.pos = Vector2(q) + Vector2(0.5, 0.5)
+				p.path.clear()
+			mi += 1
 	for k in 3000:
 		ex.staff._process(0.05)
 		ex.containment._process(0.05)
@@ -448,6 +462,34 @@ func _initialize() -> void:
 	ex.containment.entities[0]["stun"] = 99.0
 	await create_timer(0.5).timeout
 	await _shot("game_mtf.png")
+	ex.sim_speed = 1.0
+	# Line-up: one operative from each task force
+	ex.mtf.clear()
+	if ex.containment.entities[0]["state"] == "breach":
+		ex.containment.recontain(0, true)
+	ex.containment.set_lockdown(false)
+	ex.hud.set_lockdown(false)
+	ex.set_level(0)
+	var lf0: Facility = ex.levels[0]
+	var lc0: Vector2i = c0 + Vector2i(39, 6)
+	var lx := 0
+	for unit: String in MtfDispatch.UNIT_ORDER:
+		var q: Vector2i = ex.staff.nearest_walkable(lf0, lc0 + Vector2i(lx, 0), Defs.Role.MTF, 2)
+		var op: Person = ex.staff.spawn(Defs.Role.MTF, 0, q)
+		if op:
+			op.visitor = true
+			op.sprite = MtfDispatch.UNITS[unit]["sprite"]
+			op.name = MtfDispatch.UNITS[unit]["name"]
+			op.wait = 999.0
+			op.facing = Vector2.DOWN
+			op.path.clear()
+		lx += 1
+	ex.camera.position = (Vector2(lc0) + Vector2(2.5, 0.2)) * Defs.TILE
+	ex.camera.zoom = Vector2(3.2, 3.2)
+	ex.sim_speed = 0
+	await create_timer(0.5).timeout
+	await _shot("game_mtf_lineup.png")
+	ex.sim_speed = 1.0
 	ex.queue_free()
 
 	# Overviews of other locations

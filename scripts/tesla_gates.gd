@@ -50,11 +50,11 @@ func _rebuild() -> void:
 			var a: Vector2
 			var b: Vector2
 			if size.x >= size.y:
-				a = at + Vector2(0.45, 0.5)
-				b = at + Vector2(size.x - 0.45, 0.5)
+				a = at + Vector2(0.6, 0.5)
+				b = at + Vector2(size.x - 0.6, 0.5)
 			else:
-				a = at + Vector2(0.5, 0.45)
-				b = at + Vector2(0.5, size.y - 0.45)
+				a = at + Vector2(0.5, 0.6)
+				b = at + Vector2(0.5, size.y - 0.6)
 			list.append({"i": i, "a": a, "b": b, "cells": f.furniture_tiles(Vector2i(at))})
 		if not list.is_empty():
 			_gates[li] = list
