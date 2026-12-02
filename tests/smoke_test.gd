@@ -664,15 +664,17 @@ func _example_site() -> void:
 	while cont.entities[0]["state"] == "breach" and steps < 1500:
 		g.staff._process(0.05)
 		cont._process(0.05)
+		g.mtf._process(0.05)
 		steps += 1
 	check(cont.entities[0]["state"] == "contained", "049 put back (guards or MTF) after %d steps, %d dead" % [steps, before - g.staff.count()])
 	check(not g.hud.breach_visible(), "alarm cleared")
 	var m0: int = g.money
 	cont.start_breach(1)
-	cont.entities[1]["mtf"] = 0.2
-	cont._process(0.5)
-	check(cont.entities[1]["state"] == "contained" and g.money == m0 - Containment.MTF_COST, "MTF recontains 173 for a fee")
+	cont.recontain(1, true)
+	check(cont.entities[1]["state"] == "contained" and g.money == m0 - Containment.MTF_COST, "MTF Epsilon-11 recontains the unknown 173 for a fee")
+	cont.start_breach(1)
 	check(not cont.damage(cont.entities[1], 5), "bullets do nothing to 173")
+	cont.recontain(1, true)
 	cont.set_lockdown(true)
 	var f0: Facility = g.levels[0]
 	var door_i := f0.doors.find(Defs.Door.STANDARD)
@@ -906,43 +908,132 @@ func _example_site() -> void:
 	cont.sync()
 	cont.set_lockdown(false)
 	cont.start_breach(0)
-	check(cont.lockdown and is_equal_approx(float(cont.entities[0]["mtf"]), 40.0), "breach seals the site automatically; MTF due in 40 s")
+	check(cont.lockdown and is_equal_approx(float(cont.entities[0]["mtf"]), 42.0), "breach seals the site automatically; MTF due 40% sooner")
 	var mm1: int = g.money
-	cont.entities[0]["mtf"] = 0.1
-	cont._process(0.5)
-	check(not cont.lockdown and mm1 - g.money == 2500, "lockdown lifts itself after the breach; rapid MTF fee $2500")
-	# Tesla coil: unlocked by research, zaps loose anomalies and rioting D-Class
-	check(Defs.FURNITURE[Defs.Furn.TESLA]["research"] == "tesla" and ResourceLoader.exists("res://assets/furniture/tesla_on_r0.png"),
-		"tesla coil is a research unlock with a sprite")
-	var tc: TeslaCoils = g.tesla
+	cont.recontain(0, true)
+	check(not cont.lockdown and mm1 - g.money == 2600, "lockdown lifts itself after the breach; rapid MTF fee $2600")
+	# Tesla Gate: unlocked by research, staff walk through, loose things get zapped
+	check(Defs.FURNITURE[Defs.Furn.TESLA]["research"] == "tesla" and Defs.FURNITURE[Defs.Furn.TESLA]["name"] == "Tesla Gate"
+		and ResourceLoader.exists("res://assets/furniture/tesla_gate_on_r0.png"), "tesla gate is a research unlock with a sprite")
+	var tg: TeslaGates = g.tesla
+	var tl: Facility = g.levels[0]
+	var gate_c := Vector2i(-1, -1)
+	for i in tl.floors.size():
+		var c0g := Vector2i(i % tl.width, i / tl.width)
+		var ok3 := true
+		for k in 3:
+			var q := c0g + Vector2i(k, 0)
+			if not tl.in_bounds(q) or tl.floors[tl.idx(q)] == 0 or tl.furniture[tl.idx(q)] != 0 or tl.objects[tl.idx(q)] != 0 \
+					or tl.doors[tl.idx(q)] != 0 or tl.walls[tl.idx(q)] != 0:
+				ok3 = false
+		if ok3:
+			gate_c = c0g
+			break
+	tl.furniture[tl.idx(gate_c)] = Defs.Furn.TESLA
+	tl.furniture[tl.idx(gate_c + Vector2i(1, 0))] = Defs.FURN_PART
+	tl.furniture[tl.idx(gate_c + Vector2i(2, 0))] = Defs.FURN_PART
+	tg.invalidate()
+	g.staff._grids.clear()
+	check(tg.gates(0).size() == 1 and g.staff.walkable(tl, gate_c + Vector2i(1, 0), Defs.Role.RESEARCHER),
+		"gate is found on the map and staff can walk through it")
+	var gmid := Vector2(gate_c) + Vector2(1.5, 0.5)
+	var gate: Dictionary = tg.gates(0)[0]
+	var walker: Person = g.staff.random_of(Defs.Role.RESEARCHER)
+	var wpos := walker.pos
+	var wlvl := walker.level
+	walker.level = 0
+	walker.pos = gmid
+	check(not tg._trigger(0, gate), "staff walking through don't set it off")
+	walker.pos = wpos
+	walker.level = wlvl
 	cont.start_breach(0)
 	var e0: Dictionary = cont.entities[0]
 	var hp0 := int(e0["hp"])
-	check(tc._discharge(int(e0["level"]), Vector2(e0["pos"]) + Vector2(1.5, 0)), "tesla coil fires at a loose anomaly in range")
-	check(int(e0["hp"]) == hp0 - TeslaCoils.DAMAGE and float(e0["stun"]) > 0.0, "the arc hurts and pins 049")
+	e0["level"] = 0
+	e0["pos"] = gmid + Vector2(0.3, 0.1)
+	check(tg._trigger(0, gate), "a loose anomaly in the gate sets it off")
+	check(int(e0["hp"]) == hp0 - TeslaGates.DAMAGE and float(e0["stun"]) > 0.0, "the discharge hurts and pins 049")
 	var pos0: Vector2 = e0["pos"]
 	cont._process(0.5)
 	check(Vector2(e0["pos"]) == pos0, "a stunned anomaly stays put")
-	check(not tc._discharge(int(e0["level"]), Vector2(e0["pos"]) + Vector2(9, 0)), "nothing out of range is hit")
+	e0["pos"] = gmid + Vector2(0, 3)
+	check(not tg._trigger(0, gate), "nothing outside the gate is hit")
 	cont.recontain(0, false)
 	var dx: Person = g.staff.random_of(Defs.Role.DCLASS)
+	var dpos := dx.pos
+	var dlvl := dx.level
 	dx.rogue = true
+	dx.level = 0
+	dx.pos = gmid
 	var n_inj := dx.injuries.size()
-	tc._discharge(dx.level, dx.pos + Vector2(0, 2))
-	check(dx.injuries.size() > n_inj, "tesla coil burns a rioting D-Class")
-	dx.rogue = false
-	tc.invalidate()
-	var tl: Facility = g.levels[0]
-	var free_c := Vector2i(-1, -1)
-	for i in tl.floors.size():
-		if tl.floors[i] != 0 and tl.furniture[i] == 0 and tl.objects[i] == 0 and tl.doors[i] == 0 and tl.walls[i] == 0:
-			free_c = Vector2i(i % tl.width, i / tl.width)
-			break
-	tl.furniture[tl.idx(free_c)] = Defs.Furn.TESLA
-	tc.invalidate()
-	check(tc.coils(0).size() == 1, "placed coil is found on the map")
-	tl.furniture[tl.idx(free_c)] = 0
-	tc.invalidate()
+	check(tg._trigger(0, gate) and dx.injuries.size() > n_inj and not dx.rogue, "a rioting D-Class who runs into it is burned and stops")
+	dx.pos = dpos
+	dx.level = dlvl
+	dx.injuries = []
+	dx.blood = 1.0
+	for k in 3:
+		tl.furniture[tl.idx(gate_c + Vector2i(k, 0))] = 0
+	tg.invalidate()
+	g.staff._grids.clear()
+
+	print("Mobile Task Forces:")
+	var mtfd: MtfDispatch = g.mtf
+	g.research.held = [{"idx": idx_of.call("049"), "known": []}, {"idx": idx_of.call("173"), "known": []},
+		{"idx": idx_of.call("106"), "known": []}, {"idx": idx_of.call("096"), "known": []}]
+	cont.entities.clear()
+	cont.sync()
+	check(MtfDispatch.pick(cont, 0) == "e11", "unidentified anomaly: Epsilon-11")
+	for h: Dictionary in g.research.held:
+		h["known"] = [Research.Test.OBSERVE, Research.Test.MATERIAL]
+	check(MtfDispatch.pick(cont, 0) == "b7" and MtfDispatch.pick(cont, 1) == "eta10" and MtfDispatch.pick(cont, 2) == "e9"
+		and MtfDispatch.pick(cont, 3) == "eta10", "specialists: Beta-7 for 049, Eta-10 for 173 and 096, Epsilon-9 for 106")
+	var placed := 0
+	for e: Dictionary in cont.entities:
+		placed += int(not e.is_empty() and e["state"] == "contained")
+	if placed >= 2:
+		cont.start_breach(0)
+		check(String(cont.entities[0]["unit"]) == "b7", "049 breach: Beta-7 dispatched")
+		var other := -1
+		for k in range(1, cont.entities.size()):
+			if not cont.entities[k].is_empty() and cont.entities[k]["state"] == "contained" \
+					and cont.behaviour(cont.entities[k]["id"]).get("hostile", false):
+				other = k
+				break
+		if other > 0:
+			cont.start_breach(other)
+			check(String(cont.entities[other]["unit"]) == "n7" and cont.mtf_time("n7") > cont.mtf_time("b7"),
+				"second breach at once: Nu-7 (heavier, slower)")
+			cont.recontain(other, true)
+		# The squad arrives, hunts it down and puts it back
+		cont.entities[0]["mtf"] = 0.05
+		cont._process(0.1)
+		var sq := mtfd.squad_for(0)
+		check(not sq.is_empty() and (sq["members"] as Array).size() == 4 and (sq["members"][0] as Person).sprite == "mtf_b7",
+			"Beta-7 squad of 4 arrives on site in hazmat")
+		var mfee: int = g.money
+		cont.entities[0]["hp"] = 9999      # so the site's own guards can't finish it first
+		var msteps := 0
+		while cont.entities[0]["state"] == "breach" and msteps < 3000:
+			g.staff._process(0.05)
+			cont._process(0.05)
+			mtfd._process(0.05)
+			msteps += 1
+		check(cont.entities[0]["state"] == "contained" and mfee - g.money == cont.mtf_cost("b7"),
+			"squad recontains 049 (%d steps, fee $%d)" % [msteps, mfee - g.money])
+		var lsteps := 0
+		while not mtfd.squads.is_empty() and lsteps < 2000:
+			g.staff._process(0.05)
+			mtfd._process(0.05)
+			lsteps += 1
+		var left := 0
+		for p: Person in g.staff.people:
+			left += int(p.role == Defs.Role.MTF)
+		check(mtfd.squads.is_empty() and left == 0, "squad leaves the site afterwards")
+	else:
+		check(false, "not enough containment cells for the MTF test (%d)" % placed)
+	g.research.held = [{"idx": idx_of.call("049"), "known": []}, {"idx": idx_of.call("173"), "known": []}]
+	cont.entities.clear()
+	cont.sync()
 	rsch.done.clear()
 	rsch.reapply()
 	check(Defs.generator_output() == 40 and Defs.lamp_power == 1 and Medical.pain_factor == 1.0, "effects cleared when research is reset")

@@ -575,27 +575,43 @@ def tool_rack():
 
 
 
-def tesla(on):
-    # Tesla coil: hazard-striped plinth, ceramic insulator stack, copper winding and a toroid on top
+def tesla_gate(on):
+    # Tesla Gate: spans a 3-wide corridor. A grated floor plate with hazard edges and two
+    # tall steel pylons at the ends; each pylon carries a stack of ceramic insulators and
+    # a copper discharge horn facing the gap, where the lightning jumps across.
     cu = (0.78, 0.45, 0.22)
-    glow = (0.65, 0.85, 1.0) if on else (0.55, 0.57, 0.6)
-    p = [B(0.06, 0.06, 0.94, 0.94, 0, 0.16, (0.22, 0.23, 0.25)),
-         B(0.1, 0.1, 0.9, 0.9, 0.16, 0.2, (0.3, 0.31, 0.33))]
-    for k in range(6):                                     # yellow/black hazard stripes on the front
-        x = 0.08 + k * 0.145
-        p.append(B(x, 0.94, x + 0.07, 0.95, 0.02, 0.14, (0.95, 0.75, 0.1), line=False))
-    p += [C(0.5, 0.5, 0.26, 0.2, 0.3, (0.18, 0.18, 0.2))]
-    for k in range(3):                                     # stacked ceramic insulators
-        z = 0.3 + k * 0.12
-        p += [C(0.5, 0.5, 0.2, z, z + 0.05, (0.88, 0.86, 0.8)), C(0.5, 0.5, 0.12, z + 0.05, z + 0.12, (0.75, 0.73, 0.68))]
-    p += [C(0.5, 0.5, 0.15, 0.66, 1.28, cu, m="metal")]  # secondary winding
-    for k in range(9):
-        z = 0.7 + k * 0.064
-        p.append(C(0.5, 0.5, 0.155, z, z + 0.018, (0.55, 0.3, 0.14), line=False))
-    p += [C(0.5, 0.5, 0.05, 1.28, 1.36, STEEL_D),
-          C(0.5, 0.5, 0.34, 1.36, 1.46, glow, m="metal"), C(0.5, 0.5, 0.2, 1.46, 1.5, STEEL)]
-    p += [B(0.78, 0.15, 0.9, 0.3, 0.2, 0.45, (0.2, 0.2, 0.22)),                         # junction box
-          B(0.8, 0.3, 0.88, 0.31, 0.3, 0.4, (0.2, 0.9, 0.3) if on else (0.25, 0.3, 0.25), line=False)]
+    tip = (0.62, 0.84, 1.0) if on else (0.5, 0.52, 0.55)
+    p = [B(0.0, 0.22, 3.0, 0.78, 0, 0.035, (0.2, 0.21, 0.22)),
+         B(0.45, 0.3, 2.55, 0.7, 0.035, 0.045, (0.13, 0.13, 0.14))]
+    for k in range(14):                                     # floor grating
+        x = 0.5 + k * 0.145
+        p.append(B(x, 0.31, x + 0.05, 0.69, 0.045, 0.05, (0.32, 0.33, 0.35), line=False))
+    for y0 in (0.22, 0.74):                                 # hazard edges
+        for k in range(15):
+            x = 0.05 + k * 0.2
+            p.append(B(x, y0, x + 0.1, y0 + 0.04, 0.035, 0.045, (0.95, 0.75, 0.1), line=False))
+    for sx in (0, 1):
+        x0 = 0.02 if sx == 0 else 2.6
+        cx = x0 + 0.19
+        inner = 0.46 if sx == 0 else 2.54                    # face toward the gap
+        p += [B(x0, 0.12, x0 + 0.38, 0.88, 0, 0.12, (0.25, 0.26, 0.28)),
+              B(x0 + 0.05, 0.22, x0 + 0.33, 0.78, 0.12, 1.62, (0.33, 0.35, 0.37), m="metal"),
+              B(x0 + 0.03, 0.2, x0 + 0.35, 0.8, 1.62, 1.7, (0.22, 0.23, 0.25))]
+        for k in range(6):                                  # warning chevrons up the pylon
+            z = 0.25 + k * 0.2
+            p.append(B(x0 + 0.05, 0.78, x0 + 0.33, 0.79, z, z + 0.07, (0.95, 0.75, 0.1) if k % 2 == 0 else (0.1, 0.1, 0.1), line=False))
+        for k in range(4):                                  # insulator stack on top
+            z = 1.7 + k * 0.07
+            p += [C(cx, 0.5, 0.12, z, z + 0.03, (0.88, 0.86, 0.8)), C(cx, 0.5, 0.08, z + 0.03, z + 0.07, (0.72, 0.7, 0.66))]
+        # copper horn on the inner face, wound coil around it
+        hx0, hx1 = (x0 + 0.33, inner) if sx == 0 else (inner, x0 + 0.05)
+        p += [B(hx0, 0.4, hx1, 0.6, 0.85, 1.15, cu, m="metal")]
+        for k in range(5):
+            z = 0.88 + k * 0.055
+            p.append(B(hx0, 0.39, hx1, 0.61, z, z + 0.02, (0.55, 0.3, 0.14), line=False))
+        tx = inner - 0.04 if sx == 0 else inner
+        p += [B(tx, 0.42, tx + 0.04, 0.58, 0.9, 1.1, tip, m="metal")]
+        p += [B(x0 + 0.08, 0.2, x0 + 0.3, 0.22, 0.5, 0.62, (0.2, 0.9, 0.3) if on else (0.25, 0.3, 0.25), line=False)]
     return p
 
 
@@ -608,7 +624,7 @@ ITEMS = [("desk", 2, 1, desk, False), ("chair", 1, 1, chair, False), ("table", 2
          ("barrel", 1, 1, barrel, False), ("box106", 2, 2, box106, False),
          ("med_cabinet", 1, 1, med_cabinet, False), ("operating_table", 1, 2, operating_table, True),
          ("xray", 2, 1, xray, True), ("workbench", 2, 1, workbench, False), ("tool_rack", 1, 1, tool_rack, False),
-         ("tesla", 1, 1, tesla, True)]
+         ("tesla_gate", 3, 1, tesla_gate, True)]
 
 if __name__ == "__main__":
     import sys

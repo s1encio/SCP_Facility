@@ -82,7 +82,7 @@ func walkable(f: Facility, c: Vector2i, role: int, rogue: bool = false) -> bool:
 		if a.x >= 0 and not Defs.WALKABLE_FURNITURE.has(Defs.furn_id(int(f.furniture[f.idx(a)]))):
 			return false
 	var d := int(f.doors[i])
-	if d != 0 and role != Defs.Role.GUARD and game and game.get("containment") and game.containment.lockdown:
+	if d != 0 and role != Defs.Role.GUARD and role != Defs.Role.MTF and game and game.get("containment") and game.containment.lockdown:
 		return false
 	if d != 0:
 		var allowed: Array = ROGUE_DOORS if rogue else Defs.ROLES[role]["doors"]
@@ -827,7 +827,7 @@ func _update_person(p: Person, delta: float) -> void:
 		return
 	if p.role == Defs.Role.GUARD and _guard_combat(p, delta):
 		return
-	if p.role != Defs.Role.GUARD and _flee(p, delta):
+	if p.role != Defs.Role.GUARD and p.role != Defs.Role.MTF and _flee(p, delta):
 		pass
 	# Floors get dirty where people walk (and in D-Class cells)
 	var ci0 := f.idx(p.cell()) if f.in_bounds(p.cell()) else -1
@@ -1151,7 +1151,7 @@ static func view_of(facing: Vector2) -> String:
 
 
 func _sprite(p: Person, view: String) -> Texture2D:
-	var key := "%s_%d_%s" % [Defs.ROLES[p.role]["sprite"], p.variant, view]
+	var key := "%s_%d_%s" % [p.sprite if p.sprite != "" else Defs.ROLES[p.role]["sprite"], p.variant, view]
 	if not _tex.has(key):
 		var path := "res://assets/people/%s.png" % key
 		_tex[key] = WorldView._mipmapped(path) if ResourceLoader.exists(path) else null

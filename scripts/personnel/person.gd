@@ -32,6 +32,8 @@ var blood := 1.0
 var melee_cd := 0.0
 ## Visitors (Ethics Committee): not staff, not paid, leave on their own.
 var visitor := false
+## Sprite name override (MTF units each have their own look); empty = the role's sprite.
+var sprite := ""
 
 
 ## How well they work at their job (repairs, treatment, tests): arms and consciousness.

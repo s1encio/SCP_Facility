@@ -65,7 +65,8 @@ var containment: Containment
 var directives: Directives
 var events: SiteEvents
 var maintenance: Maintenance
-var tesla: TeslaCoils
+var tesla: TeslaGates
+var mtf: MtfDispatch
 ## Lockdown engaged by the Automatic Lockdown research (lifted again by it).
 var _auto_lockdown := false
 var ethics: EthicsVisit
@@ -121,9 +122,12 @@ func _ready() -> void:
 	maintenance = Maintenance.new()
 	maintenance.game = self
 	add_child(maintenance)
-	tesla = TeslaCoils.new()
+	tesla = TeslaGates.new()
 	tesla.game = self
 	add_child(tesla)
+	mtf = MtfDispatch.new()
+	mtf.game = self
+	add_child(mtf)
 	ethics = EthicsVisit.new()
 	ethics.game = self
 	add_child(ethics)
@@ -1451,7 +1455,12 @@ func _update_info() -> void:
 		lines.append(_kv("CLASS", research.object_class(slot).to_upper(), "#d9a620"))
 		if e["state"] == "breach":
 			lines.append(_kv("STATUS", "BREACHED", "#d64541"))
-			lines.append(_kv("MTF ETA", "%ds" % int(ceilf(float(e["mtf"]))), "#d9a620"))
+			var unit := String(e.get("unit", "e11"))
+			var uc: Color = MtfDispatch.UNITS.get(unit, MtfDispatch.UNITS["e11"])["color"]
+			lines.append(_kv("MTF", "%s \"%s\"" % [MtfDispatch.UNITS[unit]["name"], MtfDispatch.UNITS[unit]["nick"]],
+				"#" + uc.to_html(false)))
+			var st := mtf.status(slot)
+			lines.append(_kv("MTF ETA", st if st != "" else "%ds" % int(ceilf(float(e["mtf"]))), "#d9a620"))
 		else:
 			var risk := containment.cell_risk(e) if containment.behaviour(e["id"]).get("hostile", false) else 0.0
 			lines.append(_kv("STATUS", "CONTAINED", "#8cd98c"))

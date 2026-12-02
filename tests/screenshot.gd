@@ -325,25 +325,28 @@ func _initialize() -> void:
 	ex.camera.zoom = Vector2(1.6, 1.6)
 	await create_timer(0.6).timeout
 	await _shot("game_mega_generator.png")
-	# Tesla coil (research unlock) arcing into a rioting D-Class
+	# Tesla Gate (research unlock) discharging into a rioting D-Class
 	ex.research.done.append_array(["cameras", "marksman", "rifles", "tesla"])
-	var tcell := c0 + Vector2i(44, -1)
+	var tcell := c0 + Vector2i(40, 0)
 	ex.select_tool(ex.Tool.FLOOR)
 	ex.select_subtype(Defs.Floor.HAZARD)
-	ex.build(tcell + Vector2i(-4, -1), tcell + Vector2i(0, 4))
+	ex.build(tcell + Vector2i(-1, 2), tcell + Vector2i(3, 7))
+	ex.select_tool(ex.Tool.POWER)
+	ex.select_subtype(Defs.PowerTool.CABLE)
+	ex.build(c0 + Vector2i(42, -1), tcell + Vector2i(0, 4))
 	ex.select_tool(ex.Tool.FURNITURE)
 	ex.select_subtype(Defs.Furn.TESLA)
-	ex.build(tcell, tcell)
+	ex.build(tcell + Vector2i(0, 4), tcell + Vector2i(0, 4))
 	ex.select_tool(ex.Tool.INSPECT)
-	var rioter: Person = ex.staff.spawn(Defs.Role.DCLASS, 0, tcell + Vector2i(-2, 2))
-	if rioter:
+	ex.tesla.invalidate()
+	var rioter: Person = ex.staff.spawn(Defs.Role.DCLASS, 0, tcell + Vector2i(1, 4))
+	var tgates: Array = ex.tesla.gates(0)
+	if rioter and not tgates.is_empty():
 		rioter.rogue = true
-		ex.tesla.invalidate()
-		ex.tesla._discharge(0, Vector2(tcell) + Vector2(0.5, 0.5))
-		rioter.rogue = true
+		ex.tesla._trigger(0, tgates[0])
 		for a: Dictionary in ex.tesla._arcs:
 			a["t"] = 30.0
-	ex.camera.position = Vector2(tcell + Vector2i(-2, 1)) * Defs.TILE
+	ex.camera.position = Vector2(tcell + Vector2i(1, 3)) * Defs.TILE
 	ex.camera.zoom = Vector2(2.6, 2.6)
 	await create_timer(0.6).timeout
 	await _shot("game_tesla.png")
@@ -426,6 +429,25 @@ func _initialize() -> void:
 		ex.camera.position = Vector2(ex.containment.entities[0]["pos"]) * Defs.TILE
 		await create_timer(0.11).timeout
 	await _shot("game_breach.png")
+	# The MTF squad picked for it (Beta-7 for 049) arrives and holds it down
+	ex.containment.set_lockdown(false)
+	ex.hud.set_lockdown(false)
+	ex.containment.entities[0]["hp"] = 9999
+	ex.containment.entities[0]["mtf"] = 0.05
+	for k in 3000:
+		ex.staff._process(0.05)
+		ex.containment._process(0.05)
+		ex.mtf._process(0.05)
+		var sq: Dictionary = ex.mtf.squad_for(0)
+		if not sq.is_empty() and String(sq["stage"]) == "subduing" and float(sq["hold"]) > 2.0:
+			break
+	ex.sim_speed = 0
+	ex.set_level(int(ex.containment.entities[0]["level"]))
+	ex.camera.position = Vector2(ex.containment.entities[0]["pos"]) * Defs.TILE
+	ex.camera.zoom = Vector2(2.0, 2.0)
+	ex.containment.entities[0]["stun"] = 99.0
+	await create_timer(0.5).timeout
+	await _shot("game_mtf.png")
 	ex.queue_free()
 
 	# Overviews of other locations

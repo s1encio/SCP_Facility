@@ -277,9 +277,9 @@ const FURNITURE := {
 		"desc": "Steel bench with a vice and tools. Engineering workshops need one."},
 	Furn.TOOL_RACK: {"name": "Tool Rack", "size": Vector2i(1, 1), "cost": 120, "power": 0, "sprite": "tool_rack",
 		"desc": "Pegboard of spanners, cable and spare parts."},
-	Furn.TESLA: {"name": "Tesla Coil", "size": Vector2i(1, 1), "cost": 2400, "power": 8, "sprite": "tesla",
+	Furn.TESLA: {"name": "Tesla Gate", "size": Vector2i(3, 1), "cost": 3500, "power": 10, "sprite": "tesla_gate",
 		"research": "tesla",
-		"desc": "Arcs lightning into loose anomalies and rioting D-Class within 3 tiles. Needs power. Unlocked by research."},
+		"desc": "Put it across a corridor. Staff walk through safely; a loose anomaly or a rioting D-Class that steps into it gets a lightning discharge. Needs power. Unlocked by research."},
 	Furn.CONSOLE: {"name": "Control Console", "size": Vector2i(2, 1), "cost": 900, "power": 3, "sprite": "console",
 		"desc": "CCTV monitors and door controls. Security posts need one."},
 	Furn.COOLER: {"name": "Water Cooler", "size": Vector2i(1, 1), "cost": 40, "power": 0, "sprite": "cooler",
@@ -325,7 +325,7 @@ static func furn_size(id: int, rot: int) -> Vector2i:
 
 # ---------------------------------------------------------------- personnel
 ## (4 was the old Employee; saves with one load it as an Engineer.)
-enum Role { DCLASS, RESEARCHER, JANITOR, GUARD, ENGINEER, DOCTOR, ETHICS }
+enum Role { DCLASS, RESEARCHER, JANITOR, GUARD, ENGINEER, DOCTOR, ETHICS, MTF }
 
 ## doors: door types this role can open (powered doors only; unpowered doors stay shut).
 ## sprite: assets/people/<sprite>_<variant>.png
@@ -348,6 +348,10 @@ const ROLES := {
 	Role.ETHICS: {"hire": 0, "salary": 0, "name": "Ethics Committee", "sprite": "employee", "speed": 1.5,
 		"color": Color(0.75, 0.7, 0.95), "doors": [Door.STANDARD, Door.KEYCARD, Door.SECURITY],
 		"desc": "Inspectors from the Ethics Committee. They arrive by helicopter, walk the site and report."},
+	## Visitors: Mobile Task Force operatives sent to recontain a breach (see MtfDispatch).
+	Role.MTF: {"hire": 0, "salary": 0, "name": "MTF Operative", "sprite": "mtf_e11", "speed": 2.3,
+		"color": Color(0.3, 0.36, 0.5), "doors": [Door.STANDARD, Door.KEYCARD, Door.SECURITY, Door.CONTAINMENT],
+		"desc": "Mobile Task Force. Called in by the Foundation when an anomaly breaches."},
 	Role.GUARD: {"hire": 700, "salary": 110, "name": "Security Guard", "sprite": "guard", "speed": 2.0, "color": Color(0.3, 0.32, 0.34),
 		"doors": [Door.STANDARD, Door.KEYCARD, Door.SECURITY, Door.CONTAINMENT],
 		"desc": "Patrols corridors and doors, mans security consoles. Opens every door."},
@@ -366,4 +370,4 @@ const ROLE_ORDER := [Role.DCLASS, Role.RESEARCHER, Role.GUARD, Role.ENGINEER, Ro
 const PERSON_VARIANTS := 4
 
 ## Furniture people can walk over (seats, beds); everything else blocks.
-const WALKABLE_FURNITURE := [Furn.CHAIR, Furn.BED, Furn.MED_BED, Furn.TOILET, Furn.SOFA, Furn.OPERATING_TABLE]
+const WALKABLE_FURNITURE := [Furn.CHAIR, Furn.BED, Furn.MED_BED, Furn.TOILET, Furn.SOFA, Furn.OPERATING_TABLE, Furn.TESLA]

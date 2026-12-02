@@ -56,13 +56,16 @@ func _ready() -> void:
 	z_index = 1
 
 
-## MTF Rapid Response research: they come sooner and cost less.
-func mtf_time() -> float:
-	return 40.0 if game and game.research.is_done("rapidmtf") else MTF_TIME
+## How long the given task force takes to arrive and what it charges
+## (MTF Rapid Response research: 40% sooner, 35% cheaper).
+func mtf_time(unit: String = "e11") -> float:
+	var t := float(MtfDispatch.UNITS.get(unit, MtfDispatch.UNITS["e11"])["eta"])
+	return t * (0.6 if game and game.research.is_done("rapidmtf") else 1.0)
 
 
-func mtf_cost() -> int:
-	return 2500 if game and game.research.is_done("rapidmtf") else MTF_COST
+func mtf_cost(unit: String = "e11") -> int:
+	var c := int(MtfDispatch.UNITS.get(unit, MtfDispatch.UNITS["e11"])["cost"])
+	return int(round(c * (0.65 if game and game.research.is_done("rapidmtf") else 1.0)))
 
 
 func invalidate() -> void:
@@ -216,14 +219,17 @@ func start_breach(slot: int, target_id: int = -1) -> bool:
 		return false
 	e["state"] = "breach"
 	e["hp"] = int(behaviour(e["id"]).get("hp", 0))
-	e["mtf"] = mtf_time()
+	var unit := MtfDispatch.pick(self, slot)
+	e["unit"] = unit
+	e["squad"] = false
+	e["mtf"] = mtf_time(unit)
 	e["path"] = []
 	e["repath"] = 0.0
 	e["target"] = target_id
 	e["stress"] = 0.0
 	invalidate()
 	var name: String = game.research.display_name(slot)
-	game.hud.flash("CONTAINMENT BREACH: %s has left its cell. MTF Epsilon-11 dispatched." % name, UiStyle.DANGER)
+	game.hud.flash("CONTAINMENT BREACH: %s has left its cell. %s dispatched." % [name, MtfDispatch.full_name(unit)], UiStyle.DANGER)
 	game.hud.glitch(0.6)
 	breach_started.emit(e["id"])
 	changed.emit()
@@ -237,13 +243,18 @@ func recontain(slot: int, by_mtf: bool) -> void:
 	e["target"] = -1
 	e["pos"] = _rest_spot(e)
 	var name: String = game.research.display_name(slot)
+	var unit := String(e.get("unit", "e11"))
 	if by_mtf:
-		game.money -= mtf_cost()
+		game.money -= mtf_cost(unit)
 		game.hud.set_money(game.money)
-		game.hud.flash("MTF Epsilon-11 recontained %s (-%s)" % [name, UiStyle.format_money(mtf_cost())], UiStyle.ACCENT)
+		game.hud.flash("%s recontained %s (-%s)" % [MtfDispatch.full_name(unit), name,
+			UiStyle.format_money(mtf_cost(unit))], UiStyle.ACCENT)
 	else:
 		game.hud.flash("Security drove %s back into containment" % name, UiStyle.GOOD)
 		repelled.emit(e["id"])
+	e["squad"] = false
+	if game.get("mtf"):
+		game.mtf.stand_down(int(e["slot"]))
 	breach_ended.emit(e["id"])
 	changed.emit()
 
@@ -366,12 +377,18 @@ func _update_breach(e: Dictionary, delta: float) -> void:
 	var b := behaviour(e["id"])
 	var level := int(e["level"])
 	var f: Facility = game.levels[level]
-	e["mtf"] = float(e["mtf"]) - delta
-	if float(e["mtf"]) <= 0.0:
-		recontain(int(e["slot"]), true)
-		return
+	if not e.get("squad", false):
+		e["mtf"] = float(e["mtf"]) - delta
+		if float(e["mtf"]) <= 0.0:
+			# The task force arrives on site and goes after it (or, if they can't get in,
+			# deals with it off-screen)
+			if game.get("mtf") and game.mtf.deploy(e):
+				e["squad"] = true
+			else:
+				recontain(int(e["slot"]), true)
+				return
 	e["kill_cd"] = maxf(0.0, float(e["kill_cd"]) - delta)
-	# Pinned by a Tesla Coil discharge
+	# Pinned by a Tesla Gate discharge (or held down by the MTF)
 	if float(e.get("stun", 0.0)) > 0.0:
 		e["stun"] = float(e["stun"]) - delta
 		return
@@ -392,7 +409,7 @@ func _update_breach(e: Dictionary, delta: float) -> void:
 	else:
 		var nd := INF
 		for p: Person in game.staff.people:
-			if p.level != level:
+			if p.level != level or p.role == Defs.Role.MTF:
 				continue
 			var d := p.pos.distance_to(e["pos"])
 			if d < nd:
