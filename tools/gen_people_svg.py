@@ -12,6 +12,7 @@ Files: <role>_<variant>_<dir>.png, 192x192. Directions: s (front), n (back), e (
 facing right; the game mirrors it for west). Feet at 93% of the height.
 """
 import os
+import math
 import random
 import subprocess
 import sys
@@ -153,6 +154,19 @@ FILTERS = (
       '<stop offset="0.32" stop-color="#ffffff" stop-opacity="0"/><stop offset="0.78" stop-color="#000" stop-opacity="0.1"/>'
       '<stop offset="1" stop-color="#000" stop-opacity="0.45"/></radialGradient>'
     + '<filter id="fRim" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation="2.2"/></filter>'
+    # fabric patterns: ripstop grid and cordura weave
+    + '<pattern id="pRip" width="6" height="6" patternUnits="userSpaceOnUse"><path d="M0,0 L6,0 M0,0 L0,6" stroke="#000" '
+      'stroke-width="0.9"/><path d="M0,3 L6,3 M3,0 L3,6" stroke="#fff" stroke-width="0.45" opacity="0.6"/></pattern>'
+    + '<pattern id="pCord" width="3" height="3" patternUnits="userSpaceOnUse"><path d="M0,3 L3,0" stroke="#fff" '
+      'stroke-width="0.7" opacity="0.4"/><path d="M0,0 L3,3" stroke="#000" stroke-width="0.7" opacity="0.5"/></pattern>'
+    # visor: sky reflection at the top, dark at the bottom
+    + '<linearGradient id="gVisor" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffffff" stop-opacity="0.65"/>'
+      '<stop offset="0.35" stop-color="#ffffff" stop-opacity="0.12"/><stop offset="0.55" stop-color="#000" stop-opacity="0.05"/>'
+      '<stop offset="1" stop-color="#000" stop-opacity="0.45"/></linearGradient>'
+    # matte shell (ballistic helmets): soft light, no hard specular
+    + '<radialGradient id="gMatte" cx="0.34" cy="0.28" r="0.8"><stop offset="0" stop-color="#ffffff" stop-opacity="0.3"/>'
+      '<stop offset="0.35" stop-color="#ffffff" stop-opacity="0.05"/><stop offset="0.8" stop-color="#000" stop-opacity="0.15"/>'
+      '<stop offset="1" stop-color="#000" stop-opacity="0.45"/></radialGradient>'
     + '<filter id="fSoft2" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation="1.6"/></filter>'
 )
 
@@ -191,14 +205,17 @@ def half_at(view, y, bulk=1.0):
     return (hs + (hb - hs) * (1 - (1 - t) ** 1.6)) * bulk
 
 
-def body(s, view, col, bulk=1.0, lower=None, split=128):
-    """Body fill (optional lower colour below `split`), cool shadow down the right side."""
+def body(s, view, col, bulk=1.0, lower=None, split=128, under=None):
+    """Body fill (optional lower colour below `split`), then `under` (patterns, vests: SVG
+    snippets in body space), then the lighting over all of it."""
     d = body_d(view, bulk)
     s.path(d, col, sw=0)
     cid = s.clip(d)
     inner = []
     if lower:
         inner.append('<rect x="0" y="%.1f" width="192" height="80" fill="%s"/>' % (split, lower))
+    if under:
+        inner.extend(under)
     # form lighting over the whole body (a cylinder lit from the upper left)
     inner.append('<path d="%s" fill="url(#gForm)"/>' % d)
     inner.append('<path d="%s" fill="url(#gVert)"/>' % d)
@@ -761,35 +778,127 @@ def guard(v, view):
 
 # ---------------------------------------------------------------- armed units (guards and MTF)
 
+# ---------------------------------------------------------------- tactical materials
+
+def camo_svg(kind, seed, base):
+    """Camouflage / fabric pattern over the whole body (clipped by the caller)."""
+    rng = random.Random(seed)
+    out = []
+    if kind == "digital":
+        # pixel camouflage: little squares in two tones, in clusters
+        cols = [shade(base, 0.62), shade(base, 1.38)]
+        for _ in range(26):
+            cx, cy = rng.uniform(40, 152), rng.uniform(60, 182)
+            col = rng.choice(cols)
+            for _ in range(rng.randint(4, 9)):
+                out.append('<rect x="%.1f" y="%.1f" width="4" height="4" fill="%s"/>'
+                           % (cx + rng.randint(-3, 3) * 4, cy + rng.randint(-2, 2) * 4, col))
+    elif kind == "woodland":
+        # soft-edged blobs in three tones
+        for col, n in ((shade(base, 0.62), 9), (shade(base, 1.35), 7), ("#3a3226", 5)):
+            for _ in range(n):
+                cx, cy = rng.uniform(40, 152), rng.uniform(60, 182)
+                pts = []
+                for k in range(7):
+                    a = k / 7 * 6.283
+                    rr = rng.uniform(6, 13)
+                    pts.append((cx + math.cos(a) * rr * 1.5, cy + math.sin(a) * rr))
+                dd = "M%.1f,%.1f " % pts[0] + " ".join("Q%.1f,%.1f %.1f,%.1f" % (
+                    pts[k][0], pts[k][1], (pts[k][0] + pts[(k + 1) % 7][0]) / 2, (pts[k][1] + pts[(k + 1) % 7][1]) / 2)
+                    for k in range(7)) + " Z"
+                out.append('<path d="%s" fill="%s"/>' % (dd, col))
+    if kind in ("ripstop", "digital", "woodland", "matte"):
+        # ripstop grid woven into the fabric
+        op = 0.16 if kind != "matte" else 0.1
+        out.append('<rect x="0" y="0" width="192" height="192" fill="url(#pRip)" opacity="%.2f"/>' % op)
+    elif kind == "vinyl":
+        # rubberised hazmat suit: broad glossy streaks and creases
+        out.append('<path d="M60,70 Q70,120 62,180" stroke="#fffbe0" stroke-width="10" opacity="0.35" fill="none" filter="url(#fSoft2)"/>')
+        out.append('<path d="M74,72 Q80,110 76,140" stroke="#ffffff" stroke-width="3" opacity="0.5" fill="none" filter="url(#fRim)"/>')
+        for y0 in (118, 150, 168):
+            out.append('<path d="M%.1f,%.1f q14,-6 28,0 q14,6 28,0" stroke="#5a4a10" stroke-width="2" opacity="0.35" fill="none" '
+                       'filter="url(#fRim)"/>' % (rng.uniform(52, 76), y0))
+    elif kind == "foil":
+        # aluminised cloth: vertical metallic bands with sharp glints
+        for k in range(12):
+            x = 44 + k * 9 + rng.uniform(-2, 2)
+            out.append('<rect x="%.1f" y="60" width="%.1f" height="80" fill="%s" opacity="%.2f"/>'
+                       % (x, rng.uniform(3, 7), rng.choice(["#ffffff", "#7a7e86"]), rng.uniform(0.15, 0.4)))
+        out.append('<path d="M66,74 L70,128" stroke="#ffffff" stroke-width="2.4" opacity="0.8" filter="url(#fRim)"/>')
+    return out
+
+
+def vest_svg(view, vest, heavy, bulk, seed, plates=False):
+    """Plate carrier: cordura texture, MOLLE webbing rows with stitched loops, plate edge."""
+    vw = (26 if view != "e" else 21) * bulk
+    vx = 96 if view != "e" else 99
+    yb = 136 if not heavy else 146
+    vd = "M%.1f,64 L%.1f,64 L%.1f,%.1f L%.1f,%.1f Z" % (vx - vw, vx + vw, vx + vw + 4, yb, vx - vw - 4, yb)
+    out = ['<path d="%s" fill="%s"/>' % (vd, vest),
+           '<path d="%s" fill="url(#pCord)" opacity="0.5"/>' % vd]
+    strap = shade(vest, 0.7)
+    lite = shade(vest, 1.35)
+    rows = range(96, yb - 4, 9) if view != "n" else range(84, yb - 4, 9)
+    for y in rows:
+        out.append('<rect x="%.1f" y="%.1f" width="%.1f" height="4.2" fill="%s"/>' % (vx - vw + 2, y, 2 * vw - 4, strap))
+        out.append('<rect x="%.1f" y="%.1f" width="%.1f" height="0.9" fill="%s" opacity="0.7"/>' % (vx - vw + 2, y, 2 * vw - 4, lite))
+        for x in range(int(vx - vw + 6), int(vx + vw - 4), 7):
+            out.append('<rect x="%d" y="%.1f" width="1.2" height="4.2" fill="#000" opacity="0.45"/>' % (x, y))
+    # carrier edge and shoulder straps
+    out.append('<path d="%s" fill="none" stroke="%s" stroke-width="3" opacity="0.9"/>' % (vd, shade(vest, 0.55)))
+    if view != "e":
+        for sx in (-1, 1):
+            out.append('<path d="M%.1f,58 L%.1f,82" stroke="%s" stroke-width="8"/>' % (vx + sx * (vw - 8), vx + sx * (vw - 6), strap))
+            out.append('<path d="M%.1f,58 L%.1f,82" stroke="%s" stroke-width="1" opacity="0.6"/>' % (vx + sx * (vw - 11), vx + sx * (vw - 9), lite))
+    if plates and view != "n":
+        for k in range(3):
+            y = 100 + k * 15
+            out.append('<rect x="%.1f" y="%.1f" width="%.1f" height="12" rx="3" fill="%s" stroke="#000" stroke-opacity="0.45" '
+                       'stroke-width="1.4"/>' % (vx - vw + 6, y, 2 * vw - 12, shade(vest, 1.12)))
+            out.append('<rect x="%.1f" y="%.1f" width="%.1f" height="1.6" fill="#fff" opacity="0.25"/>' % (vx - vw + 7, y + 1, 2 * vw - 14))
+    return out
+
+
+def pouches(s, view, vest, heavy, bulk):
+    """Magazine pouches with flaps, buckles and stitching (front view)."""
+    vx = 96
+    if view == "s" and not heavy:
+        for k in range(3):
+            x = vx - 22 + k * 15
+            s.rect(x, 108, 13, 17, shade(vest, 1.12), rx=2, sw=1.8)
+            s.add('<rect x="%.1f" y="109.5" width="10" height="14" rx="1.5" fill="url(#pCord)" opacity="0.5"/>' % (x + 1.5))
+            s.rect(x - 0.5, 106, 14, 7, shade(vest, 1.3), rx=2, sw=1.8)                     # flap
+            s.rect(x + 4.5, 110, 4, 4, "#14161a", rx=1, sw=0)                               # buckle
+            s.add('<rect x="%.1f" y="107" width="12" height="5" rx="1.5" fill="none" stroke="#000" stroke-width="0.8" '
+                  'stroke-dasharray="1.5 1.5" opacity="0.5"/>' % x)
+            s.rect(x + 2.5, 102, 3, 5, "#3a3c40", rx=0.5, sw=0)                             # magazine tops
+            s.rect(x + 7.5, 102, 3, 5, "#3a3c40", rx=0.5, sw=0)
+    elif view == "e" and not heavy:
+        s.rect(106, 106, 14, 18, shade(vest, 1.12), rx=2, sw=1.8)
+        s.rect(105.5, 104, 15, 7, shade(vest, 1.3), rx=2, sw=1.8)
+
+
 def _armed(v, view, lk, uni, vest, helm, head_kind, lens, patch, weapon, glove, tag, lower=None, heavy=False,
-           novest=False, tanks=False, bottle=False):
+           novest=False, tanks=False, bottle=False, fabric="ripstop", helm_fabric=None):
     bulk = 1.08 if heavy else 1.0
+    seed = 7 + v * 5 + len(tag or "x") * 13
 
     def outfit(s, view, stage):
         if stage == "base":
-            if tanks and view == "n":
-                pass
-            d, cid = body(s, view, uni, bulk, lower, split=132)
-            outfit.d = d
+            under = camo_svg(fabric, seed + {"s": 0, "n": 1, "e": 2}[view], uni)
+            if lower:
+                under.append('<rect x="0" y="132" width="192" height="80" fill="%s"/>' % lower)
+                under.append('<rect x="0" y="132" width="192" height="80" fill="url(#pRip)" opacity="0.12"/>')
             if not novest:
-                vw = (32 if view != "e" else 25) * bulk
-                vx = 96 if view != "e" else 99
-                s.group(cid, ['<path d="M%.1f,66 L%.1f,66 L%.1f,%.1f L%.1f,%.1f Z" fill="%s"/>'
-                              % (vx - vw, vx + vw, vx + vw + 4, 136 if not heavy else 146, vx - vw - 4,
-                                 136 if not heavy else 146, vest)])
+                under.extend(vest_svg(view, vest, heavy, bulk, seed, plates=heavy))
+            d, cid = body(s, view, uni, bulk, None, split=132, under=under)
+            outfit.d = d
             return d
         if not novest:
             vw = (32 if view != "e" else 25) * bulk
             vx = 96 if view != "e" else 99
-            yb = 136 if not heavy else 146
-            s.line("M%.1f,%.1f L%.1f,%.1f" % (vx - vw - 4, yb, vx + vw + 4, yb), INK, IL, 0.9)
+            pouches(s, view, vest, heavy, bulk)
             if view == "s":
-                if heavy:
-                    for k in range(3):
-                        s.line("M%.1f,%.1f L%.1f,%.1f" % (vx - vw + 4, 104 + k * 13, vx + vw - 4, 104 + k * 13), INK, 2.0, 0.6)
-                else:
-                    for k in range(3):
-                        s.rect(vx - 26 + k * 18, 108, 15, 16, shade(vest, 1.18), rx=2, sw=2)
                 if tag:
                     s.rect(vx - 20, 86, 40, 11, shade(vest, 1.3), rx=2, sw=1.6)
                     s.text(vx, 94.5, tag, 7.2 if len(tag) > 5 else 8, "#e8e6e0")
@@ -887,29 +996,50 @@ def _armed(v, view, lk, uni, vest, helm, head_kind, lens, patch, weapon, glove, 
             dd = "M%.1f,%.1f A%.1f,%.1f 0 0 1 %.1f,%.1f L%.1f,%.1f L%.1f,%.1f Z" % (cx - r - 3, cy, r + 3, r + 3, cx + r + 3, cy,
                                                                                  cx + r + 5, cy + 4, cx - r - 5, cy + 4)
         s.path(dd, helm)
-        gloss(s, dd)
+        hcl = s.clip(dd)
+        hx = []
+        if helm_fabric:
+            hx = camo_svg(helm_fabric, seed + 50, helm)
+        s.add('<g filter="url(#fHard)"><g clip-path="url(#%s)">%s<path d="%s" fill="url(#gMatte)"/>'
+              '<path d="M%.1f,%.1f Q%.1f,%.1f %.1f,%.1f" fill="none" stroke="#000" stroke-width="1.2" opacity="0.4"/></g></g>'
+              % (hcl, "".join(hx), dd, cx - r, cy - 4, cx, cy - 9, cx + r, cy - 4))
+        s.path(dd, "none", sw=OL)
+        if view != "n":
+            # side rail and chin strap
+            rx_ = cx + r - 2 if view == "e" else cx + r - 1
+            s.rect(rx_ - 4, cy - 8, 6, 9, shade(helm, 0.7), rx=1, sw=1.4)
+            if view == "s":
+                s.rect(cx - r - 1, cy - 8, 6, 9, shade(helm, 0.7), rx=1, sw=1.4)
+                s.line("M%.1f,%.1f Q%.1f,%.1f %.1f,%.1f" % (cx - r + 3, cy + 4, cx - r + 6, cy + r - 2, cx, cy + r - 1), "#1a1a1c", 2.2, 0.9)
+                s.line("M%.1f,%.1f Q%.1f,%.1f %.1f,%.1f" % (cx + r - 3, cy + 4, cx + r - 6, cy + r - 2, cx, cy + r - 1), "#1a1a1c", 2.2, 0.9)
+            else:
+                s.line("M%.1f,%.1f Q%.1f,%.1f %.1f,%.1f" % (cx - 4, cy + 4, cx - 2, cy + r - 4, cx + 8, cy + r - 1), "#1a1a1c", 2.2, 0.9)
         if view == "n":
-            s.rect(cx - 8, cy - 18, 16, 9, shade(helm, 1.3), rx=2, sw=1.8)
+            s.rect(cx - 9, cy - 19, 18, 10, shade(helm, 1.25), rx=2, sw=1.6)          # velcro patch
+            s.add('<rect x="%.1f" y="%.1f" width="16" height="8" fill="url(#pCord)" opacity="0.6"/>' % (cx - 8, cy - 18))
+            s.circle(cx, cy - 23, 2.4, "#70ff90", sw=1.2)                              # IR strobe
             return
         if head_kind == "visor":
-            if view == "s":
-                s.rect(cx - r + 3, cy + 1, 2 * r - 6, 10, lens, rx=4, sw=3)
-                s.line("M%.1f,%.1f L%.1f,%.1f" % (cx - r + 8, cy + 4, cx - 2, cy + 4), "#ffffff", 2, 0.6)
-            else:
-                s.rect(cx + 2, cy + 1, r + 2, 10, lens, rx=4, sw=3)
+            vx0, vw_ = (cx - r + 3, 2 * r - 6) if view == "s" else (cx + 2, r + 2)
+            s.rect(vx0, cy + 1, vw_, 10, lens, rx=4, sw=3)
+            s.add('<rect x="%.1f" y="%.1f" width="%.1f" height="10" rx="4" fill="url(#gVisor)"/>' % (vx0, cy + 1, vw_))
+            s.line("M%.1f,%.1f L%.1f,%.1f" % (vx0 + 4, cy + 3.5, vx0 + vw_ * 0.45, cy + 3.5), "#ffffff", 1.6, 0.8)
         elif head_kind == "goggles":
             for x in ((cx - 9.5, cx + 9.5) if view == "s" else (cx + 14,)):
                 s.circle(x, cy + 5, 6.5, lens, sw=2.6)
-                s.circle(x - 2, cy + 3, 1.8, "#ffffff", sw=0, op=0.7)
+                s.add('<circle cx="%.1f" cy="%.1f" r="5.2" fill="url(#gVisor)"/>' % (x, cy + 5))
+                s.circle(x - 2, cy + 3, 1.6, "#ffffff", sw=0, op=0.85)
             # night vision mount
             mx = cx if view == "s" else cx + r * 0.7
             s.rect(mx - 6, cy - r - 2, 12, 8, "#1e1e20", rx=2, sw=2.2)
         elif head_kind == "shield":
             if view == "s":
                 s.rect(cx - r - 1, cy - 1, 2 * r + 2, r + 2, lens, rx=8, sw=3, op=0.95)
+                s.add('<rect x="%.1f" y="%.1f" width="%.1f" height="%.1f" rx="8" fill="url(#gVisor)"/>' % (cx - r - 1, cy - 1, 2 * r + 2, r + 2))
                 s.line("M%.1f,%.1f L%.1f,%.1f" % (cx - r + 6, cy + 4, cx - 4, cy + 4), "#d0e0c8", 2.2, 0.6)
             else:
                 s.rect(cx + 2, cy - 1, r + 4, r + 2, lens, rx=7, sw=3, op=0.95)
+                s.add('<rect x="%.1f" y="%.1f" width="%.1f" height="%.1f" rx="7" fill="url(#gVisor)"/>' % (cx + 2, cy - 1, r + 4, r + 2))
 
     lk = dict(lk)
     s_hair = lk["style"]
@@ -936,13 +1066,16 @@ def _armed(v, view, lk, uni, vest, helm, head_kind, lens, patch, weapon, glove, 
 
 def mtf(unit):
     cfg = {
-        "mtf_e11": ("#3c4659", "#23262c", "#2b2f36", "goggles", "#6e9ed0", "#e8822a", "smg", "#26262a", "E-11", {}),
-        "mtf_eta10": ("#4a4a50", "#2a2a2e", "#222225", "blind", "#0c0c0e", "#eeeeea", "smg", "#202022", "ETA-10", {}),
+        "mtf_e11": ("#46526a", "#23262c", "#2b2f36", "goggles", "#6e9ed0", "#e8822a", "smg", "#26262a", "E-11",
+                    {"fabric": "digital", "helm_fabric": "digital"}),
+        "mtf_eta10": ("#4a4a50", "#2a2a2e", "#222225", "blind", "#0c0c0e", "#eeeeea", "smg", "#202022", "ETA-10",
+                      {"fabric": "matte"}),
         "mtf_b7": ("#e2bc36", "#2c2c2c", "#e2bc36", "hazmat", "#bfe0e6", "#2a2a2a", "smg", "#2a2a2a", None,
-                   {"novest": True, "bottle": True}),
+                   {"novest": True, "bottle": True, "fabric": "vinyl"}),
         "mtf_e9": ("#c5c9cf", "#5a4a38", "#d0d3d8", "fire", "#e0b040", "#d64a24", "flamer", "#7a6248", "E-9",
-                   {"lower": "#a88d62", "tanks": True, "novest": True}),
-        "mtf_n7": ("#5d6844", "#454d33", "#56603e", "shield", "#2a3228", "#b8302a", "lmg", "#2e2a24", "N-7", {"heavy": True}),
+                   {"lower": "#a88d62", "tanks": True, "novest": True, "fabric": "foil"}),
+        "mtf_n7": ("#66724a", "#4a5236", "#56603e", "shield", "#2a3228", "#b8302a", "lmg", "#2e2a24", "N-7",
+                   {"heavy": True, "fabric": "woodland", "helm_fabric": "woodland"}),
     }[unit]
     uni, vest, helm, hk, lens, patch, weapon, glove, tag, extra = cfg
 
