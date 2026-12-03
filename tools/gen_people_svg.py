@@ -1095,6 +1095,76 @@ def carrier(s, view, vest, heavy, bulk, tag, patch):
                      % (cx + sx * 20, cx + sx * 34, cx + sx * 36, cx + sx * 37, cx + sx * 31, cx + sx * 27, cx + sx * 22), shade(vest, 1.08))
 
 
+def reflect_band(s, view, y, bulk=1.0, h=6.0):
+    """Firefighter reflective trim: yellow / silver / yellow band across the coat."""
+    cx = 96 if view != "e" else 99
+    x0, x1 = cx - hw_final(view, y + h, bulk) + 0.6, cx + hw_final(view, y + h, bulk) - 0.6
+    x0t, x1t = cx - hw_final(view, y, bulk) + 0.6, cx + hw_final(view, y, bulk) - 0.6
+    d = "M%.1f,%.1f L%.1f,%.1f L%.1f,%.1f L%.1f,%.1f Z" % (x0t, y, x1t, y, x1, y + h, x0, y + h)
+    s.add('<path d="%s" fill="#d8e238"/>' % d)
+    s.add('<path d="M%.1f,%.1f L%.1f,%.1f L%.1f,%.1f L%.1f,%.1f Z" fill="#c8ccd2"/>'
+          % (x0t + 0.3, y + h * 0.3, x1t - 0.3, y + h * 0.3, x1 - 0.3, y + h * 0.7, x0 + 0.3, y + h * 0.7))
+    s.add('<path d="M%.1f,%.1f L%.1f,%.1f" stroke="#ffffff" stroke-width="0.8" opacity="0.8"/>' % (x0t + 1, y + h * 0.36, x1t - 1, y + h * 0.36))
+    s.add('<path d="%s" fill="none" stroke="#1c1c1e" stroke-width="0.8" opacity="0.7"/>' % d)
+
+
+def cylinder(s, x0, y0, x1, y1, col, valve="#c03024"):
+    """Upright gas cylinder: rounded shoulders, cylinder shading, label, valve and gauge."""
+    d = rr(x0, y0, x1, y1, (x1 - x0) / 2)
+    s.add('<path d="%s" fill="#000" opacity="0.4" transform="translate(1.2,2)" filter="url(#fRim)"/>' % d)
+    s.add('<path d="%s" fill="%s"/>' % (d, col))
+    cc = s.clip(d)
+    s.add('<g clip-path="url(#%s)"><rect x="%.1f" y="%.1f" width="%.1f" height="5" fill="#e8e4da" opacity="0.9"/>'
+          '<rect x="%.1f" y="%.1f" width="%.1f" height="1.2" fill="#c03024"/><path d="%s" fill="url(#gCan)"/></g>'
+          % (cc, x0, (y0 + y1) / 2, x1 - x0, x0, (y0 + y1) / 2 + 1.8, x1 - x0, d))
+    s.add('<path d="%s" fill="none" stroke="#121214" stroke-width="1.1"/>' % d)
+    cx = (x0 + x1) / 2
+    item(s, rr(cx - 2.5, y0 - 4, cx + 2.5, y0 + 1, 1), "#9aa0a6", shadow=False)       # neck
+    item(s, rr(cx - 4, y0 - 7, cx + 4, y0 - 3.5, 1.5), valve, shadow=False)          # hand wheel
+
+
+def turnout(s, view, patch, tag):
+    """Epsilon-9 turnout coat (charcoal, reflective trim, storm flap with clasps) and the
+    breathing / fuel rig: harness with chest strap and buckles, twin cylinders on a
+    backplate with valves, pressure gauge and hoses."""
+    cx = 96 if view != "e" else 99
+    if view == "s":
+        reflect_band(s, view, 134)
+        reflect_band(s, view, 167, h=5.5)
+        # storm flap with clasps
+        item(s, rr(cx - 3.2, 108, cx + 3.2, 176, 1.5), "#33363b", shadow=False)
+        for y in (118, 128, 146, 158):
+            item(s, rr(cx - 2.4, y, cx + 2.4, y + 3.4, 0.8), "#9aa0a6", shadow=False)
+        # harness: padded shoulder straps, chest strap, waist buckles, pressure gauge
+        for sx in (-1, 1):
+            d = "M%.1f,104 L%.1f,104 L%.1f,160 L%.1f,160 Z" % (cx + sx * 9, cx + sx * 16, cx + sx * 17, cx + sx * 10)
+            item(s, d, "#1d1e21")
+            s.add('<path d="M%.1f,106 L%.1f,158" stroke="#c8ccd2" stroke-width="1.2" opacity="0.9"/>' % (cx + sx * 13, cx + sx * 13.5))
+        item(s, rr(cx - 14, 125, cx + 14, 129, 1), "#1d1e21")
+        item(s, rr(cx - 3, 123.5, cx + 3, 130.5, 1), "#7a7e84", shadow=False)
+        s.circle(cx + 14, 142, 4.2, "#e6e8ea", stroke="#121214", sw=1.1)              # gauge
+        s.line("M%.1f,%.1f L%.1f,%.1f" % (cx + 14, 142, cx + 15.8, 140), "#c03024", 0.9)
+        s.add('<path d="M%.1f,146 Q%.1f,152 %.1f,156" stroke="#1c1c1e" stroke-width="1.6" fill="none"/>' % (cx + 14, cx + 18, cx + 16))
+        item(s, rr(cx - 33, 110, cx - 26, 116, 1), patch, shadow=False)
+    elif view == "e":
+        reflect_band(s, view, 134)
+        reflect_band(s, view, 167, h=5.5)
+        bx = cx - hw_final(view, 120) - 9
+        cylinder(s, bx, 108, bx + 11, 156, "#3a3e44")                                 # cylinders behind
+        item(s, "M%.1f,104 L%.1f,104 L%.1f,158 L%.1f,158 Z" % (cx - 4, cx + 3, cx + 4, cx - 3), "#1d1e21")
+        s.add('<path d="M%.1f,106 L%.1f,156" stroke="#c8ccd2" stroke-width="1.2" opacity="0.9"/>' % (cx - 0.5, cx + 0.5))
+        item(s, rr(cx - 3.5, 112, cx + 3.5, 118, 1), patch, shadow=False)
+    else:
+        reflect_band(s, view, 134)
+        reflect_band(s, view, 167, h=5.5)
+        item(s, rr(cx - 19, 104, cx + 19, 162, 4), "#2a2b2e")                        # backplate
+        for x in (cx - 9, cx + 9):
+            cylinder(s, x - 7, 112, x + 7, 160, "#3a3e44")
+        s.add('<path d="M%.1f,108 Q%.1f,100 %.1f,104" stroke="#1c1c1e" stroke-width="2.2" fill="none"/>' % (cx - 9, cx, cx + 9))
+        if tag:
+            name_tape(s, cx - 12, 165.5, cx + 12, 171, tag, col="#d8e238")
+
+
 def _armed(v, view, lk, uni, vest, helm, head_kind, lens, patch, weapon, glove, tag, lower=None, heavy=False,
            novest=False, tanks=False, bottle=False, fabric="ripstop", helm_fabric=None):
     bulk = 1.08 if heavy else 1.0
@@ -1125,7 +1195,7 @@ def _armed(v, view, lk, uni, vest, helm, head_kind, lens, patch, weapon, glove, 
                 s.line("M%.1f,140 L%.1f,140" % (x - 8, x + 8), "#2a2a2a", 5, 0.9)
             s.line("M%.1f,168 L%.1f,168" % (54 if view != "e" else 64, 138 if view != "e" else 130), "#2a2a2a", 6, 0.8)
         # shoulder patch / pauldrons (units with a carrier get theirs from carrier())
-        if not novest:
+        if not novest or tanks:
             pass
         elif view != "e":
             if heavy:
@@ -1137,16 +1207,16 @@ def _armed(v, view, lk, uni, vest, helm, head_kind, lens, patch, weapon, glove, 
             s.rect(px - 5, 80, 10, 8, patch, rx=1.5, sw=1.8)
         else:
             s.rect(95, 80, 9, 8, patch, rx=1.5, sw=1.8)
-        if tanks and view == "n":
+        if tanks and view == "n" and False:
             for x in (82, 110):
                 s.rect(x - 12, 74, 24, 76, "#c8402a", rx=11, sw=3)
                 s.line("M%.1f,84 L%.1f,136" % (x - 5, x - 5), "#ffd0c0", 3, 0.55)
                 s.circle(x, 74, 5, "#b8bcc2", sw=2.2)
             s.line("M110,150 Q124,166 138,150", "#2a2a2c", 4)
-        if tanks and view == "s":
+        if tanks and view == "s" and False:
             s.line("M80,68 L80,134", "#4a3e30", 5, 0.9)
             s.line("M112,68 L112,134", "#4a3e30", 5, 0.9)
-        if tanks and view == "e":
+        if tanks and view == "e" and False:
             s.rect(66, 76, 18, 68, "#c8402a", rx=8, sw=3)
         if bottle and view == "n":
             s.rect(84, 74, 24, 70, "#8ea2b4", rx=11, sw=3)
@@ -1282,13 +1352,6 @@ def _armed(v, view, lk, uni, vest, helm, head_kind, lens, patch, weapon, glove, 
             bezel(s, lens_d)
             for x, y in ((cx - 14.3, cy - 1), (cx + 14.3, cy - 1), (cx - 10, cy + 11.5), (cx + 10, cy + 11.5)):
                 screw(s, x, y)
-            for k, col in enumerate(("#58ff7a", "#58ff7a", "#ffb030")):          # heads-up LEDs inside the lens
-                s.circle(cx - 9 + k * 2.6, cy + 9, 0.9, col, sw=0)
-            # voice amplifier on the left cheek
-            item(s, rr(cx - 21, cy + 6, cx - 14, cy + 15, 1.8), "#2c2d30")
-            for k in range(3):
-                s.line("M%.1f,%.1f L%.1f,%.1f" % (cx - 20, cy + 8.5 + k * 2.2, cx - 15, cy + 8.5 + k * 2.2), "#6a6e74", 0.6)
-            s.circle(cx - 17.5, cy + 13.6, 0.7, "#58ff7a", sw=0)
             # regulator: chrome ring, red purge button, supply hose
             hose(s, "M%.1f,%.1f Q%.1f,%.1f %.1f,%.1f" % (cx + 2, cy + 25, cx + 9, cy + 33, cx + 22, cy + 35))
             item(s, rr(cx - 7, cy + 13, cx + 7, cy + 26, 4), "#2a2b2e")
@@ -1422,10 +1485,64 @@ def _armed(v, view, lk, uni, vest, helm, head_kind, lens, patch, weapon, glove, 
                 s.circle(cx + r - 2, cy + 14, 4.4, "#4b4e54", stroke="#0c0c0e", sw=1.1)
                 s.circle(cx + r - 2, cy + 14, 2.8, "#24262a", stroke="#7a7e84", sw=0.7)
 
+    def fire_helmet(s, view):
+        """Modern firefighting helmet: glossy rounded shell that comes down over the ears,
+        a reflective band, a raised crest, a side-mounted torch and a neck curtain."""
+        cx, cy, r = HEAD[view]
+        shell = "#1f2023"
+        if view == "e":
+            d = ("M%.1f,%.1f A%.1f,%.1f 0 0 1 %.1f,%.1f Q%.1f,%.1f %.1f,%.1f L%.1f,%.1f Q%.1f,%.1f %.1f,%.1f L%.1f,%.1f Z"
+                 % (cx - r - 3, cy + 8, r + 3, r + 3, cx + r + 2, cy - 4, cx + r + 4, cy - 2, cx + r + 1, cy - 1,
+                    cx + 6, cy - 6, cx - 4, cy + 2, cx - 6, cy + 10, cx - r - 3, cy + 8))
+            curtain = "M%.1f,%.1f L%.1f,%.1f L%.1f,%.1f L%.1f,%.1f Z" % (cx - r - 3, cy + 6, cx - 8, cy + 8, cx - 10, cy + 22, cx - r - 4, cy + 20)
+        else:
+            d = ("M%.1f,%.1f A%.1f,%.1f 0 0 1 %.1f,%.1f L%.1f,%.1f Q%.1f,%.1f %.1f,%.1f Q%.1f,%.1f %.1f,%.1f L%.1f,%.1f Z"
+                 % (cx - r - 3, cy + 4, r + 3, r + 3, cx + r + 3, cy + 4, cx + r + 2, cy + 8, cx + r - 3, cy - 4,
+                    cx, cy - 7, cx - r + 3, cy - 4, cx - r - 2, cy + 8, cx - r - 3, cy + 8))
+            curtain = None
+        if curtain and view != "s":
+            item(s, curtain, "#34363a")
+        if view == "n":
+            cd_ = "M%.1f,%.1f L%.1f,%.1f Q%.1f,%.1f %.1f,%.1f Q%.1f,%.1f %.1f,%.1f Q%.1f,%.1f %.1f,%.1f Z" % (
+                cx - r + 1, cy + 4, cx + r - 1, cy + 4, cx + r + 1, cy + 12, cx + r - 3, cy + 17, cx, cy + 20, cx - r + 3, cy + 17,
+                cx - r - 1, cy + 12, cx - r + 1, cy + 4)
+            item(s, cd_, "#34363a")
+            for x in (cx - 9, cx, cx + 9):
+                s.add('<path d="M%.1f,%.1f L%.1f,%.1f" stroke="#000" stroke-width="1" opacity="0.35"/>' % (x, cy + 7, x, cy + 17))
+        s.add('<path d="%s" fill="#000" opacity="0.4" transform="translate(1.2,2)" filter="url(#fRim)"/>' % d)
+        s.add('<path d="%s" fill="%s"/>' % (d, shell))
+        hc = s.clip(d)
+        band_y = cy - 10 if view != "n" else cy - 6
+        s.add('<g clip-path="url(#%s)"><rect x="0" y="%.1f" width="192" height="4.2" fill="#d8e238"/>'
+              '<rect x="0" y="%.1f" width="192" height="1.6" fill="#c8ccd2"/>'
+              '<path d="%s" fill="url(#gGloss)"/></g>' % (hc, band_y, band_y + 1.3, d))
+        s.add('<path d="%s" fill="none" stroke="#0c0c0e" stroke-width="%.1f" stroke-linejoin="round"/>' % (d, OL - 0.6))
+        # crest along the top
+        if view == "e":
+            s.line("M%.1f,%.1f Q%.1f,%.1f %.1f,%.1f" % (cx - r + 2, cy - 14, cx - 2, cy - r - 5, cx + r - 6, cy - 16), "#3a3c40", 2.4)
+        else:
+            s.line("M%.1f,%.1f L%.1f,%.1f" % (cx, cy - r - 2, cx, cy - 12), "#3a3c40", 2.4)
+        # torch on the left side (seen on the front and side)
+        if view == "s":
+            item(s, rr(cx - r - 7, cy - 6, cx - r - 1, cy + 6, 2), "#2a2b2e")
+            s.circle(cx - r - 4, cy - 6.5, 2.4, "#fff6c8", stroke="#121214", sw=0.9)
+            s.add('<circle cx="%.1f" cy="%.1f" r="5" fill="#fff6c8" opacity="0.25" filter="url(#fRim)"/>' % (cx - r - 4, cy - 7))
+            # E-9 shield on the front
+            s.add('<path d="M%.1f,%.1f L%.1f,%.1f L%.1f,%.1f L%.1f,%.1f Z" fill="%s" stroke="#121214" stroke-width="0.9"/>'
+                  % (cx - 3.5, cy - 20, cx + 3.5, cy - 20, cx + 3, cy - 15, cx - 3, cy - 15, patch))
+        elif view == "e":
+            item(s, rr(cx - 2, cy - 2, cx + 10, cy + 4, 2), "#2a2b2e")
+            s.circle(cx + 10.5, cy + 1, 2.2, "#fff6c8", stroke="#121214", sw=0.9)
+
     def hat(s, view):
         cx, cy, r = HEAD[view]
         if head_kind == "hazmat":
             gas_mask(s, view)
+            return
+        if head_kind == "fire":
+            if view != "n":
+                fire_mask(s, view)
+            fire_helmet(s, view)
             return
         # high-cut ballistic helmet: shell over the crown, cut away above the ears,
         # a rubber edge trim along the bottom
@@ -1562,8 +1679,15 @@ def _armed(v, view, lk, uni, vest, helm, head_kind, lens, patch, weapon, glove, 
     def face_fn(s, view, hcid):
         if head_kind in ("hazmat", "fire"):
             cx, cy, r = HEAD[view]
-            col = helm if head_kind == "hazmat" else "#9a8460"
+            col = helm if head_kind == "hazmat" else "#34363a"
             seam = shade(col, 0.7)
+            if head_kind == "fire":
+                # knitted flash hood: fine horizontal ribbing
+                ribs = "".join('<path d="M0,%.1f L192,%.1f" stroke="#000" stroke-width="0.8" opacity="0.25"/>' % (y, y)
+                               for y in range(int(cy - r), int(cy + r), 3))
+                s.add('<g clip-path="url(#%s)"><rect x="0" y="0" width="192" height="120" fill="%s"/>%s'
+                      '<circle cx="%.1f" cy="%.1f" r="%.1f" fill="url(#gSphere)"/></g>' % (hcid, col, ribs, cx, cy, r))
+                return
             s.add('<g clip-path="url(#%s)"><rect x="0" y="0" width="192" height="120" fill="%s"/>'
                   '<circle cx="%.1f" cy="%.1f" r="%.1f" fill="url(#gSphere)"/>'
                   '<path d="M%.1f,%.1f Q%.1f,%.1f %.1f,%.1f" stroke="%s" stroke-width="1.2" fill="none" opacity="0.8"/></g>'
@@ -1583,6 +1707,8 @@ def _armed(v, view, lk, uni, vest, helm, head_kind, lens, patch, weapon, glove, 
             if view == "n":
                 hair(s, view, s_hair, lk["hair"], hcid)
     def kit(s, view):
+        if tanks:
+            turnout(s, view, patch, tag)
         if not novest:
             carrier(s, view, vest, heavy, bulk, tag, patch)
         belt_kit(s, view, "#2a2926" if not bottle else "#1e1e1e", holster=not (tanks or bottle), bulk=bulk)
@@ -1598,8 +1724,8 @@ def mtf(unit):
                       {"fabric": "matte"}),
         "mtf_b7": ("#e2bc36", "#2c2c2c", "#e2bc36", "hazmat", "#bfe0e6", "#2a2a2a", "smg", "#2a2a2a", None,
                    {"novest": True, "bottle": True, "fabric": "vinyl"}),
-        "mtf_e9": ("#c5c9cf", "#5a4a38", "#3d3c38", "fire", "#e0b040", "#d64a24", "flamer", "#7a6248", "E-9",
-                   {"lower": "#a88d62", "tanks": True, "novest": True, "fabric": "foil"}),
+        "mtf_e9": ("#3b3f45", "#2c2e32", "#1f2023", "fire", "#9fb2bb", "#d64a24", "flamer", "#2a2622", "E-9",
+                   {"tanks": True, "novest": True, "fabric": "matte"}),
         "mtf_n7": ("#66724a", "#4a5236", "#56603e", "shield", "#2a3228", "#b8302a", "lmg", "#2e2a24", "N-7",
                    {"heavy": True, "fabric": "woodland", "helm_fabric": "woodland"}),
     }[unit]
