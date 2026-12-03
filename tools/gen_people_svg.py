@@ -21,9 +21,9 @@ import tempfile
 OUT = os.path.join(os.path.dirname(__file__), "..", "assets", "people")
 W = 192
 G = 178.5                    # ground line (0.93 * 192)
-INK = "#211c1e"
-OL = 5.0                     # outer outline
-IL = 2.6                     # inner lines
+INK = "#2b2527"
+OL = 3.8                     # outer outline
+IL = 2.0                     # inner lines
 VARIANTS = 4
 
 SKIN = ["#f0c9a6", "#d9a37c", "#a8714c", "#6e4630", "#e8b995", "#8c5a3c"]
@@ -93,7 +93,20 @@ class S:
 
     def svg(self):
         import re
-        body = re.sub(r'stroke-width="', 'vector-effect="non-scaling-stroke" stroke-width="', "".join(self.parts))
+        body = "".join(self.parts)
+        if CLEAN or FLAT:
+            for f_ in ("fCloth", "fHair", "fSkin", "fHard"):
+                body = body.replace(' filter="url(#%s)"' % f_, "")
+            body = body.replace('fill="url(#pRip)"', 'fill="none"').replace('fill="url(#pCord)"', 'fill="none"')
+            body = re.sub(r'<[^<>]*stroke-dasharray[^<>]*/>', '', body)
+        if FLAT:
+            body = re.sub(r'<path d="[^"]*" fill="url\(#(gForm|gVert)\)"/>', '', body)
+            body = body.replace('fill="url(#gSphere)"', 'fill="url(#gFlatSphere)"').replace('fill="url(#gMatte)"', 'fill="url(#gFlatSphere)"')
+            body = body.replace('fill="url(#gGloss)"', 'fill="url(#gFlatSphere)"')
+        if SIMPLE:
+            body = re.sub(r'stroke-width="(5\.0|4\.0|3\.5|3\.2)"', 'stroke-width="3.4"', body)
+            body = re.sub(r'<text [^>]*>[^<]*</text>', '', body)
+        body = re.sub(r'stroke-width="', 'vector-effect="non-scaling-stroke" stroke-width="', body)
         return ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 %d %d" width="%d" height="%d"><defs>%s%s</defs>%s</svg>'
                 % (W, W, W, W, FILTERS, "".join(self.defs), body))
 
@@ -154,6 +167,11 @@ FILTERS = (
       '<stop offset="0.32" stop-color="#ffffff" stop-opacity="0"/><stop offset="0.78" stop-color="#000" stop-opacity="0.1"/>'
       '<stop offset="1" stop-color="#000" stop-opacity="0.45"/></radialGradient>'
     + '<filter id="fRim" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation="2.2"/></filter>'
+    # hard-edged shading for the flat look: one shadow crescent, one highlight spot
+    + '<radialGradient id="gFlatSphere" cx="0.3" cy="0.25" r="0.85">'
+      '<stop offset="0" stop-color="#fff" stop-opacity="0.22"/><stop offset="0.22" stop-color="#fff" stop-opacity="0.22"/>'
+      '<stop offset="0.23" stop-color="#fff" stop-opacity="0"/><stop offset="0.74" stop-color="#000" stop-opacity="0"/>'
+      '<stop offset="0.75" stop-color="#1b1432" stop-opacity="0.2"/><stop offset="1" stop-color="#1b1432" stop-opacity="0.2"/></radialGradient>'
     # fabric patterns: ripstop grid and cordura weave
     + '<pattern id="pRip" width="6" height="6" patternUnits="userSpaceOnUse"><path d="M0,0 L6,0 M0,0 L0,6" stroke="#000" '
       'stroke-width="0.9"/><path d="M0,3 L6,3 M3,0 L3,6" stroke="#fff" stroke-width="0.45" opacity="0.6"/></pattern>'
@@ -180,6 +198,12 @@ HEAD_K = 1.36                # head enlargement
 HEAD_Y = 80.0                # head centre after placement
 NO_ARMS = True
 NO_BEARDS = True
+# Look switches (see the variant sheet in tools/): CLEAN drops the noise textures, fabric
+# patterns and stitching; FLAT also swaps the soft gradient lighting for one hard shadow shape.
+CLEAN = True
+FLAT = False
+GUN_K = 1.0
+SIMPLE = False     # fewer, bigger shapes: no tags, pouches or webbing; thinner outline
 
 
 def body_d(view, bulk=1.0):
@@ -216,6 +240,9 @@ def body(s, view, col, bulk=1.0, lower=None, split=128, under=None):
         inner.append('<rect x="0" y="%.1f" width="192" height="80" fill="%s"/>' % (split, lower))
     if under:
         inner.extend(under)
+    if FLAT:
+        inner.append('<path d="M%.1f,50 Q%.1f,120 %.1f,190 L220,190 L220,50 Z" fill="#1b1432" opacity="0.2"/>'
+                     % (96 + (16 if view != "e" else 8), 96 + (22 if view != "e" else 12), 96 + (26 if view != "e" else 14)))
     # form lighting over the whole body (a cylinder lit from the upper left)
     inner.append('<path d="%s" fill="url(#gForm)"/>' % d)
     inner.append('<path d="%s" fill="url(#gVert)"/>' % d)
@@ -410,46 +437,51 @@ def gloss(s, d):
 
 # ---------------------------------------------------------------- props
 
-def gun(s, view, kind="smg", dark="#26282c"):
-    """Weapon held across the body, hands on it (front and side views only)."""
-    if view == "n":
-        # slung on the back: only the muzzle shows over the right shoulder
-        if kind != "flamer":
-            s.path("M114,72 L124,48 L131,51 L121,76 Z", dark, sw=2.6)
-        return
+def _weapon_parts(kind):
+    """Weapon built along +x in its own units (1 unit ~ 1 px at final size), y down.
+    Returns [(svg_shape_in_local_coords, fill)] from back to front."""
+    gm, gd, gl = "#3b3e43", "#25272a", "#6c7178"            # gunmetal, dark polymer, edge light
     if kind == "flamer":
-        if view == "s":
-            s.path("M58,150 L140,104 L146,112 L64,158 Z", "#9aa0a8", sw=3)
-            s.rect(138, 99, 14, 14, "#3a3a3e", rx=3, sw=2.6)
-            s.circle(152, 104, 6, "#ff9a2e", stroke="#ffd27a", sw=2)
-            s.circle(70, 146, 7.5, "#3a3a3e", sw=3)
-            s.circle(120, 120, 7.5, "#3a3a3e", sw=3)
-        else:
-            s.path("M86,128 L170,118 L171,127 L87,137 Z", "#9aa0a8", sw=3)
-            s.rect(166, 114, 12, 16, "#3a3a3e", rx=3, sw=2.6)
-            s.circle(181, 122, 6, "#ff9a2e", stroke="#ffd27a", sw=2)
-            s.circle(104, 134, 7.5, "#3a3a3e", sw=3)
-            s.circle(140, 128, 7.5, "#3a3a3e", sw=3)
-        return
+        return [("M0,-2 L10,-3 L12,4 L1,5 Z", gd),                     # fuel line coupling
+                ("M8,-4 L22,-4 L22,4 L8,4 Z", "#4a4b50"),              # valve body
+                ("M22,-2.4 L60,-2.4 L60,2.4 L22,2.4 Z", "#9aa0a8"),    # tube
+                ("M28,-3 L32,-3 L32,3 L28,3 Z M40,-3 L44,-3 L44,3 L40,3 Z M52,-3 L56,-3 L56,3 L52,3 Z", "#70757d"),
+                ("M60,-3.6 L66,-3.6 L66,3.6 L60,3.6 Z", gd),           # nozzle
+                ("M12,4 L16,4 L15,11 L11,11 Z", gd), ("M36,2.4 L40,2.4 L39,9 L35,9 Z", gd)]
     long_ = kind == "lmg"
+    L = 1.25 if long_ else 1.0
+    parts = [("M0,-2.6 L12,-3.6 L13.5,3.6 L1,4.8 Z", gd),               # stock
+             ("M12,-3.4 L%.1f,-3.4 L%.1f,2.6 L12,2.6 Z" % (34 * L, 34 * L), gm),   # receiver
+             ("M17,2.6 L21,2.6 L19.5,9.5 L15.5,9.5 Z", gd),            # pistol grip
+             ("M%.1f,2.6 L%.1f,2.6 L%.1f,11.5 L%.1f,11 Z" % (24 * L, 29 * L, 29.5 * L, 25.5 * L), gd),   # magazine
+             ("M%.1f,-3 L%.1f,-3 L%.1f,2.2 L%.1f,2.2 Z" % (34 * L, 52 * L, 52 * L, 34 * L), "#2f3236"),  # handguard
+             ("M%.1f,-1 L%.1f,-1 L%.1f,1 L%.1f,1 Z" % (52 * L, 62 * L, 62 * L, 52 * L), "#1c1d1f"),     # barrel
+             ("M%.1f,-1.6 L%.1f,-1.6 L%.1f,1.6 L%.1f,1.6 Z" % (61 * L, 65 * L, 65 * L, 61 * L), "#1c1d1f"),  # muzzle
+             ("M20,-6 L28,-6 L28,-3.4 L20,-3.4 Z", gd)]                # optic
+    if long_:
+        parts.append(("M30,2.6 L42,2.6 L42,12 L30,12 Z", "#4b5236"))   # box magazine
+    return parts
+
+
+def gun(s, view, kind="smg", dark="#26282c"):
+    """Weapon carried at the low ready across the front (or slung on the back). Drawn in
+    final sprite coordinates (outside the squashed body) so it keeps real proportions."""
+    if view == "n":
+        if kind != "flamer":
+            s.path("M116,104 L122,86 L125,87 L119,105 Z", "#25272a", sw=1.6)   # muzzle over the shoulder
+        return
     if view == "s":
-        x1, y1 = (152, 100) if long_ else (142, 106)
-        s.path("M54,154 L%.1f,%.1f L%.1f,%.1f L62,162 Z" % (x1, y1, x1 + 4, y1 + 9), dark, sw=3)
-        s.line("M57,154 L%.1f,%.1f" % (x1 - 2, y1 + 1.5), "#8a8e96", 1.4, 0.8)        # edge highlight
-        s.path("M%.1f,%.1f l3,-6 l4,2 l-3,6 Z" % (x1 - 30, y1 + 12), dark, sw=2)     # sight
-        s.path("M70,152 L76,166 L82,163 L78,150 Z", dark, sw=2.4)                       # grip
-        s.path("M84,138 L92,152 L100,148 L94,134 Z", dark, sw=2.6)          # magazine
-        if long_:
-            s.rect(96, 124, 20, 18, "#4b5236", rx=2, sw=2.6)
+        ox, oy, ang = 60, 156, -22
     else:
-        x1 = 182 if long_ else 172
-        s.path("M78,130 L%.1f,122 L%.1f,131 L80,140 Z" % (x1, x1), dark, sw=3)
-        s.line("M80,131 L%.1f,123.5" % (x1 - 2), "#8a8e96", 1.4, 0.8)
-        s.path("M%.1f,124 l1,-6 l6,0 l-1,6 Z" % (x1 - 40), dark, sw=2)
-        s.path("M96,136 L98,150 L105,149 L103,134 Z", dark, sw=2.4)
-        s.path("M112,134 L114,150 L122,149 L121,132 Z", dark, sw=2.6)
-        if long_:
-            s.rect(124, 130, 18, 16, "#4b5236", rx=2, sw=2.6)
+        ox, oy, ang = 80, 146, -6
+    g = []
+    for d, fill in _weapon_parts(kind):
+        g.append('<path d="%s" fill="%s" stroke="#1a1a1c" stroke-width="1.3" stroke-linejoin="round"/>' % (d, fill))
+    # edge light along the top
+    g.append('<path d="M2,-2.4 L%d,-3" stroke="#8d939b" stroke-width="0.9" opacity="0.8"/>' % (58 if kind != "lmg" else 72))
+    if kind == "flamer":
+        g.append('<circle cx="69" cy="0" r="3.4" fill="#ff9a2e"/><circle cx="69" cy="0" r="1.6" fill="#fff0c0"/>')
+    s.add('<g transform="translate(%.1f,%.1f) rotate(%.1f)">%s</g>' % (ox, oy, ang, "".join(g)))
 
 
 def gun_hands(s, view, col):
@@ -487,13 +519,13 @@ def person(view, lk, outfit_fn, bulk=1.0, hat=None, face_fn=None, beardable=True
     s.parts[b0:] = ['<g filter="url(#fCloth)">%s</g>' % "".join(s.parts[b0:])]
     if not NO_ARMS:
         arms(s, view, lk["skin"], hands=armed is None, glove=glove)
-    if armed:
-        gun(s, view, armed)
     outline(s, d)
     if armed and not NO_ARMS:
         gun_hands(s, view, glove or lk["skin"])
     s.parts[b0:] = ['<g transform="translate(0,%.1f) scale(1,%.3f) translate(0,%.1f)">%s</g>'
                     % (G, BODY_SY, -G, "".join(s.parts[b0:]))]
+    if armed:
+        gun(s, view, armed)
     # head: drawn at design size, then enlarged and set down onto the shoulders
     h0 = len(s.parts)
     hcid = head(s, view, lk["skin"])
@@ -839,10 +871,14 @@ def vest_svg(view, vest, heavy, bulk, seed, plates=False):
     strap = shade(vest, 0.7)
     lite = shade(vest, 1.35)
     rows = range(96, yb - 4, 9) if view != "n" else range(84, yb - 4, 9)
+    if CLEAN or FLAT:
+        rows = list(rows)[:2]
+    if SIMPLE:
+        rows = []
     for y in rows:
         out.append('<rect x="%.1f" y="%.1f" width="%.1f" height="4.2" fill="%s"/>' % (vx - vw + 2, y, 2 * vw - 4, strap))
         out.append('<rect x="%.1f" y="%.1f" width="%.1f" height="0.9" fill="%s" opacity="0.7"/>' % (vx - vw + 2, y, 2 * vw - 4, lite))
-        for x in range(int(vx - vw + 6), int(vx + vw - 4), 7):
+        for x in (range(int(vx - vw + 6), int(vx + vw - 4), 7) if not (CLEAN or FLAT) else ()):
             out.append('<rect x="%d" y="%.1f" width="1.2" height="4.2" fill="#000" opacity="0.45"/>' % (x, y))
     # carrier edge and shoulder straps
     out.append('<path d="%s" fill="none" stroke="%s" stroke-width="3" opacity="0.9"/>' % (vd, shade(vest, 0.55)))
@@ -861,6 +897,8 @@ def vest_svg(view, vest, heavy, bulk, seed, plates=False):
 
 def pouches(s, view, vest, heavy, bulk):
     """Magazine pouches with flaps, buckles and stitching (front view)."""
+    if SIMPLE:
+        return
     vx = 96
     if view == "s" and not heavy:
         for k in range(3):
@@ -898,11 +936,11 @@ def _armed(v, view, lk, uni, vest, helm, head_kind, lens, patch, weapon, glove, 
             vw = (32 if view != "e" else 25) * bulk
             vx = 96 if view != "e" else 99
             pouches(s, view, vest, heavy, bulk)
-            if view == "s":
+            if view == "s" and not SIMPLE:
                 if tag:
                     s.rect(vx - 20, 86, 40, 11, shade(vest, 1.3), rx=2, sw=1.6)
                     s.text(vx, 94.5, tag, 7.2 if len(tag) > 5 else 8, "#e8e6e0")
-            elif view == "n" and not tanks and not bottle:
+            elif view == "n" and not tanks and not bottle and not SIMPLE:
                 s.rect(vx - 18, 84, 36, 34, shade(vest, 1.15), rx=3, sw=2)
                 if tag:
                     s.text(vx, 128, tag, 9 if len(tag) > 5 else 11, "#d8d6d0")
@@ -963,22 +1001,23 @@ def _armed(v, view, lk, uni, vest, helm, head_kind, lens, patch, weapon, glove, 
                 s.circle(wx - (6 if view == "s" else -4), cy - 1, 2.6, INK, sw=0)
                 if view == "s":
                     s.circle(wx + 6, cy - 1, 2.6, INK, sw=0)
-                s.ellipse(wx, cy + 14, 10, 7, "#2c2c2e", sw=2.6)
-                for gx in ((wx - 12, wx + 12) if view == "s" else (wx + 10,)):
-                    s.circle(gx, cy + 17, 6, "#5d6066", sw=2.6)
+                s.ellipse(wx, cy + 13, 7, 5, "#2c2c2e", sw=1.8)
+                for gx in ((wx - 9, wx + 9) if view == "s" else (wx + 8,)):
+                    s.circle(gx, cy + 15, 4.2, "#5d6066", sw=1.8)
                 s.path("M%.1f,%.1f Q%.1f,%.1f %.1f,%.1f" % (wx - 8, cy - 10, wx - 4, cy - 13, wx + 2, cy - 12), "none",
                        stroke="#ffffff", sw=2.2)
             else:
                 wx = cx if view == "s" else cx + 10
-                s.rect(wx - (16 if view == "s" else 10), cy - 8, 32 if view == "s" else 20, 18, lens, rx=5, sw=3)
-                s.line("M%.1f,%.1f L%.1f,%.1f" % (wx - 12 if view == "s" else wx - 6, cy - 4, wx, cy - 4), "#fff6d0", 2.6, 0.8)
+                s.rect(wx - (12 if view == "s" else 8), cy - 4, 24 if view == "s" else 15, 11, lens, rx=4, sw=2)
+                s.add('<rect x="%.1f" y="%.1f" width="%.1f" height="11" rx="4" fill="url(#gVisor)"/>'
+                      % (wx - (12 if view == "s" else 8), cy - 4, 24 if view == "s" else 15))
             return
         if head_kind == "blind":
             s.add('<g clip-path="url(#%s)"><rect x="0" y="0" width="192" height="120" fill="%s"/>'
                   '<rect x="0" y="%.1f" width="192" height="12" fill="%s"/></g>' % (hcid, helm, cy - 6, patch))
             if view != "n":
-                for x in ((cx - 9.5, cx + 9.5) if view == "s" else (cx + 14,)):
-                    s.circle(x, cy, 5.5, lens, sw=2.2)
+                for x in ((cx - 8.5, cx + 8.5) if view == "s" else (cx + 14,)):
+                    s.circle(x, cy, 4.0, lens, sw=1.6)
             return
         # helmet over hair; lower face shows
         face(s, view, brows=0)
@@ -993,8 +1032,8 @@ def _armed(v, view, lk, uni, vest, helm, head_kind, lens, patch, weapon, glove, 
             dd = "M%.1f,%.1f A%.1f,%.1f 0 0 1 %.1f,%.1f L%.1f,%.1f L%.1f,%.1f Z" % (cx - r - 3, cy + 2, r + 3, r + 3, cx + r + 3, cy - 2,
                                                                                  cx + r + 5, cy + 1, cx - r - 4, cy + 6)
         else:
-            dd = "M%.1f,%.1f A%.1f,%.1f 0 0 1 %.1f,%.1f L%.1f,%.1f L%.1f,%.1f Z" % (cx - r - 3, cy, r + 3, r + 3, cx + r + 3, cy,
-                                                                                 cx + r + 5, cy + 4, cx - r - 5, cy + 4)
+            dd = "M%.1f,%.1f A%.1f,%.1f 0 0 1 %.1f,%.1f L%.1f,%.1f L%.1f,%.1f Z" % (cx - r - 2, cy, r + 2, r + 2, cx + r + 2, cy,
+                                                                                 cx + r + 3, cy + 3, cx - r - 3, cy + 3)
         s.path(dd, helm)
         hcl = s.clip(dd)
         hx = []
@@ -1013,33 +1052,34 @@ def _armed(v, view, lk, uni, vest, helm, head_kind, lens, patch, weapon, glove, 
                 s.line("M%.1f,%.1f Q%.1f,%.1f %.1f,%.1f" % (cx - r + 3, cy + 4, cx - r + 6, cy + r - 2, cx, cy + r - 1), "#1a1a1c", 2.2, 0.9)
                 s.line("M%.1f,%.1f Q%.1f,%.1f %.1f,%.1f" % (cx + r - 3, cy + 4, cx + r - 6, cy + r - 2, cx, cy + r - 1), "#1a1a1c", 2.2, 0.9)
             else:
-                s.line("M%.1f,%.1f Q%.1f,%.1f %.1f,%.1f" % (cx - 4, cy + 4, cx - 2, cy + r - 4, cx + 8, cy + r - 1), "#1a1a1c", 2.2, 0.9)
+                pass
         if view == "n":
             s.rect(cx - 9, cy - 19, 18, 10, shade(helm, 1.25), rx=2, sw=1.6)          # velcro patch
             s.add('<rect x="%.1f" y="%.1f" width="16" height="8" fill="url(#pCord)" opacity="0.6"/>' % (cx - 8, cy - 18))
             s.circle(cx, cy - 23, 2.4, "#70ff90", sw=1.2)                              # IR strobe
             return
         if head_kind == "visor":
-            vx0, vw_ = (cx - r + 3, 2 * r - 6) if view == "s" else (cx + 2, r + 2)
-            s.rect(vx0, cy + 1, vw_, 10, lens, rx=4, sw=3)
-            s.add('<rect x="%.1f" y="%.1f" width="%.1f" height="10" rx="4" fill="url(#gVisor)"/>' % (vx0, cy + 1, vw_))
-            s.line("M%.1f,%.1f L%.1f,%.1f" % (vx0 + 4, cy + 3.5, vx0 + vw_ * 0.45, cy + 3.5), "#ffffff", 1.6, 0.8)
+            vx0, vw_ = (cx - r + 6, 2 * r - 12) if view == "s" else (cx + 5, r - 3)
+            s.rect(vx0, cy + 1.5, vw_, 6.5, lens, rx=3, sw=2)
+            s.add('<rect x="%.1f" y="%.1f" width="%.1f" height="6.5" rx="3" fill="url(#gVisor)"/>' % (vx0, cy + 1.5, vw_))
+            s.line("M%.1f,%.1f L%.1f,%.1f" % (vx0 + 3, cy + 3, vx0 + vw_ * 0.4, cy + 3), "#ffffff", 1.1, 0.8)
         elif head_kind == "goggles":
             for x in ((cx - 9.5, cx + 9.5) if view == "s" else (cx + 14,)):
-                s.circle(x, cy + 5, 6.5, lens, sw=2.6)
-                s.add('<circle cx="%.1f" cy="%.1f" r="5.2" fill="url(#gVisor)"/>' % (x, cy + 5))
-                s.circle(x - 2, cy + 3, 1.6, "#ffffff", sw=0, op=0.85)
+                s.circle(x, cy + 5, 4.6, lens, sw=1.8)
+                s.add('<circle cx="%.1f" cy="%.1f" r="3.8" fill="url(#gVisor)"/>' % (x, cy + 5))
+                s.circle(x - 1.4, cy + 3.6, 1.1, "#ffffff", sw=0, op=0.85)
+            if view == "s":
+                s.line("M%.1f,%.1f L%.1f,%.1f" % (cx - 5, cy + 5, cx + 5, cy + 5), "#1a1a1c", 1.6)
             # night vision mount
             mx = cx if view == "s" else cx + r * 0.7
             s.rect(mx - 6, cy - r - 2, 12, 8, "#1e1e20", rx=2, sw=2.2)
         elif head_kind == "shield":
             if view == "s":
-                s.rect(cx - r - 1, cy - 1, 2 * r + 2, r + 2, lens, rx=8, sw=3, op=0.95)
-                s.add('<rect x="%.1f" y="%.1f" width="%.1f" height="%.1f" rx="8" fill="url(#gVisor)"/>' % (cx - r - 1, cy - 1, 2 * r + 2, r + 2))
-                s.line("M%.1f,%.1f L%.1f,%.1f" % (cx - r + 6, cy + 4, cx - 4, cy + 4), "#d0e0c8", 2.2, 0.6)
+                s.rect(cx - r + 5, cy + 1, 2 * r - 10, r * 0.72, lens, rx=6, sw=2, op=0.85)
+                s.add('<rect x="%.1f" y="%.1f" width="%.1f" height="%.1f" rx="6" fill="url(#gVisor)"/>' % (cx - r + 5, cy + 1, 2 * r - 10, r * 0.72))
             else:
-                s.rect(cx + 2, cy - 1, r + 4, r + 2, lens, rx=7, sw=3, op=0.95)
-                s.add('<rect x="%.1f" y="%.1f" width="%.1f" height="%.1f" rx="7" fill="url(#gVisor)"/>' % (cx + 2, cy - 1, r + 4, r + 2))
+                s.rect(cx + 6, cy + 1, r - 4, r * 0.72, lens, rx=5, sw=2, op=0.85)
+                s.add('<rect x="%.1f" y="%.1f" width="%.1f" height="%.1f" rx="5" fill="url(#gVisor)"/>' % (cx + 6, cy + 1, r - 4, r * 0.72))
 
     lk = dict(lk)
     s_hair = lk["style"]
