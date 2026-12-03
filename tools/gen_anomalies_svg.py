@@ -53,315 +53,479 @@ def ground_shadow(s, rx=50, op=0.24, cx=96):
     s.ellipse(cx, G + 2, rx, 9, "#000", sw=0, op=op)
 
 
+# ---------------------------------------------------------------- shared materials
+
+from gen_people_svg import item, rr  # noqa: E402
+
+MAT = (
+    # brass: bright band, warm shadow
+    '<linearGradient id="aBrass" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff0b8"/>'
+    '<stop offset="0.25" stop-color="#e2b850"/><stop offset="0.6" stop-color="#b08430"/><stop offset="1" stop-color="#6a4a16"/></linearGradient>'
+    + '<linearGradient id="aBrassH" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#7a5518"/>'
+      '<stop offset="0.3" stop-color="#f4d070"/><stop offset="0.55" stop-color="#c49638"/><stop offset="1" stop-color="#6a4a16"/></linearGradient>'
+    # steel
+    + '<linearGradient id="aSteel" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#6c7178"/>'
+      '<stop offset="0.25" stop-color="#d8dde2"/><stop offset="0.5" stop-color="#a7adb4"/><stop offset="1" stop-color="#5a5f66"/></linearGradient>'
+    # glass / jelly volume
+    + '<radialGradient id="aGlass" cx="0.35" cy="0.3" r="0.8"><stop offset="0" stop-color="#fff" stop-opacity="0.55"/>'
+      '<stop offset="0.25" stop-color="#fff" stop-opacity="0.08"/><stop offset="0.8" stop-color="#000" stop-opacity="0.08"/>'
+      '<stop offset="1" stop-color="#000" stop-opacity="0.3"/></radialGradient>'
+    + '<radialGradient id="aJelly" cx="0.5" cy="0.62" r="0.6"><stop offset="0" stop-color="#ffd27a" stop-opacity="0.85"/>'
+      '<stop offset="0.6" stop-color="#ffb04a" stop-opacity="0.2"/><stop offset="1" stop-color="#c05a10" stop-opacity="0"/></radialGradient>'
+    # tar: wet black with a cool sheen
+    + '<linearGradient id="aTar" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#1a1614"/>'
+      '<stop offset="0.3" stop-color="#3e3833"/><stop offset="0.55" stop-color="#25201d"/><stop offset="1" stop-color="#0c0a09"/></linearGradient>'
+    # cast form lighting (any colour underneath)
+    + '<linearGradient id="aForm" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#fff8ea" stop-opacity="0.28"/>'
+      '<stop offset="0.35" stop-color="#fff8ea" stop-opacity="0.04"/><stop offset="0.6" stop-color="#1b1432" stop-opacity="0.06"/>'
+      '<stop offset="1" stop-color="#1b1432" stop-opacity="0.45"/></linearGradient>'
+    + '<linearGradient id="aVert" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity="0.1"/>'
+      '<stop offset="0.55" stop-color="#fff" stop-opacity="0"/><stop offset="1" stop-color="#1b1432" stop-opacity="0.35"/></linearGradient>'
+    + '<radialGradient id="aBall" cx="0.34" cy="0.28" r="0.8"><stop offset="0" stop-color="#fff" stop-opacity="0.5"/>'
+      '<stop offset="0.25" stop-color="#fff" stop-opacity="0.08"/><stop offset="0.7" stop-color="#1b1432" stop-opacity="0.1"/>'
+      '<stop offset="1" stop-color="#1b1432" stop-opacity="0.5"/></radialGradient>'
+    + '<pattern id="aGrain" width="40" height="6" patternUnits="userSpaceOnUse"><path d="M0,1.5 Q10,0.5 20,1.8 T40,1.4" '
+      'stroke="#000" stroke-width="0.7" fill="none" opacity="0.3"/><path d="M0,4.4 Q12,3.6 22,4.8 T40,4.2" stroke="#fff" '
+      'stroke-width="0.5" fill="none" opacity="0.15"/></pattern>'
+)
+
+
+def new_s():
+    s = S()
+    s.defs.append(MAT)
+    return s
+
+
+def lit(s, d, col, extra="", edge=True, ball=False, sw=None):
+    """Fill d with col, cast form lighting (or ball lighting), optional extra inner SVG
+    clipped to the shape, then the outline."""
+    s.add('<path d="%s" fill="%s"/>' % (d, col))
+    cid = s.clip(d)
+    light = '<path d="%s" fill="url(#aBall)"/>' % d if ball else '<path d="%s" fill="url(#aForm)"/><path d="%s" fill="url(#aVert)"/>' % (d, d)
+    s.add('<g clip-path="url(#%s)">%s%s</g>' % (cid, extra, light))
+    if edge:
+        s.add('<path d="%s" fill="none" stroke="%s" stroke-width="%.1f" stroke-linejoin="round"/>' % (d, INK, sw or (OL - 0.6)))
+    return cid
+
+
+def specks(rng, n, x0, x1, y0, y1, cols, rmin, rmax, op=0.6):
+    return "".join('<circle cx="%.1f" cy="%.1f" r="%.1f" fill="%s" opacity="%.2f"/>' % (
+        rng.uniform(x0, x1), rng.uniform(y0, y1), rng.uniform(rmin, rmax), rng.choice(cols), op) for _ in range(n))
+
+
+def blotches(rng, n, x0, x1, y0, y1, col, rmin, rmax, op):
+    return "".join('<ellipse cx="%.1f" cy="%.1f" rx="%.1f" ry="%.1f" fill="%s" opacity="%.2f" filter="url(#fSoft2)"/>' % (
+        rng.uniform(x0, x1), rng.uniform(y0, y1), rng.uniform(rmin, rmax), rng.uniform(rmin, rmax) * 0.7, col, op) for _ in range(n))
+
+
+def crack(s, pts, w=1.6):
+    d = "M" + " L".join("%.1f,%.1f" % p for p in pts)
+    s.add('<path d="%s" stroke="#fff" stroke-width="%.1f" fill="none" opacity="0.35" transform="translate(0.8,0.8)"/>' % (d, w * 0.7))
+    s.add('<path d="%s" stroke="#2a2622" stroke-width="%.1f" fill="none" stroke-linejoin="round"/>' % (d, w))
+
+
+def rebar(s, x0, y0, x1, y1):
+    d = "M%.1f,%.1f L%.1f,%.1f" % (x0, y0, x1, y1)
+    s.add('<path d="%s" stroke="#1e140c" stroke-width="6" stroke-linecap="round"/>' % d)
+    s.add('<path d="%s" stroke="#8a4e24" stroke-width="4" stroke-linecap="round"/>' % d)
+    s.add('<path d="%s" stroke="#c07a3c" stroke-width="1.4" stroke-linecap="round" opacity="0.8" transform="translate(-0.8,-0.8)"/>' % d)
+    s.add('<path d="%s" stroke="#4a2a12" stroke-width="4" stroke-dasharray="1 2.2" opacity="0.8"/>' % d)     # ribs
+
+
+def contact(s, cx, rx, op=0.32):
+    s.add('<ellipse cx="%.1f" cy="%.1f" rx="%.1f" ry="8" fill="#000" opacity="%.2f" filter="url(#fRim)"/>' % (cx, G + 2, rx, op))
+
+
 # ---------------------------------------------------------------- SCP-173
 
 def scp173():
-    # A crude figure cast from concrete around rebar: a tall slab-like body, a lumpy head with
-    # two hollow pits, rebar ends poking out, drips and smears of old paint, cracks.
-    s = S()
+    # A crude figure cast from concrete around rebar: slab-like body, lumpy head with two
+    # deep hollows, rebar ends, old paint drips, cracks and chips. Not based on any artwork.
+    s = new_s()
     rng = random.Random(173)
-    ground_shadow(s, 44)
-    concrete = "#a8a49a"
-    d = bell(96, 70, G, 26, 38)
-    cid = shaded(s, d, concrete, mat="fHard")
-    speck = "".join('<circle cx="%.1f" cy="%.1f" r="%.1f" fill="%s" opacity="0.5"/>' % (
-        rng.uniform(56, 136), rng.uniform(66, 178), rng.uniform(0.8, 2.2), rng.choice(["#7d7a72", "#c9c5bb"]))
-        for _ in range(90))
-    s.group(cid, [speck,
-                  '<path d="M84,96 Q86,120 82,150 L88,152 Q92,118 90,98 Z" fill="#5b7a3c" opacity="0.75"/>',     # green drip
-                  '<path d="M104,110 q8,-4 12,4 q-2,8 -10,6 q-6,-4 -2,-10 Z" fill="#8a3324" opacity="0.8"/>',      # red-brown smear
-                  '<path d="M108,120 L110,146" stroke="#8a3324" stroke-width="3" opacity="0.6"/>'])
-    # arms as rough ridges, the body's seam
-    s.line("M70,86 Q64,120 66,152", INK, IL, 0.55)
-    s.line("M122,86 Q128,120 126,152", INK, IL, 0.55)
-    s.line("M96,124 L100,140 L95,152 L99,168", "#4d4a44", 2.0, 0.8)           # crack
-    s.path(d, "none")
-    # rebar ends at the shoulders
-    for x0, y0, x1, y1 in ((74, 78, 64, 66), (118, 80, 130, 70)):
-        s.line("M%.1f,%.1f L%.1f,%.1f" % (x0, y0, x1, y1), "#5a3e2a", 5)
-        s.line("M%.1f,%.1f L%.1f,%.1f" % (x0, y0, x1, y1), "#8a5a38", 2.4)
-    # lumpy head
+    contact(s, 96, 44)
+    # rubble at the base
+    for _ in range(9):
+        x, w = rng.uniform(58, 134), rng.uniform(3, 7)
+        s.add('<path d="%s" fill="#8f8b82" stroke="#3a3833" stroke-width="1"/>' % rr(x, G - 3 - rng.uniform(0, 2), x + w, G + 1, 1.5))
+    concrete = "#aaa59a"
+    d = bell(96, 72, G, 25, 37)
+    inner = (blotches(rng, 8, 60, 132, 80, 176, "#6e6a60", 6, 14, 0.35)          # water stains
+             + specks(rng, 160, 56, 136, 70, 178, ["#7d7a72", "#c9c5bb", "#8e8a80", "#d8d4ca"], 0.5, 1.8, 0.7)
+             + '<path d="M84,96 Q86,120 82,150 L88,152 Q92,118 90,98 Z" fill="#5b7a3c" opacity="0.7"/>'
+             + '<path d="M86,150 q-1,6 1,10 q2,-4 1,-10 Z" fill="#5b7a3c" opacity="0.6"/>'
+             + '<path d="M104,110 q8,-4 12,4 q-2,8 -10,6 q-6,-4 -2,-10 Z" fill="#7a2e20" opacity="0.75"/>'
+             + '<path d="M109,120 L110.5,146 M113,118 L113.6,134" stroke="#7a2e20" stroke-width="2" opacity="0.6"/>')
+    lit(s, d, concrete, inner)
+    crack(s, [(96, 122), (100, 138), (95, 150), (99, 168)])
+    crack(s, [(120, 100), (114, 112), (117, 124)], 1.2)
+    # chipped edges: light fresh concrete where pieces broke off
+    for x, y in ((63, 150), (129, 140), (72, 92)):
+        s.add('<path d="M%.1f,%.1f l5,-2 l2,5 l-4,3 Z" fill="#cfcabf" stroke="#4a4740" stroke-width="0.9"/>' % (x, y))
+    rebar(s, 74, 80, 62, 66)
+    rebar(s, 118, 82, 131, 70)
+    # head
     hd = "M74,46 Q72,22 92,18 Q114,16 118,36 Q122,56 108,64 Q90,70 80,62 Q72,56 74,46 Z"
-    hc = shaded(s, hd, shade(concrete, 1.04), mat="fHard")
-    s.group(hc, ['<circle cx="%.1f" cy="%.1f" r="%.1f" fill="#7d7a72" opacity="0.5"/>' % (rng.uniform(76, 116), rng.uniform(20, 64),
-                                                                                         rng.uniform(1, 2)) for _ in range(20)])
-    s.path(hd, "none")
-    # uneven hollows where a face should be, and a long drip of old paint down one side
-    s.path("M82,36 Q86,31 92,35 Q93,43 86,45 Q81,42 82,36 Z", "#2a2724", sw=2.0)
-    s.path("M101,40 Q107,36 111,41 Q109,47 103,47 Z", "#2a2724", sw=2.0)
-    s.line("M112,30 Q114,44 110,58", "#5b7a3c", 3.0, 0.8)
-    s.line("M86,56 L99,52", "#4d4a44", 2.0, 0.8)                            # crack
-    s.line("M112,22 L120,10", "#5a3e2a", 4.5)
-    s.line("M112,22 L120,10", "#8a5a38", 2.0)
+    lit(s, hd, "#b0ab9f", specks(rng, 50, 72, 120, 16, 68, ["#7d7a72", "#c9c5bb", "#8e8a80"], 0.5, 1.6, 0.7)
+        + blotches(rng, 3, 78, 116, 22, 62, "#6e6a60", 5, 9, 0.35), ball=True)
+    for hp in ("M82,36 Q86,31 92,35 Q93,43 86,45 Q81,42 82,36 Z", "M101,40 Q107,36 111,41 Q109,47 103,47 Z"):
+        s.add('<path d="%s" fill="#1a1816"/>' % hp)
+        s.add('<path d="%s" fill="none" stroke="#e2ddd2" stroke-width="0.9" opacity="0.6" transform="translate(0.6,0.8)"/>' % hp)
+    s.add('<path d="M112,30 Q114,44 110,58" stroke="#5b7a3c" stroke-width="3" fill="none" opacity="0.75"/>')
+    crack(s, [(84, 24), (88, 30), (86, 34)], 1.1)
+    rebar(s, 112, 22, 120, 10)
     return s
 
 
 # ---------------------------------------------------------------- SCP-106
 
 def scp106():
-    # A stooped, decaying old man in a slick dark body, black corrosion running off him and
-    # pooling on the floor.
-    s = S()
+    # A stooped, decaying old man coated in wet black corrosion that runs off him into a
+    # glossy puddle eating into the floor.
+    s = new_s()
     rng = random.Random(106)
-    pool = "M30,%.1f Q40,%.1f 70,%.1f Q96,%.1f 130,%.1f Q162,%.1f 164,%.1f Q158,%.1f 120,%.1f Q90,%.1f 60,%.1f Q34,%.1f 30,%.1f Z" % (
-        G, G - 10, G - 9, G - 12, G - 9, G - 8, G + 1, G + 11, G + 12, G + 14, G + 12, G + 9, G)
-    s.path(pool, "#0d0b0a", sw=0)
-    s.path("M60,%.1f Q96,%.1f 136,%.1f" % (G - 4, G - 8, G - 4), "none", stroke="#3b3430", sw=2.2)
-    body_c = "#3d3530"
-    d = bell(100, 76, G - 2, 22, 34)
-    cid = shaded(s, d, body_c, dark=0.3)
-    drips = "".join('<path d="M%.1f,%.1f q-3,%.1f 0,%.1f q3,-%.1f 0,-%.1f Z" fill="#0d0b0a" opacity="0.85"/>' % (
+    # corroded floor ring and the puddle with reflections and ripples
+    s.add('<ellipse cx="98" cy="%.1f" rx="72" ry="16" fill="#5a3e24" opacity="0.45" filter="url(#fSoft2)"/>' % (G + 2))
+    pool = ("M30,%.1f Q40,%.1f 70,%.1f Q96,%.1f 130,%.1f Q162,%.1f 164,%.1f Q158,%.1f 120,%.1f Q90,%.1f 60,%.1f Q34,%.1f 30,%.1f Z"
+            % (G, G - 10, G - 9, G - 12, G - 9, G - 8, G + 1, G + 11, G + 12, G + 14, G + 12, G + 9, G))
+    s.add('<path d="%s" fill="#0b0908"/>' % pool)
+    pc = s.clip(pool)
+    s.add('<g clip-path="url(#%s)"><ellipse cx="70" cy="%.1f" rx="26" ry="3" fill="#8a8e96" opacity="0.4"/>'
+          '<ellipse cx="128" cy="%.1f" rx="16" ry="2" fill="#8a8e96" opacity="0.3"/>'
+          '<ellipse cx="98" cy="%.1f" rx="50" ry="8" fill="none" stroke="#3a3632" stroke-width="1"/>'
+          '<ellipse cx="98" cy="%.1f" rx="62" ry="10" fill="none" stroke="#2a2622" stroke-width="1"/></g>' % (pc, G - 5, G + 6, G + 2, G + 3))
+    body_d = bell(100, 78, G - 2, 21, 33)
+    drips = "".join('<path d="M%.1f,%.1f q-3,%.1f 0,%.1f q3,-%.1f 0,-%.1f Z" fill="#0b0908" opacity="0.9"/>' % (
         x, y, h * 0.6, h, h * 0.4, h) for x, y, h in ((78, 92, 40), (90, 110, 50), (112, 98, 36), (122, 120, 44), (100, 140, 30)))
-    stains = "".join('<circle cx="%.1f" cy="%.1f" r="%.1f" fill="#5a4a3e" opacity="0.6"/>' % (
-        rng.uniform(70, 130), rng.uniform(80, 170), rng.uniform(2, 5)) for _ in range(18))
-    s.group(cid, [stains, drips])
-    s.line("M80,92 Q70,128 72,160", INK, IL, 0.6)
-    s.line("M120,92 Q130,128 128,160", INK, IL, 0.6)
-    s.path(d, "none")
-    for x, y in ((72, 162), (128, 162)):                                    # long grey fingers
-        s.path("M%.1f,%.1f q-3,8 -1,14 M%.1f,%.1f q0,9 2,14 M%.1f,%.1f q3,7 4,12" % (x - 3, y, x, y, x + 3, y),
-               "none", stroke="#8a8078", sw=3.2)
-        s.circle(x, y, 7, "#8a8078", sw=3)
-    # hunched head, low and forward
-    s.circle(104, 58, 25, "#8a8078", sw=0)
-    hc = s.clip("M79,58 a25,25 0 1,0 50,0 a25,25 0 1,0 -50,0")
-    s.group(hc, ['<circle cx="118" cy="72" r="26" fill="#1b1432" opacity="0.25"/>',
-                 '<path d="M80,40 Q100,30 128,46 L130,30 L78,30 Z" fill="#2a2420"/>',
-                 '<path d="M86,62 q4,10 0,22 M120,60 q-2,12 2,22" stroke="#0d0b0a" stroke-width="3" fill="none" opacity="0.8"/>'] +
-            ['<circle cx="%.1f" cy="%.1f" r="%.1f" fill="#4a3e36" opacity="0.6"/>' % (rng.uniform(82, 126), rng.uniform(36, 80),
-                                                                                    rng.uniform(1.5, 3.5)) for _ in range(12)])
-    s.circle(104, 58, 25, "none")
+    inner = ('<path d="%s" fill="url(#aTar)"/>' % body_d
+             + blotches(rng, 10, 70, 130, 84, 170, "#5a4a3e", 4, 9, 0.5)
+             + drips
+             + '<path d="M78,96 Q74,130 80,170" stroke="#e8eef8" stroke-width="2" fill="none" opacity="0.35"/>'
+             + '<path d="M86,104 Q84,120 86,140" stroke="#e8eef8" stroke-width="1" fill="none" opacity="0.5"/>')
+    lit(s, body_d, "#2a2420", inner)
+    for x0, y0, x1, y1 in ((80, 94, 72, 160), (120, 94, 128, 160)):
+        s.add('<path d="M%.1f,%.1f Q%.1f,%.1f %.1f,%.1f" stroke="#000" stroke-width="2" fill="none" opacity="0.5"/>' % (x0, y0, (x0 + x1) / 2 - 6, (y0 + y1) / 2, x1, y1))
+    # long grey fingers dripping
+    for x, y, sx in ((72, 162, -1), (128, 162, 1)):
+        s.circle(x, y, 7, "#7a7068", sw=2.4)
+        for k in range(3):
+            s.add('<path d="M%.1f,%.1f q%.1f,8 %.1f,14" stroke="#211c1e" stroke-width="4.4" fill="none" stroke-linecap="round"/>'
+                  '<path d="M%.1f,%.1f q%.1f,8 %.1f,14" stroke="#857a70" stroke-width="2.6" fill="none" stroke-linecap="round"/>'
+                  % (x - 3 + k * 3, y + 2, sx * 1.5, sx * 2 + k - 1, x - 3 + k * 3, y + 2, sx * 1.5, sx * 2 + k - 1))
+    # hunched head, low and forward: wrinkled grey skin, sunken eyes, a wide dark grin
+    hd = "M79,58 a25,25 0 1,0 50,0 a25,25 0 1,0 -50,0"
+    lit(s, hd, "#857a70", blotches(rng, 6, 82, 126, 36, 80, "#4a3e36", 3, 6, 0.6)
+        + '<path d="M80,40 Q100,30 128,46 L130,30 L78,30 Z" fill="#1a1614"/>'
+        + '<path d="M86,62 q4,10 0,22 M120,60 q-2,12 2,22 M104,82 q1,6 -1,10" stroke="#0b0908" stroke-width="3" fill="none" opacity="0.85"/>'
+        + '<path d="M90,50 Q95,48 99,50 M109,50 Q114,48 118,50 M98,62 Q104,64 110,62" stroke="#3a302a" stroke-width="1" fill="none"/>', ball=True)
     for x in (95, 113):
-        s.circle(x, 58, 3.6, "#e8e2c8", sw=0)
-        s.circle(x, 58, 1.4, "#1a1410", sw=0)
-    s.path("M93,70 Q104,76 116,69", "none", stroke="#0d0b0a", sw=3)          # grin
+        s.add('<ellipse cx="%.1f" cy="58" rx="5.5" ry="4.5" fill="#1a1410"/>' % x)
+        s.circle(x, 58, 2.8, "#d8d2b8", sw=0)
+        s.circle(x, 58, 1.1, "#3a2a20", sw=0)
+    s.add('<path d="M91,70 Q104,78 117,69 Q104,73 91,70 Z" fill="#0b0908" stroke="#0b0908" stroke-width="1.6"/>')
+    for x in (97, 101, 105, 109):
+        s.add('<path d="M%.1f,71.5 L%.1f,74" stroke="#a89a78" stroke-width="1"/>' % (x, x + 0.4))
     return s
 
 
 # ---------------------------------------------------------------- SCP-096
 
 def scp096():
-    # Very tall, pale and starved, arms far too long, both hands pressed over its face.
-    s = S()
-    ground_shadow(s, 34)
-    skin = "#ece6dc"
-    d = bell(96, 52, G, 16, 24)
-    cid = shaded(s, d, skin, mat="fSkin")
-    s.group(cid, ['<path d="M84,70 Q96,76 108,70 M84,82 Q96,88 108,82 M84,94 Q96,100 108,94" stroke="#b5ab9c" '
-                  'stroke-width="2.2" fill="none"/>'])                     # ribs
-    s.path(d, "none")
-    # legs hint
-    s.line("M92,150 L90,176", "#b5ab9c", 2.4, 0.8)
-    s.line("M100,150 L102,176", "#b5ab9c", 2.4, 0.8)
+    # Very tall, pale and starved, joints and ribs showing, arms far too long, both hands
+    # pressed over its face.
+    s = new_s()
+    contact(s, 96, 30)
+    skin = "#e6e0d6"
+    d = bell(96, 54, G, 15, 22)
+    inner = ''.join('<path d="M%.1f,%.1f Q96,%.1f %.1f,%.1f" stroke="#a89e90" stroke-width="2" fill="none"/>'
+                    '<path d="M%.1f,%.1f Q96,%.1f %.1f,%.1f" stroke="#fff" stroke-width="1" fill="none" opacity="0.6"/>'
+                    % (84, y, y + 5, 108, y, 84, y - 2, y + 3, 108, y - 2) for y in (72, 82, 92, 102))
+    inner += '<path d="M82,62 Q96,68 110,62" stroke="#a89e90" stroke-width="2.2" fill="none"/>'                     # collarbones
+    inner += '<path d="M92,112 Q96,120 100,112" stroke="#a89e90" stroke-width="1.6" fill="none"/>'                  # navel
+    inner += '<path d="M90,150 L88,176 M102,150 L104,176" stroke="#a89e90" stroke-width="2.2"/>'
+    lit(s, d, skin, inner)
     # head
-    s.circle(96, 30, 17, skin, sw=OL)
-    # long arms bent up to the face
+    lit(s, "M79,30 a17,17 0 1,0 34,0 a17,17 0 1,0 -34,0", skin, ball=True)
+    # long arms bent up to the face: bony, knobbed elbows
     for sx in (-1, 1):
-        s.path("M%.1f,62 Q%.1f,98 %.1f,122 Q%.1f,96 %.1f,48" % (96 + sx * 14, 96 + sx * 34, 96 + sx * 30, 96 + sx * 22, 96 + sx * 10),
-               "none", stroke=INK, sw=10.5)
-        s.path("M%.1f,62 Q%.1f,98 %.1f,122 Q%.1f,96 %.1f,48" % (96 + sx * 14, 96 + sx * 34, 96 + sx * 30, 96 + sx * 22, 96 + sx * 10),
-               "none", stroke=skin, sw=5.5)
-    # hands over the face, long fingers
+        arm = "M%.1f,62 Q%.1f,98 %.1f,122 Q%.1f,96 %.1f,48" % (96 + sx * 14, 96 + sx * 34, 96 + sx * 30, 96 + sx * 22, 96 + sx * 10)
+        s.add('<path d="%s" stroke="%s" stroke-width="10.5" fill="none" stroke-linecap="round"/>' % (arm, INK))
+        s.add('<path d="%s" stroke="%s" stroke-width="6" fill="none" stroke-linecap="round"/>' % (arm, skin))
+        s.add('<path d="%s" stroke="#a89e90" stroke-width="1.6" fill="none" opacity="0.7" transform="translate(%.1f,1)"/>' % (arm, sx * 1.4))
+        s.circle(96 + sx * 30, 121, 4.2, skin, sw=2.4)
     for sx in (-1, 1):
         hx = 96 + sx * 7
-        s.ellipse(hx, 33, 9, 12, skin, sw=3.2, rot=sx * 12)
-        for k in range(3):
-            s.line("M%.1f,%.1f L%.1f,%.1f" % (hx + sx * (k * 3 - 3), 24, hx + sx * (k * 3 - 4), 14 - k), INK, 4.4)
-            s.line("M%.1f,%.1f L%.1f,%.1f" % (hx + sx * (k * 3 - 3), 24, hx + sx * (k * 3 - 4), 14 - k), skin, 2.0)
-    s.path("M86,44 Q96,49 106,44", "none", stroke="#2a1a1a", sw=2.4)       # mouth under the hands
+        s.ellipse(hx, 33, 9, 12, skin, sw=2.8, rot=sx * 12)
+        s.add('<ellipse cx="%.1f" cy="36" rx="7" ry="8" fill="#a89e90" opacity="0.35" transform="rotate(%d %.1f 33)"/>' % (hx + sx, sx * 12, hx))
+        for k in range(4):
+            x0, x1 = hx + sx * (k * 2.8 - 4), hx + sx * (k * 2.8 - 5)
+            s.add('<path d="M%.1f,26 L%.1f,%.1f" stroke="%s" stroke-width="4.2" stroke-linecap="round"/>'
+                  '<path d="M%.1f,26 L%.1f,%.1f" stroke="%s" stroke-width="2.2" stroke-linecap="round"/>' % (x0, x1, 15 - k, INK, x0, x1, 15 - k, skin))
+    s.path("M86,45 Q96,50 106,45", "none", stroke="#3a1a1a", sw=2.2)
     return s
 
 
 # ---------------------------------------------------------------- SCP-049
 
 def scp049():
-    # A robed physician: wide dark robe, hood, a pale beaked mask with round dark lenses,
-    # a leather bag in one hand.
-    s = S()
-    ground_shadow(s, 52)
-    robe = "#2a2628"
+    # A robed physician: heavy dark robe with deep folds, hood, a pale beaked mask with
+    # round glass lenses in brass rims, leather belt and a doctor's bag.
+    s = new_s()
+    contact(s, 96, 50)
+    robe = "#26232a"
     d = bell(96, 70, G, 30, 50)
-    cid = shaded(s, d, robe, dark=0.28)
-    s.group(cid, ['<path d="M96,74 L96,180" stroke="#141214" stroke-width="3"/>',
-                  '<path d="M74,100 Q70,140 66,178 M118,100 Q122,140 126,178" stroke="#3e393c" stroke-width="2.4" fill="none"/>',
-                  '<rect x="60" y="126" width="72" height="6" fill="#3a2a20"/>'])           # belt
-    s.path(d, "none")
-    s.line("M70,88 Q60,124 60,150", INK, IL, 0.55)
-    s.line("M122,88 Q132,124 134,148", INK, IL, 0.55)
-    # bag
-    s.rect(128, 142, 26, 22, "#6a4628", rx=5, sw=3.2)
-    s.path("M134,142 Q141,130 148,142", "none", stroke=INK, sw=3)
-    s.line("M128,152 L154,152", "#4a3018", 2, 0.8)
-    s.circle(134, 140, 7, "#1e1c1e", sw=3)                                  # gloved hand
-    s.circle(60, 152, 7, "#1e1c1e", sw=3)
-    # hood and mask
-    s.path("M66,58 Q64,14 96,12 Q128,14 126,58 Q112,72 96,72 Q80,72 66,58 Z", robe)
-    s.ellipse(96, 44, 20, 22, "#e6dcc6", sw=3.6)
+    folds = "".join('<path d="M%.1f,%.1f Q%.1f,%.1f %.1f,%.1f" stroke="%s" stroke-width="%.1f" fill="none" opacity="%.2f" filter="url(#fSoft2)"/>'
+                    % (x0, 96, x0 + dx, 140, x0 + dx * 1.6, 182, c, w, o)
+                    for x0, dx, c, w, o in ((72, -4, "#000", 5, 0.5), (78, -2, "#5a5560", 2, 0.5), (96, 0, "#000", 4, 0.45),
+                                            (101, 1, "#5a5560", 2, 0.45), (118, 4, "#000", 5, 0.5), (123, 5, "#5a5560", 2, 0.4)))
+    lit(s, d, robe, folds)
+    # belt with a brass buckle, gloved hands, bag
+    s.add('<path d="M58,128 Q96,134 134,128 L134,134 Q96,140 58,134 Z" fill="#4a3220" stroke="%s" stroke-width="1.2"/>' % INK)
+    s.add('<path d="%s" fill="url(#aBrass)" stroke="%s" stroke-width="1"/>' % (rr(91, 128.5, 101, 137.5, 1.5), INK))
+    s.add('<path d="%s" fill="#4a3220"/>' % rr(94, 131, 98, 135, 0.5))
+    bag = "M126,146 L156,146 Q158,146 158,149 L158,166 Q158,169 155,169 L127,169 Q124,169 124,166 L124,149 Q124,146 126,146 Z"
+    lit(s, bag, "#6a4428", '<path d="M124,154 L158,154" stroke="#3a2414" stroke-width="1.2"/>'
+        '<path d="M126,157 L156,157" stroke="#c8a070" stroke-width="0.6" stroke-dasharray="1.5 1.5" opacity="0.8"/>')
+    s.add('<path d="M132,146 Q141,132 150,146" stroke="%s" stroke-width="4" fill="none"/><path d="M132,146 Q141,132 150,146" '
+          'stroke="#6a4428" stroke-width="2.2" fill="none"/>' % INK)
+    s.add('<path d="%s" fill="url(#aBrass)" stroke="%s" stroke-width="0.9"/>' % (rr(138, 151, 144, 157, 1), INK))
+    for x, y in ((134, 140), (60, 152)):
+        s.add('<path d="M%.1f,%.1f a7,7 0 1,0 14,0 a7,7 0 1,0 -14,0" fill="#151416"/>' % (x - 7, y))
+        s.add('<circle cx="%.1f" cy="%.1f" r="7" fill="url(#aBall)"/><circle cx="%.1f" cy="%.1f" r="7" fill="none" stroke="%s" stroke-width="2.4"/>' % (x, y, x, y, INK))
+    # hood
+    hood = "M66,58 Q64,14 96,12 Q128,14 126,58 Q112,72 96,72 Q80,72 66,58 Z"
+    lit(s, hood, robe, '<ellipse cx="96" cy="46" rx="24" ry="26" fill="#0a090b"/>')
+    # mask: pale, slightly cracked, stitched at the sides
+    mk = "M76,44 a20,22 0 1,0 40,0 a20,22 0 1,0 -40,0"
+    lit(s, mk, "#e2d8c2", '<path d="M104,26 L101,34 L104,40" stroke="#9a8e78" stroke-width="0.9" fill="none"/>'
+        '<path d="M78,46 L80,46 M78,50 L80,50 M112,46 L114,46 M112,50 L114,50" stroke="#6a5e4a" stroke-width="1"/>', ball=True, sw=2.8)
     for x in (88, 104):
-        s.circle(x, 40, 5.6, "#1a1416", sw=2.6)
-        s.circle(x - 1.6, 38.6, 1.6, "#ffffff", sw=0, op=0.7)
-    s.path("M90,50 Q96,47 102,50 L97,80 Q96,83 95,80 Z", "#d8ccb2", sw=3.2)   # beak
-    s.line("M96,52 L96,76", "#a89a80", 1.8)
+        s.add('<circle cx="%.1f" cy="40" r="6.4" fill="url(#aBrass)" stroke="%s" stroke-width="1.2"/>' % (x, INK))
+        s.add('<circle cx="%.1f" cy="40" r="4.6" fill="#101014"/>' % x)
+        s.add('<circle cx="%.1f" cy="40" r="4.6" fill="url(#aGlass)"/>' % x)
+        s.circle(x - 1.8, 38.2, 1.3, "#ffffff", sw=0, op=0.85)
+    beak = "M90,50 Q96,47 102,50 L97.5,82 Q96,85 94.5,82 Z"
+    lit(s, beak, "#d6caae", '<path d="M96,52 L96,80" stroke="#a89a80" stroke-width="1.2"/>', ball=True, sw=2.4)
+    for y in (58, 66):
+        s.add('<circle cx="94.4" cy="%d" r="0.8" fill="#6a5e4a"/>' % y)
     return s
 
 
 # ---------------------------------------------------------------- small and safe ones
 
 def scp131():
-    # Two little teardrop pods, one eye each.
-    s = S()
-    for cx, col, tilt in ((70, "#f0b23a", -10), (124, "#4a8ad8", 12)):
-        s.ellipse(cx, G + 1, 22, 6, "#000", sw=0, op=0.22)
+    # Two little teardrop pods, one big eye each, glossy shells.
+    s = new_s()
+    for cx, col, tilt, iris in ((70, "#f0b23a", -10, "#4a8a3a"), (124, "#4a8ad8", 12, "#7a4a2a")):
+        contact(s, cx, 20)
         d = "M%.1f,%.1f Q%.1f,%.1f %.1f,%.1f Q%.1f,%.1f %.1f,%.1f Q%.1f,%.1f %.1f,%.1f Z" % (
             cx + tilt * 0.4, 108, cx + 26, 150, cx + 16, G - 2, cx, G + 4, cx - 16, G - 2, cx - 26, 150, cx + tilt * 0.4, 108)
-        cid = shaded(s, d, col)
-        s.path(d, "none")
-        s.circle(cx, 156, 11, "#ffffff", sw=3)
-        s.circle(cx + 2, 157, 5.5, "#1a1a1e", sw=0)
-        s.circle(cx + 0, 154, 1.8, "#ffffff", sw=0)
+        lit(s, d, col, '<ellipse cx="%.1f" cy="%.1f" rx="16" ry="6" fill="#000" opacity="0.18" filter="url(#fSoft2)"/>' % (cx, G - 4), ball=True)
+        s.add('<path d="M%.1f,128 Q%.1f,122 %.1f,120" stroke="#fff" stroke-width="2.4" fill="none" opacity="0.7" stroke-linecap="round"/>' % (cx - 12, cx - 8, cx - 3))
+        s.circle(cx, 156, 11.5, "#f6f4ee", sw=2.6)
+        s.add('<circle cx="%.1f" cy="156" r="11.5" fill="url(#aBall)" opacity="0.6"/>' % cx)
+        s.circle(cx + 2, 157, 6.4, iris, sw=0)
+        s.circle(cx + 2, 157, 3.4, "#0e0e10", sw=0)
+        s.circle(cx - 0.5, 154, 2.0, "#ffffff", sw=0)
+        s.circle(cx + 4, 160, 0.9, "#ffffff", sw=0, op=0.7)
     return s
 
 
 def scp999():
-    # A happy orange slime.
-    s = S()
-    ground_shadow(s, 70, 0.2)
+    # A happy orange slime: translucent jelly with a warm inner glow, bubbles and a glossy
+    # surface.
+    s = new_s()
+    contact(s, 96, 68, 0.25)
     d = ("M24,172 Q22,138 50,120 Q46,98 60,94 Q72,96 70,110 Q96,96 122,110 Q120,96 132,94 Q146,98 142,120 "
          "Q170,138 168,172 Q96,186 24,172 Z")
-    col = "#f29a2e"
-    s.path(d, col, sw=0)
+    s.add('<path d="%s" fill="#ec8a26"/>' % d)
     cid = s.clip(d)
-    s.group(cid, ['<path d="M40,170 Q96,160 160,170 L170,190 L20,190 Z" fill="#c0631a" opacity="0.6"/>',
-                  '<ellipse cx="66" cy="124" rx="16" ry="8" fill="#fff" opacity="0.35"/>',
-                  '<circle cx="138" cy="150" r="40" fill="#1b1432" opacity="0.12"/>'])
-    s.path(d, "none")
+    s.add('<g clip-path="url(#%s)"><path d="%s" fill="url(#aJelly)"/>'
+          '<path d="M30,172 Q96,158 164,172 L170,190 L20,190 Z" fill="#a8480e" opacity="0.6"/>'
+          '%s'
+          '<ellipse cx="64" cy="122" rx="18" ry="8" fill="#fff" opacity="0.5"/>'
+          '<ellipse cx="58" cy="120" rx="6" ry="3" fill="#fff" opacity="0.9"/>'
+          '<path d="M140,128 Q154,140 158,160" stroke="#fff" stroke-width="2" fill="none" opacity="0.5"/></g>'
+          % (cid, d, "".join('<circle cx="%.1f" cy="%.1f" r="%.1f" fill="#fff4d8" opacity="0.35" stroke="#fff" stroke-width="0.6"/>'
+                             % (x, y, r) for x, y, r in ((50, 150, 3), (132, 156, 2.4), (118, 128, 1.8), (76, 164, 1.6), (150, 146, 1.4)))))
+    s.add('<path d="%s" fill="none" stroke="#7a3608" stroke-width="%.1f" stroke-linejoin="round"/>' % (d, OL - 0.6))
     for x in (78, 114):
-        s.ellipse(x, 140, 6, 8, "#2a1a10", sw=0)
-        s.circle(x - 2, 137, 2, "#ffffff", sw=0)
-    s.path("M84,156 Q96,168 108,156", "none", stroke="#2a1a10", sw=3.4)
-    for x in (66, 126):
-        s.ellipse(x, 152, 8, 4, "#ff7a5a", sw=0, op=0.55)
+        s.ellipse(x, 140, 6, 8, "#2a1408", sw=0)
+        s.circle(x - 2, 137, 2.2, "#ffffff", sw=0)
+        s.circle(x + 1.5, 143, 1, "#ffffff", sw=0, op=0.7)
+    s.path("M84,156 Q96,168 108,156", "none", stroke="#2a1408", sw=3.2)
+    for x in (64, 128):
+        s.add('<ellipse cx="%.1f" cy="152" rx="9" ry="4.5" fill="#ff6a5a" opacity="0.45" filter="url(#fSoft2)"/>' % x)
     return s
 
 
 def scp500():
-    # A small steel stand with a jar of red pills on it.
-    s = S()
-    ground_shadow(s, 40, 0.2)
-    s.rect(66, 118, 60, 60, "#b4b8bc", rx=4, sw=OL)
-    s.rect(70, 140, 52, 8, "#8e9296", rx=2, sw=2)
-    s.rect(88, 130, 16, 5, "#6a6e72", rx=2, sw=1.6)
-    s.rect(62, 110, 68, 12, "#cfd2d6", rx=3, sw=OL - 1)
-    # jar
-    s.rect(80, 74, 32, 38, "#e8e2d2", rx=6, sw=OL - 1)
-    s.rect(78, 66, 36, 12, "#c93a2e", rx=4, sw=OL - 1)
-    s.rect(84, 86, 24, 16, "#ffffff", rx=2, sw=2)
-    s.line("M92,94 L100,94 M96,90 L96,98", "#c93a2e", 2.6)
-    for k in range(3):
-        s.ellipse(74 + k * 18, 104 + (k % 2) * 2, 5, 3, "#d8402e", sw=1.8)
+    # A small steel stand with a glass jar of red pills on it.
+    s = new_s()
+    contact(s, 96, 40, 0.25)
+    # stand: brushed steel, bevelled top, drawer with a handle, screws
+    s.add('<path d="%s" fill="url(#aSteel)" stroke="%s" stroke-width="%.1f"/>' % (rr(66, 118, 126, 178, 4), INK, OL - 0.6))
+    s.add('<path d="%s" fill="url(#aVert)"/>' % rr(66, 118, 126, 178, 4))
+    s.add('<path d="%s" fill="#8e949a" stroke="%s" stroke-width="1.4"/>' % (rr(72, 138, 120, 152, 2), INK))
+    s.add('<path d="%s" fill="url(#aSteel)" stroke="%s" stroke-width="1"/>' % (rr(88, 143, 104, 147, 1.5), INK))
+    for x, y in ((70, 122), (122, 122), (70, 174), (122, 174)):
+        s.circle(x, y, 1.4, "#c8ccd2", stroke=INK, sw=0.7)
+    s.add('<path d="%s" fill="url(#aSteel)" stroke="%s" stroke-width="%.1f"/>' % (rr(62, 110, 130, 122, 3), INK, OL - 1))
+    s.add('<path d="M64,112 L128,112" stroke="#fff" stroke-width="1" opacity="0.7"/>')
+    # jar: glass with pills inside, red cap, label
+    jar = rr(78, 72, 114, 112, 8)
+    s.add('<path d="%s" fill="#e8f0f2" opacity="0.55"/>' % jar)
+    jc = s.clip(jar)
+    rng = random.Random(500)
+    pills = "".join('<ellipse cx="%.1f" cy="%.1f" rx="3.4" ry="2" fill="#d23a2a" stroke="#7a1a10" stroke-width="0.6" '
+                    'transform="rotate(%d %.1f %.1f)"/>' % (x, y, rng.randint(-60, 60), x, y)
+                    for x, y in [(rng.uniform(82, 110), rng.uniform(92, 110)) for _ in range(26)])
+    s.add('<g clip-path="url(#%s)">%s<path d="%s" fill="url(#aGlass)"/>'
+          '<rect x="82" y="76" width="4" height="32" rx="2" fill="#fff" opacity="0.6"/></g>' % (jc, pills, jar))
+    s.add('<path d="%s" fill="#f4f0e6" stroke="%s" stroke-width="1"/>' % (rr(84, 82, 108, 96, 1.5), INK))
+    s.add('<path d="M93,89 L99,89 M96,86 L96,92" stroke="#c43028" stroke-width="2.2"/>')
+    s.add('<path d="%s" fill="none" stroke="%s" stroke-width="%.1f"/>' % (jar, INK, OL - 1.2))
+    cap = rr(76, 62, 116, 75, 3.5)
+    lit(s, cap, "#c43028", "".join('<path d="M%d,63 L%d,74" stroke="#7a1a10" stroke-width="1" opacity="0.6"/>' % (x, x)
+                                   for x in range(80, 114, 3)), sw=OL - 1.2)
     return s
 
 
 def scp529():
     # A grey tabby standing side-on that simply ends halfway along its body: head, chest and
     # front legs, then a clean straight edge where the back half should be.
-    s = S()
-    ground_shadow(s, 34, 0.2, cx=86)
-    fur, stripe = "#9c9890", "#5e5a54"
+    s = new_s()
+    contact(s, 88, 32, 0.25)
+    fur, stripe = "#a09a92", "#5e5852"
     cut = 116
     d = "M60,122 Q66,108 90,110 L%d,110 L%d,152 L92,152 Q70,154 60,140 Z" % (cut, cut)
-    cid = shaded(s, d, fur)
-    s.group(cid, ['<path d="M%.1f,108 Q%.1f,130 %.1f,154" stroke="%s" stroke-width="5" fill="none"/>' % (x, x + 3, x - 1, stripe)
-                  for x in (84, 96, 108)])
-    s.path(d, "none")
-    s.line("M%d,110 L%d,152" % (cut, cut), "#1e1a1c", 3.4)                   # the edge where it stops
-    for x in (70, 84):                                                        # front legs
-        s.path("M%d,148 L%d,%.1f L%d,%.1f L%d,148 Z" % (x - 5, x - 5, G - 4, x + 5, G - 4, x + 5), fur, sw=3.4)
-        s.ellipse(x + 1, G - 3, 7, 4, fur, sw=3)
-    # head, looking out to the left
-    s.circle(58, 104, 19, fur, sw=OL)
+    stripes = "".join('<path d="M%.1f,108 Q%.1f,130 %.1f,154" stroke="%s" stroke-width="%.1f" fill="none"/>' % (x, x + 3, x - 1, stripe, w)
+                      for x, w in ((80, 4), (90, 5), (101, 4.5), (111, 4)))
+    belly = '<path d="M64,140 Q80,154 110,152 L110,160 L60,160 Z" fill="#e8e2d6" opacity="0.8"/>'
+    fur_lines = "".join('<path d="M%.1f,%.1f l2,3" stroke="#fff" stroke-width="0.6" opacity="0.4"/>' % (x, y)
+                        for x in range(64, 114, 5) for y in range(114, 150, 6))
+    lit(s, d, fur, stripes + belly + fur_lines)
+    s.add('<path d="M%d,110 L%d,152" stroke="#141214" stroke-width="3"/>' % (cut, cut))
+    for x in (70, 84):
+        leg = "M%d,148 L%d,%.1f L%d,%.1f L%d,148 Z" % (x - 5, x - 5, G - 4, x + 5, G - 4, x + 5)
+        lit(s, leg, fur, '<path d="M%d,160 L%d,160 M%d,166 L%d,166" stroke="%s" stroke-width="2"/>' % (x - 5, x + 5, x - 5, x + 5, stripe), sw=2.8)
+        s.add('<ellipse cx="%.1f" cy="%.1f" rx="7" ry="4" fill="#e8e2d6" stroke="%s" stroke-width="2.4"/>' % (x + 1, G - 3, INK))
+    # head
     for ex, sx in ((46, -1), (68, 1)):
-        s.path("M%.1f,94 L%.1f,76 L%.1f,92 Z" % (ex - 6 * sx, ex + 1 * sx, ex + 9 * sx), fur, sw=3.6)
-        s.path("M%.1f,92 L%.1f,82 L%.1f,91 Z" % (ex - 2 * sx, ex + 1 * sx, ex + 5 * sx), "#e3a8a0", sw=0)
-    for k in range(3):
-        s.line("M%.1f,88 L%.1f,95" % (52 + k * 6, 52 + k * 6), stripe, 2.6)
+        ear = "M%.1f,94 L%.1f,76 L%.1f,92 Z" % (ex - 6 * sx, ex + 1 * sx, ex + 9 * sx)
+        lit(s, ear, fur, sw=2.8)
+        s.add('<path d="M%.1f,92 L%.1f,82 L%.1f,91 Z" fill="#e3a8a0"/>' % (ex - 2 * sx, ex + 1 * sx, ex + 5 * sx))
+    lit(s, "M39,104 a19,19 0 1,0 38,0 a19,19 0 1,0 -38,0", fur,
+        "".join('<path d="M%.1f,87 L%.1f,95" stroke="%s" stroke-width="2.4"/>' % (52 + k * 6, 52 + k * 6, stripe) for k in range(3))
+        + '<ellipse cx="58" cy="112" rx="10" ry="6" fill="#e8e2d6" opacity="0.85"/>', ball=True)
     for x in (51, 64):
-        s.ellipse(x, 104, 3.4, 4.2, "#6ab04a", sw=1.8)
-        s.ellipse(x, 104, 1.2, 3.6, "#1a1a1a", sw=0)
-    s.path("M55,112 L57,114 L59,112", "none", stroke=INK, sw=2)
-    s.line("M50,114 L36,112 M50,116 L37,118 M64,114 L76,112", "#e8e4dc", 1.4)
+        s.add('<ellipse cx="%.1f" cy="104" rx="3.6" ry="4.4" fill="#7ab84a" stroke="%s" stroke-width="1.4"/>' % (x, INK))
+        s.add('<ellipse cx="%.1f" cy="104" rx="1.2" ry="3.6" fill="#101010"/>' % x)
+        s.circle(x - 1.2, 102.6, 0.9, "#ffffff", sw=0)
+    s.add('<path d="M55.6,110 L58,112 L60.4,110 Z" fill="#d08a88" stroke="%s" stroke-width="0.8"/>' % INK)
+    s.add('<path d="M58,112 L58,114 M55,115 Q58,117 61,115" stroke="%s" stroke-width="1" fill="none"/>' % INK)
+    s.add('<path d="M50,113 L34,110 M50,115 L35,117 M66,113 L80,110 M66,115 L79,117" stroke="#f4f0e8" stroke-width="1"/>')
     return s
 
 
 def unknown():
     # A sealed delivery crate: nobody knows what's inside yet.
-    s = S()
-    ground_shadow(s, 52, 0.22)
-    s.rect(44, 96, 104, 80, "#b08a58", rx=4, sw=OL)
-    for y in (112, 136, 160):
-        s.line("M48,%.1f L144,%.1f" % (y, y), "#8a6a40", 2.2, 0.8)
-    s.path("M44,96 L148,176 M148,96 L44,176", "none", stroke="#8a6a40", sw=3)
-    s.rect(60, 118, 72, 36, "#ece6d6", rx=3, sw=2.6)
-    s.path("M96,122 L112,148 L80,148 Z", "#d63a2e", sw=2.4)
-    s.text(96, 146, "!", 18, "#ffffff")
-    for k in range(6):
-        s.rect(46 + k * 17, 168, 9, 7, "#f0c020" if k % 2 == 0 else "#202020", rx=0, sw=0)
-    s.rect(40, 88, 112, 12, "#9a7648", rx=3, sw=OL - 1)
+    s = new_s()
+    contact(s, 96, 54, 0.3)
+    wood, wood_d = "#b08a58", "#7a5a34"
+    box = rr(44, 96, 148, 176, 2)
+    planks = "".join('<rect x="44" y="%d" width="104" height="19" fill="%s"/>' % (y, c)
+                     for y, c in ((96, "#b48e5c"), (116, "#a8824f"), (136, "#b28c5a"), (156, "#a47e4c")))
+    planks += '<rect x="44" y="96" width="104" height="80" fill="url(#aGrain)"/>'
+    planks += "".join('<path d="M44,%d L148,%d" stroke="#5a4024" stroke-width="1.2"/>' % (y, y) for y in (115.5, 135.5, 155.5))
+    planks += '<ellipse cx="70" cy="146" rx="3" ry="1.8" fill="#6a4a28"/><ellipse cx="124" cy="104" rx="2.4" ry="1.4" fill="#6a4a28"/>'
+    lit(s, box, wood, planks)
+    for x0, y0, x1, y1 in ((48, 100, 144, 172), (144, 100, 48, 172)):
+        s.add('<path d="M%d,%d L%d,%d" stroke="%s" stroke-width="7" stroke-linecap="square"/><path d="M%d,%d L%d,%d" '
+              'stroke="#c49a66" stroke-width="5"/>' % (x0, y0, x1, y1, wood_d, x0, y0, x1, y1))
+    for x, y in ((44, 96), (148, 96), (44, 176), (148, 176)):                                  # steel corners
+        s.add('<path d="M%d,%d l%d,0 l0,%d l%d,0 l0,%d Z" fill="url(#aSteel)" stroke="%s" stroke-width="1"/>'
+              % (x, y, 10 if x < 96 else -10, 3 if y < 136 else -3, -7 if x < 96 else 7, 7 if y < 136 else -7, INK))
+    s.add('<path d="%s" fill="#ece6d6" stroke="%s" stroke-width="1.6"/>' % (rr(60, 120, 132, 152, 2), INK))
+    s.add('<path d="M96,124 L111,148 L81,148 Z" fill="#d63a2e" stroke="%s" stroke-width="1.6"/>' % INK)
+    s.text(96, 146, "!", 16, "#ffffff")
+    s.text(96, 117, "SCP-???", 7.5, "#3a2a1a")
+    for k in range(13):
+        s.add('<path d="M%d,168 l8,0 l-4,8 l-8,0 Z" fill="%s"/>' % (44 + k * 8, "#f0c020" if k % 2 == 0 else "#202020"))
+    s.add('<path d="%s" fill="none" stroke="%s" stroke-width="%.1f"/>' % (box, INK, OL - 0.6))
+    lid = rr(40, 88, 152, 100, 3)
+    lit(s, lid, "#9a7648", '<rect x="40" y="88" width="112" height="12" fill="url(#aGrain)"/>')
+    for x in (50, 96, 142):
+        s.circle(x, 94, 1.4, "#c8ccd2", stroke=INK, sw=0.6)
     return s
 
 
 # ---------------------------------------------------------------- SCP-914 (448x448)
 
 def scp914():
-    # A large wooden-and-brass clockwork machine: an intake booth on the left, an output booth
-    # on the right, the central works between them with a big setting dial, a key and gears,
-    # copper pipes running across.
-    s = S()
+    # A large wooden-and-brass clockwork machine: intake booth, output booth and the
+    # central works between them with a big setting dial, a key, gears and copper pipes.
+    s = new_s()
     GY = 440
-    s.ellipse(224, GY, 214, 10, "#000", sw=0, op=0.2)
-    wood, wood_d = "#8a5a34", "#6a4226"
-    brass, brass_d = "#c9a04a", "#8e6a28"
-    # pipes behind
+    s.add('<ellipse cx="224" cy="%d" rx="214" ry="10" fill="#000" opacity="0.28" filter="url(#fRim)"/>' % GY)
+    wood, wood_d = "#8a5a34", "#5e3a20"
+    # copper pipes behind
     for y in (352, 372):
-        s.rect(110, y, 228, 12, "#b5703a", rx=6, sw=3.4)
+        s.add('<path d="%s" fill="#b5703a" stroke="%s" stroke-width="2.4"/>' % (rr(110, y, 338, y + 12, 6), INK))
+        s.add('<path d="M112,%d L336,%d" stroke="#f0b080" stroke-width="2" opacity="0.7"/>' % (y + 3, y + 3))
+        s.add('<path d="M112,%d L336,%d" stroke="#6a3a18" stroke-width="2" opacity="0.6"/>' % (y + 10, y + 10))
         for x in (150, 200, 250, 300):
-            s.rect(x, y - 2, 8, 16, brass_d, rx=2, sw=2)
-    # booths
+            s.add('<path d="%s" fill="url(#aBrassH)" stroke="%s" stroke-width="1.4"/>' % (rr(x, y - 2, x + 8, y + 14, 2), INK))
+    def panel(x0, y0, x1, y1, col):
+        d = rr(x0, y0, x1, y1, 6)
+        lit(s, d, col, '<rect x="%d" y="%d" width="%d" height="%d" fill="url(#aGrain)" transform="rotate(90 %d %d)"/>'
+            % (x0 - 60, y0 + 30, (y1 - y0) + 120, (x1 - x0) + 60, (x0 + x1) / 2, (y0 + y1) / 2))
     for bx, label in ((24, "INTAKE"), (322, "OUTPUT")):
-        s.rect(bx, 318, 102, 122, wood, rx=6, sw=OL)
-        s.rect(bx - 4, 310, 110, 16, wood_d, rx=4, sw=OL - 1)
+        panel(bx, 318, bx + 102, 440, wood)
         for k in range(4):
-            s.line("M%.1f,330 L%.1f,436" % (bx + 18 + k * 22, bx + 18 + k * 22), wood_d, 2.2, 0.7)
-        s.rect(bx + 28, 356, 46, 80, "#1e1a18", rx=3, sw=3.4)                 # opening
-        s.rect(bx + 28, 356, 46, 10, brass, rx=2, sw=2)
-        s.rect(bx + 20, 334, 62, 16, "#ece2c8", rx=2, sw=2.4)
+            s.add('<path d="M%d,330 L%d,436" stroke="%s" stroke-width="1.6" opacity="0.7"/>' % (bx + 18 + k * 22, bx + 18 + k * 22, wood_d))
+        s.add('<path d="%s" fill="url(#aBrass)" stroke="%s" stroke-width="2.4"/>' % (rr(bx - 4, 310, bx + 106, 326, 4), INK))
+        s.add('<path d="%s" fill="#140f0c" stroke="%s" stroke-width="2.4"/>' % (rr(bx + 28, 356, bx + 74, 436, 3), INK))
+        s.add('<path d="%s" fill="#000" opacity="0.5"/>' % rr(bx + 30, 358, bx + 72, 372, 2))
+        s.add('<path d="%s" fill="url(#aBrass)" stroke="%s" stroke-width="1.4"/>' % (rr(bx + 26, 352, bx + 76, 360, 2), INK))
+        s.add('<path d="%s" fill="#ece2c8" stroke="%s" stroke-width="1.6"/>' % (rr(bx + 20, 334, bx + 82, 350, 2), INK))
         s.text(bx + 51, 346, label, 11, "#3a2a1a")
-    # central works
-    s.rect(160, 300, 128, 140, wood, rx=8, sw=OL)
-    s.rect(156, 292, 136, 16, wood_d, rx=4, sw=OL - 1)
-    s.rect(172, 316, 104, 112, "#5a3c24", rx=6, sw=3)
-    # gears visible through the casing
+        for x, y in ((bx + 8, 330), (bx + 94, 330), (bx + 8, 430), (bx + 94, 430)):
+            s.add('<circle cx="%d" cy="%d" r="3" fill="url(#aBrass)" stroke="%s" stroke-width="1"/>' % (x, y, INK))
+    panel(160, 300, 288, 440, wood)
+    s.add('<path d="%s" fill="url(#aBrass)" stroke="%s" stroke-width="2.4"/>' % (rr(156, 292, 292, 308, 4), INK))
+    s.add('<path d="%s" fill="#3a2414" stroke="%s" stroke-width="2"/>' % (rr(172, 316, 276, 428, 6), INK))
+    s.add('<path d="%s" fill="#000" opacity="0.35"/>' % rr(174, 318, 274, 330, 4))
+    # gears behind glass
     for gx, gy, r, n in ((196, 404, 20, 10), (252, 408, 16, 8), (228, 420, 10, 6)):
         pts = []
         for k in range(n * 2):
             a = math.pi * k / n
-            rr = r if k % 2 == 0 else r * 0.78
-            pts.append((gx + math.cos(a) * rr, gy + math.sin(a) * rr))
-        s.path("M" + " L".join("%.1f,%.1f" % p for p in pts) + " Z", brass, sw=2.6)
-        s.circle(gx, gy, r * 0.3, brass_d, sw=2)
-    # dial with five settings and a pointer
-    s.circle(224, 356, 34, "#f0e6cc", sw=OL - 1)
-    s.circle(224, 356, 34, "none", stroke=brass_d, sw=3)
+            rr_ = r if k % 2 == 0 else r * 0.78
+            pts.append((gx + math.cos(a) * rr_, gy + math.sin(a) * rr_))
+        gd = "M" + " L".join("%.1f,%.1f" % p for p in pts) + " Z"
+        s.add('<path d="%s" fill="url(#aBrass)" stroke="%s" stroke-width="1.6"/>' % (gd, INK))
+        s.add('<circle cx="%.1f" cy="%.1f" r="%.1f" fill="none" stroke="#6a4a16" stroke-width="1.2"/>' % (gx, gy, r * 0.55))
+        for k in range(4):
+            a = math.pi / 2 * k + 0.4
+            s.add('<path d="M%.1f,%.1f L%.1f,%.1f" stroke="#6a4a16" stroke-width="1.6"/>' % (gx, gy, gx + math.cos(a) * r * 0.55, gy + math.sin(a) * r * 0.55))
+        s.add('<circle cx="%.1f" cy="%.1f" r="%.1f" fill="url(#aSteel)" stroke="%s" stroke-width="1"/>' % (gx, gy, r * 0.22, INK))
+    s.add('<path d="%s" fill="url(#aGlass)" opacity="0.6"/>' % rr(174, 380, 274, 426, 4))
+    # dial: enamel face under glass, brass bezel, five settings, pointer
+    s.add('<circle cx="224" cy="356" r="37" fill="url(#aBrass)" stroke="%s" stroke-width="2"/>' % INK)
+    s.add('<circle cx="224" cy="356" r="31" fill="#f2ead4" stroke="#6a4a16" stroke-width="1.2"/>')
+    labels = ["R", "C", "1:1", "F", "VF"]
     for k in range(5):
         a = math.radians(-150 + k * 30)
-        s.line("M%.1f,%.1f L%.1f,%.1f" % (224 + math.cos(a) * 24, 356 + math.sin(a) * 24, 224 + math.cos(a) * 31,
-                                           356 + math.sin(a) * 31), "#3a2a1a", 2.6)
-    s.line("M224,356 L%.1f,%.1f" % (224 + math.cos(math.radians(-90)) * 26, 356 + math.sin(math.radians(-90)) * 26), "#b0302a", 4)
-    s.circle(224, 356, 5, brass_d, sw=2)
+        s.line("M%.1f,%.1f L%.1f,%.1f" % (224 + math.cos(a) * 22, 356 + math.sin(a) * 22, 224 + math.cos(a) * 29,
+                                           356 + math.sin(a) * 29), "#3a2a1a", 2.2)
+    s.add('<path d="M224,356 L224,330" stroke="#8a1a14" stroke-width="3.2" stroke-linecap="round"/>')
+    s.add('<circle cx="224" cy="356" r="5" fill="url(#aBrass)" stroke="%s" stroke-width="1.2"/>' % INK)
+    s.add('<circle cx="224" cy="356" r="31" fill="url(#aGlass)" opacity="0.7"/>')
     # key
-    s.rect(266, 340, 8, 26, brass, rx=2, sw=2.2)
-    s.circle(270, 336, 8, brass, sw=2.6)
-    s.circle(270, 336, 3, "#5a3c24", sw=0)
+    s.add('<path d="%s" fill="url(#aBrassH)" stroke="%s" stroke-width="1.4"/>' % (rr(266, 340, 274, 366, 2), INK))
+    s.add('<circle cx="270" cy="336" r="8" fill="url(#aBrass)" stroke="%s" stroke-width="1.6"/>' % INK)
+    s.add('<circle cx="270" cy="336" r="3" fill="#3a2414"/>')
     return s
 
 

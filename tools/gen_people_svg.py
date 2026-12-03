@@ -450,30 +450,99 @@ def gloss(s, d):
 
 # ---------------------------------------------------------------- props
 
-def _weapon_parts(kind):
-    """Weapon built along +x in its own units (1 unit ~ 1 px at final size), y down.
-    Returns [(svg_shape_in_local_coords, fill)] from back to front."""
-    gm, gd, gl = "#3b3e43", "#25272a", "#6c7178"            # gunmetal, dark polymer, edge light
+def _wp(d, fill, shade_=True, sw=1.0, edge="#111113"):
+    """One weapon part: fill, top-lit shading, thin dark edge."""
+    out = '<path d="%s" fill="%s"/>' % (d, fill)
+    if shade_:
+        out += '<path d="%s" fill="url(#gItem)"/>' % d
+    if sw:
+        out += '<path d="%s" fill="none" stroke="%s" stroke-width="%.1f" stroke-linejoin="round"/>' % (d, edge, sw)
+    return out
+
+
+def _weapon_svg(kind):
+    """Weapon drawn along +x in local units (1 = 1 px at final size), y down, muzzle at the
+    right. Original generic designs built from real-world parts."""
+    gm, gm2, poly, dark = "#41454b", "#4b5057", "#26282b", "#18191b"
+    g = []
     if kind == "flamer":
-        return [("M0,-2 L10,-3 L12,4 L1,5 Z", gd),                     # fuel line coupling
-                ("M8,-4 L22,-4 L22,4 L8,4 Z", "#4a4b50"),              # valve body
-                ("M22,-2.4 L60,-2.4 L60,2.4 L22,2.4 Z", "#9aa0a8"),    # tube
-                ("M28,-3 L32,-3 L32,3 L28,3 Z M40,-3 L44,-3 L44,3 L40,3 Z M52,-3 L56,-3 L56,3 L52,3 Z", "#70757d"),
-                ("M60,-3.6 L66,-3.6 L66,3.6 L60,3.6 Z", gd),           # nozzle
-                ("M12,4 L16,4 L15,11 L11,11 Z", gd), ("M36,2.4 L40,2.4 L39,9 L35,9 Z", gd)]
-    long_ = kind == "lmg"
-    L = 1.25 if long_ else 1.0
-    parts = [("M0,-2.6 L12,-3.6 L13.5,3.6 L1,4.8 Z", gd),               # stock
-             ("M12,-3.4 L%.1f,-3.4 L%.1f,2.6 L12,2.6 Z" % (34 * L, 34 * L), gm),   # receiver
-             ("M17,2.6 L21,2.6 L19.5,9.5 L15.5,9.5 Z", gd),            # pistol grip
-             ("M%.1f,2.6 L%.1f,2.6 L%.1f,11.5 L%.1f,11 Z" % (24 * L, 29 * L, 29.5 * L, 25.5 * L), gd),   # magazine
-             ("M%.1f,-3 L%.1f,-3 L%.1f,2.2 L%.1f,2.2 Z" % (34 * L, 52 * L, 52 * L, 34 * L), "#2f3236"),  # handguard
-             ("M%.1f,-1 L%.1f,-1 L%.1f,1 L%.1f,1 Z" % (52 * L, 62 * L, 62 * L, 52 * L), "#1c1d1f"),     # barrel
-             ("M%.1f,-1.6 L%.1f,-1.6 L%.1f,1.6 L%.1f,1.6 Z" % (61 * L, 65 * L, 65 * L, 61 * L), "#1c1d1f"),  # muzzle
-             ("M20,-6 L28,-6 L28,-3.4 L20,-3.4 Z", gd)]                # optic
-    if long_:
-        parts.append(("M30,2.6 L42,2.6 L42,12 L30,12 Z", "#4b5236"))   # box magazine
-    return parts
+        # rear grip and fuel valve block, perforated heat shield over the wand, front grip,
+        # igniter housing at the nozzle with the pilot flame
+        g.append(_wp("M0,-3 L9,-3.5 L10,3 L1,3.5 Z", poly))                                   # hose coupling
+        g.append('<path d="M-6,4 Q-3,8 0,2" stroke="%s" stroke-width="3" fill="none"/>' % dark)  # fuel hose
+        g.append(_wp("M8,-4.5 L22,-4.5 L22,4 L8,4 Z", "#55585e"))                              # valve block
+        g.append(_wp("M12,4 L16.5,4 L15,12.5 L10.5,12.5 Z", poly))                             # rear grip
+        g.append('<path d="M16,4 Q19,8 22,4" stroke="%s" stroke-width="1.2" fill="none"/>' % dark)  # trigger guard
+        g.append(_wp("M22,-2.4 L64,-2.4 L64,2.4 L22,2.4 Z", "#8a9098"))                        # wand tube
+        shield = "M26,-4.6 L58,-4.6 L58,4.2 L26,4.2 Z"
+        g.append(_wp(shield, "#9aa0a8"))
+        g.append("".join('<circle cx="%.1f" cy="%.1f" r="0.9" fill="#2a2c30"/>' % (x, y)
+                         for x in range(29, 57, 3) for y in (-2.4, 0.2, 2.6)))                  # perforations
+        g.append(_wp("M40,4.2 L44.5,4.2 L43.5,11.5 L39,11.5 Z", poly))                         # front grip
+        g.append(_wp("M64,-4 L72,-4 L72,4 L64,4 Z", "#33363a"))                                # igniter housing
+        g.append(_wp("M72,-2 L75,-2 L75,2 L72,2 Z", "#1c1d1f"))                                # nozzle
+        g.append('<circle cx="78" cy="0" r="4" fill="#ff8a1e" opacity="0.55"/><circle cx="77.5" cy="0" r="2.4" fill="#ffc050"/>'
+                 '<circle cx="77" cy="0" r="1.1" fill="#fff6d8"/>')
+        g.append('<path d="M23,-1.6 L63,-1.6" stroke="#e0e4ea" stroke-width="0.6" opacity="0.7"/>')
+        return "".join(g)
+    lmg = kind == "lmg"
+    L = 1.22 if lmg else 1.0
+    # stock: buffer tube, adjustable stock with cheek rest, rubber butt pad
+    g.append(_wp("M8,-1.6 L17,-1.6 L17,1.6 L8,1.6 Z", dark, shade_=False, sw=0.8))
+    g.append(_wp("M1,-4.2 L11,-4.6 L12.5,-1 L12.5,3 L9.5,6.4 L1.5,6.8 Z", poly))
+    g.append(_wp("M0,-4.4 L1.8,-4.4 L1.8,6.9 L0,6.9 Z", dark, shade_=False, sw=0.8))
+    # lower receiver, magwell, pistol grip, trigger guard and trigger
+    g.append(_wp("M16,-1.2 L34,-1.2 L34,4.2 L16,4.2 Z", gm))
+    g.append(_wp("M17.5,4 L22,4 L20.6,12.2 L16.4,12.2 Z", poly))
+    g.append('<path d="M22,4.2 L22.4,6.8 Q25,7.8 28.5,6.4 L29,4.2" stroke="%s" stroke-width="1.1" fill="none"/>' % dark)
+    g.append('<path d="M24.4,4.2 Q25,5.6 24.6,6.3" stroke="%s" stroke-width="0.9" fill="none"/>' % dark)
+    if lmg:
+        # box magazine under the receiver, feed tray cover and carry handle
+        g.append(_wp("M27,4 L41,4 L41.5,16 L26.5,16 Z", "#4b5236"))
+        g.append('<path d="M27.5,9 L41,9 M27.5,12 L41,12" stroke="#2f3422" stroke-width="0.8"/>')
+        g.append(_wp("M30,-8.4 L44,-8.4 L44,-4.4 L30,-4.4 Z", gm2))
+    else:
+        # curved 30-round magazine with ribs
+        mag = "M25.5,4 L31,4 Q32.6,9 34.4,14.2 L28.6,15.4 Q27,10 25.5,4 Z"
+        g.append(_wp(mag, poly))
+        g.append('<path d="M27.2,7 L31.8,6.4 M27.9,9.6 L32.6,9 M28.6,12.2 L33.4,11.6" stroke="#0e0e10" stroke-width="0.6" opacity="0.7"/>')
+    # upper receiver with ejection port, forward assist, charging handle
+    g.append(_wp("M14,-4.8 L%.1f,-4.8 L%.1f,-1.2 L14,-1.2 Z" % (40 * L, 40 * L), gm2))
+    g.append(_wp("M26,-3.8 L31.5,-3.8 L31.5,-2 L26,-2 Z", dark, shade_=False, sw=0.6))
+    g.append('<circle cx="34" cy="-2.6" r="1.1" fill="%s" stroke="%s" stroke-width="0.6"/>' % (gm, dark))
+    g.append(_wp("M12.5,-5.2 L15,-5.2 L15,-3.6 L12.5,-3.6 Z", dark, shade_=False, sw=0.6))
+    # top rail with cross-slots
+    rail_end = 60 * L
+    g.append(_wp("M14,-6.6 L%.1f,-6.6 L%.1f,-4.8 L14,-4.8 Z" % (rail_end, rail_end), dark, shade_=False, sw=0.6))
+    g.append('<path d="M14.5,-5.7 L%.1f,-5.7" stroke="#5a5e64" stroke-width="1.1" stroke-dasharray="0.9 0.9"/>' % (rail_end - 0.5))
+    # optic: red-dot sight (tube, mount, lens with a red glint)
+    g.append(_wp("M21,-8.2 L28,-8.2 L28,-6.6 L21,-6.6 Z", poly, sw=0.7))
+    g.append(_wp("M19.5,-12.6 L30.5,-12.6 Q31.6,-10.4 30.5,-8.2 L19.5,-8.2 Q18.4,-10.4 19.5,-12.6 Z", "#2c2e32"))
+    g.append('<path d="M30.2,-12 Q31.2,-10.4 30.2,-8.8" stroke="#d83a2a" stroke-width="1.1" fill="none"/>')
+    g.append('<path d="M20.5,-11.8 L29,-11.8" stroke="#8a9098" stroke-width="0.6" opacity="0.8"/>')
+    # handguard with M-LOK style slots
+    hg0, hg1 = 40 * L, 60 * L
+    g.append(_wp("M%.1f,-4.8 L%.1f,-4.8 L%.1f,2.8 L%.1f,2.8 Z" % (hg0, hg1, hg1, hg0), "#2e3135"))
+    g.append("".join('<rect x="%.1f" y="-2.6" width="3.2" height="1.4" rx="0.7" fill="#0e0e10"/>'
+                     '<rect x="%.1f" y="0.2" width="3.2" height="1.4" rx="0.7" fill="#0e0e10"/>' % (x, x)
+                     for x in [hg0 + 2.5 + k * 4.6 for k in range(int((hg1 - hg0 - 3) / 4.6))]))
+    if lmg:
+        # heavy barrel with a cooling shroud, folded bipod
+        g.append(_wp("M%.1f,-1.6 L%.1f,-1.6 L%.1f,1.6 L%.1f,1.6 Z" % (hg1, hg1 + 16, hg1 + 16, hg1), "#232427"))
+        g.append(_wp("M%.1f,2.6 L%.1f,4.4 L%.1f,5.6 L%.1f,3.8 Z" % (hg1 - 4, hg1 + 12, hg1 + 12, hg1 - 4), "#2a2c30"))
+        muzzle = hg1 + 16
+    else:
+        g.append(_wp("M%.1f,-1.1 L%.1f,-1.1 L%.1f,1.1 L%.1f,1.1 Z" % (hg1, hg1 + 10, hg1 + 10, hg1), "#1e1f22"))
+        g.append(_wp("M%.1f,-8.6 L%.1f,-8.6 L%.1f,-6.6 L%.1f,-6.6 Z" % (hg1 - 2.6, hg1 - 1, hg1 - 1, hg1 - 2.6), dark, shade_=False, sw=0.6))
+        muzzle = hg1 + 10
+    # flash hider with slots
+    g.append(_wp("M%.1f,-1.8 L%.1f,-1.8 L%.1f,1.8 L%.1f,1.8 Z" % (muzzle, muzzle + 5, muzzle + 5, muzzle), dark, sw=0.8))
+    g.append('<path d="M%.1f,-0.6 L%.1f,-0.6 M%.1f,0.6 L%.1f,0.6" stroke="#4a4e54" stroke-width="0.5"/>' % (muzzle + 1.5, muzzle + 4.5, muzzle + 1.5, muzzle + 4.5))
+    # edge light along the top of the receiver and handguard
+    g.append('<path d="M14.5,-4.4 L%.1f,-4.4" stroke="#9aa0a8" stroke-width="0.6" opacity="0.7"/>' % (hg1 - 0.5))
+    # sling
+    g.append('<path d="M3,6.5 Q20,18 %.1f,3" stroke="#2a2a26" stroke-width="1.4" fill="none" opacity="0.9"/>' % (hg0 + 2))
+    return "".join(g)
 
 
 def gun(s, view, kind="smg", dark="#26282c"):
@@ -481,20 +550,16 @@ def gun(s, view, kind="smg", dark="#26282c"):
     final sprite coordinates (outside the squashed body) so it keeps real proportions."""
     if view == "n":
         if kind != "flamer":
-            s.path("M116,104 L122,86 L125,87 L119,105 Z", "#25272a", sw=1.6)   # muzzle over the shoulder
+            s.add('<g transform="translate(118,104) rotate(-72)">%s</g>' % (
+                _wp("M0,-1.2 L22,-1.2 L22,1.2 L0,1.2 Z", "#1e1f22") + _wp("M22,-1.8 L26,-1.8 L26,1.8 L22,1.8 Z", "#18191b")))
         return
     if view == "s":
-        ox, oy, ang = 60, 156, -22
+        ox, oy, ang = 56, 158, -22
     else:
-        ox, oy, ang = 80, 146, -6
-    g = []
-    for d, fill in _weapon_parts(kind):
-        g.append('<path d="%s" fill="%s" stroke="#1a1a1c" stroke-width="1.3" stroke-linejoin="round"/>' % (d, fill))
-    # edge light along the top
-    g.append('<path d="M2,-2.4 L%d,-3" stroke="#8d939b" stroke-width="0.9" opacity="0.8"/>' % (58 if kind != "lmg" else 72))
-    if kind == "flamer":
-        g.append('<circle cx="69" cy="0" r="3.4" fill="#ff9a2e"/><circle cx="69" cy="0" r="1.6" fill="#fff0c0"/>')
-    s.add('<g transform="translate(%.1f,%.1f) rotate(%.1f)">%s</g>' % (ox, oy, ang, "".join(g)))
+        ox, oy, ang = 76, 147, -5
+    s.add('<g transform="translate(%.1f,%.1f) rotate(%.1f) scale(0.95)">'
+          '<g opacity="0.35" transform="translate(1,2)" filter="url(#fRim)"><rect x="0" y="-6" width="75" height="14" rx="4" fill="#000"/></g>'
+          '%s</g>' % (ox, oy, ang, _weapon_svg(kind)))
 
 
 def gun_hands(s, view, col):
