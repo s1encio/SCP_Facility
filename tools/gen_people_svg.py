@@ -1184,94 +1184,81 @@ def _armed(v, view, lk, uni, vest, helm, head_kind, lens, patch, weapon, glove, 
         face(s, view, brows=0)
         if head_kind == "shield":
             pass
-    def hood(s, view):
-        """Full hood that covers the head and falls onto the shoulders: the Beta-7 hazmat
-        hood (face window with a full-face respirator behind it) or the Epsilon-9
-        aluminised proximity hood (gold heat visor). In head space (scaled 1.36 later)."""
+    def gas_mask(s, view):
+        """Modern full-face respirator: black rubber facepiece, panoramic lens, head
+        harness. Beta-7: side filter canister and voice emitter; Epsilon-9: breathing
+        regulator with a hose to the tanks and a gold heat-reflective lens."""
         cx, cy, r = HEAD[view]
         fire = head_kind == "fire"
-        col = helm
-        top = cy - r - 3
-        bot = cy + r + 3
-        if view == "e":
-            d = ("M%.1f,%.1f Q%.1f,%.1f %.1f,%.1f A%.1f,%.1f 0 0 1 %.1f,%.1f Q%.1f,%.1f %.1f,%.1f Q%.1f,%.1f %.1f,%.1f Z"
-                 % (cx - r - 5, bot, cx - r - 4, cy + 8, cx - r - 3, cy - 2, r + 3, r + 3, cx + r + 3, cy + 2,
-                    cx + r + 4, cy + 12, cx + r + 4, bot - 2, cx, bot + 4, cx - r - 5, bot))
-        else:
-            d = ("M%.1f,%.1f Q%.1f,%.1f %.1f,%.1f A%.1f,%.1f 0 0 1 %.1f,%.1f Q%.1f,%.1f %.1f,%.1f Q%.1f,%.1f %.1f,%.1f Z"
-                 % (cx - r - 7, bot, cx - r - 4, cy + 8, cx - r - 3, cy - 2, r + 3, r + 3, cx + r + 3, cy - 2,
-                    cx + r + 4, cy + 8, cx + r + 7, bot, cx, bot + 4, cx - r - 7, bot))
-        s.add('<path d="%s" fill="#000" opacity="0.35" transform="translate(1.5,2.5)" filter="url(#fRim)"/>' % d)
-        s.add('<path d="%s" fill="%s"/>' % (d, col))
-        hc = s.clip(d)
-        inner = ['<path d="%s" fill="url(#gItemS)"/>' % d, '<path d="%s" fill="url(#gItem)" opacity="0.7"/>' % d]
-        if fire:
-            # aluminised cloth: bright and dark vertical bands, sharp specular streaks, stitched panels
-            for k, (x, w, c, o) in enumerate(((cx - r + 2, 5, "#ffffff", 0.55), (cx - r + 12, 3, "#ffffff", 0.35),
-                                              (cx + 6, 6, "#5d6168", 0.3), (cx + r - 6, 4, "#3e4248", 0.35))):
-                inner.append('<rect x="%.1f" y="%.1f" width="%.1f" height="%.1f" fill="%s" opacity="%.2f"/>' % (x, top, w, bot - top + 6, c, o))
-            for x in (cx - r * 0.55, cx + r * 0.55):
-                inner.append('<path d="M%.1f,%.1f Q%.1f,%.1f %.1f,%.1f" stroke="#55595f" stroke-width="1" fill="none" opacity="0.7"/>'
-                             % (x, top + 6, x * 1.0 + (0 if x < cx else 0), cy, x + (-6 if x < cx else 6), bot))
-        else:
-            # hazmat: soft folds of rubberised fabric, drawstring at the neck
-            inner.append('<path d="M%.1f,%.1f Q%.1f,%.1f %.1f,%.1f" stroke="#7a6410" stroke-width="2" fill="none" opacity="0.35" filter="url(#fRim)"/>'
-                         % (cx - r - 4, cy + 12, cx - r + 2, cy + 22, cx - r - 6, bot - 2))
-            inner.append('<path d="M%.1f,%.1f Q%.1f,%.1f %.1f,%.1f" stroke="#7a6410" stroke-width="2" fill="none" opacity="0.35" filter="url(#fRim)"/>'
-                         % (cx + r + 4, cy + 12, cx + r - 2, cy + 22, cx + r + 6, bot - 2))
-            inner.append('<path d="M%.1f,%.1f Q%.1f,%.1f %.1f,%.1f" stroke="#fff6c8" stroke-width="4" fill="none" opacity="0.4" filter="url(#fRim)"/>'
-                         % (cx - r + 2, cy - 14, cx - r * 0.4, cy - r + 2, cx + 2, cy - r - 1))
-        s.add('<g clip-path="url(#%s)">%s</g>' % (hc, "".join(inner)))
-        s.path(d, "none", sw=OL - 0.6)
+        rub = "#1d1e20"
         if view == "n":
-            if not fire:
-                s.line("M%.1f,%.1f Q%.1f,%.1f %.1f,%.1f" % (cx - 14, bot - 4, cx, bot, cx + 14, bot - 4), "#6a5a1a", 1.4, 0.7)
-            else:
-                s.line("M%.1f,%.1f L%.1f,%.1f" % (cx, top + 3, cx, bot + 4), "#55595f", 1.2, 0.8)
+            # harness straps crossing the back of the head
+            s.line("M%.1f,%.1f Q%.1f,%.1f %.1f,%.1f" % (cx - r + 2, cy + 2, cx, cy - 10, cx + r - 2, cy + 2), rub, 2.6)
+            s.line("M%.1f,%.1f Q%.1f,%.1f %.1f,%.1f" % (cx - r + 3, cy + 8, cx, cy + 4, cx + r - 3, cy + 8), rub, 2.6)
+            item(s, rr(cx - 5, cy - 3, cx + 5, cy + 5, 2), rub, shadow=False)
             return
-        wx = cx if view == "s" else cx + 10
-        hw_ = 15 if view == "s" else 10
-        if fire:
-            # rectangular gold heat-reflective visor in a dark rubber frame
-            fr = rr(wx - hw_ - 2.5, cy - 9, wx + hw_ + 2.5, cy + 12, 5)
-            item(s, fr, "#2a2a2c", shadow=False)
-            ln = rr(wx - hw_, cy - 6.8, wx + hw_, cy + 9.8, 4)
-            s.add('<path d="%s" fill="%s"/><path d="%s" fill="url(#gVisor)"/>' % (ln, lens, ln))
-            s.add('<path d="M%.1f,%.1f L%.1f,%.1f L%.1f,%.1f L%.1f,%.1f Z" fill="#fff8e0" opacity="0.45"/>'
-                  % (wx - hw_ + 2, cy - 5, wx - hw_ + 9, cy - 5, wx - hw_ + 3, cy + 8, wx - hw_ + 1, cy + 8))
-            s.line("M%.1f,%.1f L%.1f,%.1f" % (wx - hw_ + 4, cy - 4.4, wx + hw_ * 0.3, cy - 4.4), "#ffffff", 1.1, 0.9)
-            # breathing apparatus hose from under the visor
-            return
-        # hazmat: rigid face window in a black rubber frame, full-face respirator behind it
-        fr = rr(wx - hw_ - 3, cy - 12, wx + hw_ + 3, cy + 15, 9)
-        item(s, fr, "#202022", shadow=False)
-        win = rr(wx - hw_, cy - 9.5, wx + hw_, cy + 12.5, 7.5)
-        s.add('<path d="%s" fill="%s"/>' % (win, lk["skin"]))
-        wc = s.clip(win)
-        mask = []
         if view == "s":
-            mask.append('<circle cx="%.1f" cy="%.1f" r="2.4" fill="#211c1e"/><circle cx="%.1f" cy="%.1f" r="2.4" fill="#211c1e"/>'
-                        % (wx - 6, cy - 2, wx + 6, cy - 2))
-            mask.append('<path d="%s" fill="#242426"/>' % rr(wx - 7.5, cy + 3, wx + 7.5, cy + 13, 4))      # mask body
-            mask.append('<path d="M%.1f,%.1f L%.1f,%.1f" stroke="#555" stroke-width="1"/>' % (wx - 4, cy + 7, wx + 4, cy + 7))
+            # harness straps up over the head
+            for sx in (-1, 1):
+                s.line("M%.1f,%.1f L%.1f,%.1f" % (cx + sx * 14, cy - 6, cx + sx * 20, cy - 18), rub, 2.4)
+                s.line("M%.1f,%.1f L%.1f,%.1f" % (cx + sx * 16, cy + 10, cx + sx * (r - 1), cy + 8), rub, 2.4)
+            face_ = ("M%.1f,%.1f Q%.1f,%.1f %.1f,%.1f Q%.1f,%.1f %.1f,%.1f Q%.1f,%.1f %.1f,%.1f Q%.1f,%.1f %.1f,%.1f Z"
+                     % (cx - 16, cy - 3, cx - 15, cy - 12, cx, cy - 12, cx + 15, cy - 12, cx + 16, cy - 3,
+                        cx + 15, cy + 20, cx, cy + 22, cx - 15, cy + 20, cx - 16, cy - 3))
+            item(s, face_, rub)
+            lens_d = ("M%.1f,%.1f Q%.1f,%.1f %.1f,%.1f Q%.1f,%.1f %.1f,%.1f Q%.1f,%.1f %.1f,%.1f Q%.1f,%.1f %.1f,%.1f Z"
+                      % (cx - 13, cy - 3, cx - 12, cy - 10, cx, cy - 10, cx + 12, cy - 10, cx + 13, cy - 3,
+                         cx + 12, cy + 8, cx + 3, cy + 7, cx - 3, cy + 7, cx - 12, cy + 8))
+            if fire:
+                s.add('<path d="%s" fill="%s"/>' % (lens_d, lens))
+            else:
+                s.add('<path d="%s" fill="%s"/>' % (lens_d, lk["skin"]))
+                s.circle(cx - 6, cy - 1, 2.2, "#211c1e", sw=0)
+                s.circle(cx + 6, cy - 1, 2.2, "#211c1e", sw=0)
+                s.add('<path d="%s" fill="%s" opacity="0.4"/>' % (lens_d, lens))
+            s.add('<path d="%s" fill="url(#gVisor)"/>' % lens_d)
+            s.add('<path d="%s" fill="none" stroke="#0e0e10" stroke-width="1.3"/>' % lens_d)
+            s.line("M%.1f,%.1f Q%.1f,%.1f %.1f,%.1f" % (cx - 10, cy - 5, cx - 7, cy - 8.5, cx - 1, cy - 8.5), "#ffffff", 1.2, 0.85)
+            if fire:
+                # regulator and the hose down to the tanks
+                s.line("M%.1f,%.1f Q%.1f,%.1f %.1f,%.1f" % (cx + 3, cy + 20, cx + 10, cy + 30, cx + 22, cy + 34), "#2a2a2c", 3.4)
+                item(s, rr(cx - 6, cy + 10, cx + 6, cy + 21, 3), "#3a3b3e")
+                s.circle(cx, cy + 15.5, 2.6, "#8a8e94", stroke="#121214", sw=1)
+            else:
+                item(s, "M%.1f,%.1f a4.5,4.5 0 1,0 9,0 a4.5,4.5 0 1,0 -9,0" % (cx - 4.5, cy + 14), "#4b4d52")  # voice emitter
+                s.circle(cx, cy + 14, 2.0, "#2a2a2c", sw=0)
+                # filter canister screwed into the left cheek port
+                s.add('<g transform="rotate(-20 %.1f %.1f)">' % (cx - 15, cy + 13))
+                item(s, rr(cx - 24, cy + 8, cx - 13, cy + 19, 3), "#5a5d4a")
+                for k in range(3):
+                    s.add('<path d="M%.1f,%.1f L%.1f,%.1f" stroke="#2a2a22" stroke-width="0.9"/>' % (cx - 22.5 + k * 3.5, cy + 9.5, cx - 22.5 + k * 3.5, cy + 17.5))
+                s.add('</g>')
         else:
-            mask.append('<circle cx="%.1f" cy="%.1f" r="2.4" fill="#211c1e"/>' % (wx + 3, cy - 2))
-            mask.append('<path d="%s" fill="#242426"/>' % rr(wx - 1, cy + 3, wx + 9, cy + 13, 4))
-        mask.append('<path d="%s" fill="%s" opacity="0.35"/><path d="%s" fill="url(#gVisor)" opacity="0.8"/>' % (win, lens, win))
-        mask.append('<path d="M%.1f,%.1f Q%.1f,%.1f %.1f,%.1f" stroke="#fff" stroke-width="1.6" fill="none" opacity="0.8"/>'
-                    % (wx - hw_ + 3, cy - 3, wx - hw_ + 4, cy - 8, wx - hw_ + 10, cy - 8.5))
-        s.add('<g clip-path="url(#%s)">%s</g>' % (wc, "".join(mask)))
-        # filter canisters sticking out under the window
-        for gx, ang in (((wx - 11, -25), (wx + 11, 25)) if view == "s" else ((wx + 9, 20),)):
-            s.add('<g transform="rotate(%d %.1f %.1f)">' % (ang, gx, cy + 16))
-            item(s, rr(gx - 4.5, cy + 12, gx + 4.5, cy + 21, 2.5), "#4a4c50", shadow=False)
-            s.add('<path d="M%.1f,%.1f L%.1f,%.1f" stroke="#2a2a2c" stroke-width="1"/>' % (gx - 3.5, cy + 15, gx + 3.5, cy + 15))
-            s.add('</g>')
+            s.line("M%.1f,%.1f L%.1f,%.1f" % (cx + 4, cy - 6, cx - 4, cy - 16), rub, 2.4)
+            s.line("M%.1f,%.1f L%.1f,%.1f" % (cx + 4, cy + 12, cx - 10, cy + 9), rub, 2.4)
+            face_ = ("M%.1f,%.1f Q%.1f,%.1f %.1f,%.1f L%.1f,%.1f Q%.1f,%.1f %.1f,%.1f Q%.1f,%.1f %.1f,%.1f Z"
+                     % (cx + 4, cy - 10, cx + 16, cy - 13, cx + r + 4, cy - 4, cx + r + 5, cy + 10, cx + r + 3, cy + 20,
+                        cx + 16, cy + 22, cx + 4, cy + 18, cx + 4, cy - 10))
+            item(s, face_, rub)
+            lens_d = rr(cx + 11, cy - 9, cx + r + 3, cy + 7, 5)
+            if fire:
+                s.add('<path d="%s" fill="%s"/>' % (lens_d, lens))
+            else:
+                s.add('<path d="%s" fill="%s"/>' % (lens_d, lk["skin"]))
+                s.circle(cx + 17, cy - 1, 2.2, "#211c1e", sw=0)
+                s.add('<path d="%s" fill="%s" opacity="0.4"/>' % (lens_d, lens))
+            s.add('<path d="%s" fill="url(#gVisor)"/><path d="%s" fill="none" stroke="#0e0e10" stroke-width="1.3"/>' % (lens_d, lens_d))
+            if fire:
+                s.line("M%.1f,%.1f Q%.1f,%.1f %.1f,%.1f" % (cx + 18, cy + 21, cx + 10, cy + 30, cx - 8, cy + 34), "#2a2a2c", 3.4)
+                item(s, rr(cx + 15, cy + 10, cx + r + 3, cy + 21, 3), "#3a3b3e")
+            else:
+                item(s, rr(cx + 6, cy + 9, cx + 17, cy + 20, 3), "#5a5d4a")       # filter, side on
+                item(s, "M%.1f,%.1f a4,4 0 1,0 8,0 a4,4 0 1,0 -8,0" % (cx + r - 6, cy + 14), "#4b4d52")
 
     def hat(s, view):
         cx, cy, r = HEAD[view]
-        if head_kind in ("hazmat", "fire"):
-            hood(s, view)
+        if head_kind == "hazmat":
+            gas_mask(s, view)
             return
         # high-cut ballistic helmet: shell over the crown, cut away above the ears,
         # a rubber edge trim along the bottom
@@ -1364,6 +1351,8 @@ def _armed(v, view, lk, uni, vest, helm, head_kind, lens, patch, weapon, glove, 
                 ln = rr(cx + 10, cy + 0.5, cx + r + 1, cy + 8.5, 3)
                 s.add('<path d="%s" fill="%s"/><path d="%s" fill="url(#gVisor)"/>' % (ln, lens, ln))
                 s.line("M%.1f,%.1f L%.1f,%.1f" % (cx + 7, cy + 4, cx - 4, cy + 3), "#1a1a1c", 2.4)
+        elif head_kind == "fire":
+            gas_mask(s, view)
         elif head_kind == "blind":
             # blacked-out goggles: opaque glossy lens, nothing visible through it
             if view == "s":
@@ -1400,6 +1389,13 @@ def _armed(v, view, lk, uni, vest, helm, head_kind, lens, patch, weapon, glove, 
 
     def face_fn(s, view, hcid):
         if head_kind in ("hazmat", "fire"):
+            cx, cy, r = HEAD[view]
+            col = helm if head_kind == "hazmat" else "#9a8460"
+            seam = shade(col, 0.7)
+            s.add('<g clip-path="url(#%s)"><rect x="0" y="0" width="192" height="120" fill="%s"/>'
+                  '<circle cx="%.1f" cy="%.1f" r="%.1f" fill="url(#gSphere)"/>'
+                  '<path d="M%.1f,%.1f Q%.1f,%.1f %.1f,%.1f" stroke="%s" stroke-width="1.2" fill="none" opacity="0.8"/></g>'
+                  % (hcid, col, cx, cy, r, cx, cy - r, cx + (0 if view != "e" else -6), cy, cx, cy + r, seam))
             return
         # balaclava for MTF, bare face for guards
         if head_kind != "visor":
@@ -1430,7 +1426,7 @@ def mtf(unit):
                       {"fabric": "matte"}),
         "mtf_b7": ("#e2bc36", "#2c2c2c", "#e2bc36", "hazmat", "#bfe0e6", "#2a2a2a", "smg", "#2a2a2a", None,
                    {"novest": True, "bottle": True, "fabric": "vinyl"}),
-        "mtf_e9": ("#c5c9cf", "#5a4a38", "#d0d3d8", "fire", "#e0b040", "#d64a24", "flamer", "#7a6248", "E-9",
+        "mtf_e9": ("#c5c9cf", "#5a4a38", "#3d3c38", "fire", "#e0b040", "#d64a24", "flamer", "#7a6248", "E-9",
                    {"lower": "#a88d62", "tanks": True, "novest": True, "fabric": "foil"}),
         "mtf_n7": ("#66724a", "#4a5236", "#56603e", "shield", "#2a3228", "#b8302a", "lmg", "#2e2a24", "N-7",
                    {"heavy": True, "fabric": "woodland", "helm_fabric": "woodland"}),
