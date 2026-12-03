@@ -104,7 +104,7 @@ You lay floors, raise walls, install doors and zone rooms, then keep the site ru
 
 **New in v0.14**
 - **Foundation tool** (F): drag a rectangle to lay out a whole building at once, walls round the edge and floor inside, like a colony builder's "Building" tool. Six kinds: Concrete, Brick and Reinforced buildings, Laboratory, Containment Block and Office Building. Doors already in the edge stay; it's one undo step
-- SCP-173, SCP-106, SCP-096 and SCP-049 rebuilt on the same rig as the staff (big round head, short bell body, same lighting and materials), drawn a little larger than people
+- SCP-173, SCP-106, SCP-096 and SCP-049 redrawn with their own shapes (a concrete slab statue, a hunched figure melting into its puddle, a narrow pale figure with very long arms, a wide robed physician with a big hood) in the same style as the staff: chunky proportions, big heads, the same lighting, rim light, contact shadow and outline
 - Realistic weapons: carbine with red-dot sight, LMG with box magazine and bipod, flamethrower with heat shield
 
 ![Foundation tool](docs/foundation.png)
