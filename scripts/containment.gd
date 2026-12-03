@@ -236,12 +236,48 @@ func start_breach(slot: int, target_id: int = -1) -> bool:
 	return true
 
 
+## Debug: brings anomaly `idx` (Research.ANOMALIES) onto the site. loose = it appears at
+## (level, cell) already breached (hostile ones only); otherwise it goes into a free cell.
+## Returns an error message, or "" on success.
+func debug_spawn(idx: int, loose: bool, level: int = 0, cell: Vector2i = Vector2i.ZERO) -> String:
+	var held: Array = game.research.held
+	var slot := -1
+	for k in held.size():
+		if int(held[k]["idx"]) == idx:
+			slot = k
+	if slot < 0:
+		held.append({"idx": idx, "known": []})
+		slot = held.size() - 1
+		game.research.changed.emit()
+	sync()
+	var e: Dictionary = entities[slot]
+	if not loose:
+		return "" if e["state"] != "off" else "No free containment cell: it waits in transit"
+	if e["state"] == "breach":
+		e["level"] = level
+		e["pos"] = Vector2(cell) + Vector2(0.5, 0.5)
+		e["path"] = []
+		return ""
+	if not behaviour(e["id"]).get("hostile", false):
+		return "Only hostile anomalies can be placed loose"
+	if e["state"] == "off":
+		e["room"] = []
+		e["state"] = "contained"
+	if not start_breach(slot):
+		return "Could not start a breach"
+	e["level"] = level
+	e["pos"] = Vector2(cell) + Vector2(0.5, 0.5)
+	invalidate()
+	return ""
+
+
 func recontain(slot: int, by_mtf: bool) -> void:
 	var e: Dictionary = entities[slot]
-	e["state"] = "contained"
+	e["state"] = "contained" if not (e["room"] as Array).is_empty() else "off"
 	e["path"] = []
 	e["target"] = -1
-	e["pos"] = _rest_spot(e)
+	if not (e["room"] as Array).is_empty():
+		e["pos"] = _rest_spot(e)
 	var name: String = game.research.display_name(slot)
 	var unit := String(e.get("unit", "e11"))
 	if by_mtf:

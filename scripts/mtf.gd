@@ -85,6 +85,38 @@ func status(slot: int) -> String:
 	return "ON SITE, HUNTING"
 
 
+## Debug: a squad of `unit` appears at (level, cell) and stands by; it goes after the
+## first breach that comes up. Returns the number of operatives placed.
+func debug_squad(unit: String, level: int, cell: Vector2i) -> int:
+	var u: Dictionary = UNITS.get(unit, UNITS["e11"])
+	var members := _spawn_members(unit, {"level": level, "cell": cell}, "Standing by")
+	if members.is_empty():
+		return 0
+	squads.append({"slot": -1, "unit": unit, "members": members, "stage": "standby", "t": 0.0,
+		"hold": 0.0, "entry": {"level": level, "cell": cell}})
+	game.hud.flash("%s standing by (%d operatives)." % [full_name(unit), members.size()], Color(u["color"]))
+	return members.size()
+
+
+func _spawn_members(unit: String, at: Dictionary, act: String) -> Array:
+	var u: Dictionary = UNITS.get(unit, UNITS["e11"])
+	var f: Facility = game.levels[int(at["level"])]
+	var members: Array = []
+	for k in int(u["size"]):
+		var c: Vector2i = game.staff.nearest_walkable(f, at["cell"] + Vector2i(k % 3 - 1, k / 3), Defs.Role.MTF, 3)
+		if c.x < 0:
+			continue
+		var p: Person = game.staff.spawn(Defs.Role.MTF, int(at["level"]), c)
+		if p == null:
+			continue
+		p.visitor = true
+		p.sprite = String(u["sprite"])
+		p.name = "%s-%d (%s)" % [u["call"], k + 1, u["name"]]
+		p.activity = act
+		members.append(p)
+	return members
+
+
 ## The squad arrives for the breach `e`. False if they can't get onto the site.
 func deploy(e: Dictionary) -> bool:
 	var unit := String(e.get("unit", "e11"))
@@ -152,6 +184,20 @@ func _update(s: Dictionary, sd: float) -> void:
 	s["t"] = float(s["t"]) + sd
 	var cont: Containment = game.containment
 	var slot := int(s["slot"])
+	if String(s["stage"]) == "standby":
+		# placed by debug: wait for a breach, then go after it
+		for e: Dictionary in cont.entities:
+			if not e.is_empty() and e["state"] == "breach":
+				s["slot"] = int(e["slot"])
+				s["stage"] = "hunting"
+				e["squad"] = true
+				break
+		if String(s["stage"]) == "standby":
+			for p: Person in s["members"]:
+				if p.path.is_empty():
+					p.activity = "Standing by"
+			return
+		slot = int(s["slot"])
 	if String(s["stage"]) == "leaving":
 		var entry: Dictionary = s["entry"]
 		var gone := true

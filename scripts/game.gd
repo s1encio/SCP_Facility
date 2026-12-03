@@ -67,6 +67,8 @@ var staff: Staff
 var debug_panel: DebugPanel
 ## Role being placed with the debug panel (-1 = none).
 var debug_spawn_role := -1
+var debug_spawn_scp := -1        ## Research.ANOMALIES index being placed loose
+var debug_spawn_mtf := ""        ## MTF unit being placed
 var _pending_people: Array = []
 var research: Research
 var research_panel: ResearchPanel
@@ -100,6 +102,8 @@ var _hover_anomaly := {}
 ## Simulation clock. sim_speed scales people, research and the day clock (0 = paused;
 ## building still works while paused). day_time is the fraction of the current day.
 var sim_speed := 1.0
+## Calendar: unix time (midnight UTC) of day 1, set when the site is founded.
+var founded := 0
 var _speed_before_pause := 1.0
 var day := 1
 var day_time := Defs.DAY_START_HOUR / 24.0
@@ -197,6 +201,15 @@ func _ready() -> void:
 			staff.go_rogue(d)
 		else:
 			hud.flash("No D-Class on site", UiStyle.DANGER))
+	debug_panel.scp_spawn_requested.connect(func(idx: int, loose: bool) -> void:
+		if loose:
+			set_debug_scp(-1 if debug_spawn_scp == idx else idx)
+		else:
+			var err: String = containment.debug_spawn(idx, false)
+			hud.flash(err if err != "" else "SCP-%s delivered to containment" % Research.ANOMALIES[idx]["id"],
+				UiStyle.DANGER if err != "" else Color(0.95, 0.5, 0.4)))
+	debug_panel.mtf_spawn_requested.connect(func(unit: String) -> void:
+		set_debug_mtf("" if debug_spawn_mtf == unit else unit))
 	debug_panel.deliver_requested.connect(func() -> void:
 		if not research.deliver():
 			hud.flash("Every known anomaly has already been delivered", UiStyle.DANGER))
@@ -288,6 +301,7 @@ func _init_from_game_state() -> String:
 			_pending_events = data.get("events", {})
 			_pending_maintenance = data.get("maintenance", {})
 			treat_dclass = bool(data.get("treat_dclass", true))
+			founded = int(data.get("founded", 0))
 			var dq: Dictionary = data.get("dclass_request", {})
 			dclass_pending = int(dq.get("pending", 0))
 			dclass_eta = float(dq.get("eta", 0.0))
@@ -366,7 +380,7 @@ func _apply_settings() -> void:
 
 func select_tool(t: int) -> void:
 	_cancel_drag()
-	if t != Tool.INSPECT and debug_spawn_role >= 0:
+	if t != Tool.INSPECT and _debug_placing():
 		set_debug_spawn(-1)
 	tool = t
 	subtype = _subtype_memory[t]
@@ -1063,9 +1077,46 @@ func _blocked_reason(c: Vector2i) -> String:
 	return "Doors must be placed in a wall, between two wall segments."
 
 
+func _debug_placing() -> bool:
+	return debug_spawn_role >= 0 or debug_spawn_scp >= 0 or debug_spawn_mtf != ""
+
+
+## Debug: start/stop placing a loose anomaly by clicking the map.
+func set_debug_scp(idx: int) -> void:
+	set_debug_spawn(-1)
+	debug_spawn_scp = idx
+	if debug_panel:
+		debug_panel.set_spawn_scp(idx)
+	if idx >= 0:
+		select_tool(Tool.INSPECT)
+		debug_spawn_scp = idx
+		debug_panel.set_spawn_scp(idx)
+		hud.flash("Click to release SCP-%s there (right-click to stop)" % Research.ANOMALIES[idx]["id"], Color(0.95, 0.5, 0.4))
+
+
+## Debug: start/stop placing an MTF squad by clicking the map.
+func set_debug_mtf(unit: String) -> void:
+	set_debug_spawn(-1)
+	debug_spawn_mtf = unit
+	if debug_panel:
+		debug_panel.set_spawn_mtf(unit)
+	if unit != "":
+		select_tool(Tool.INSPECT)
+		debug_spawn_mtf = unit
+		debug_panel.set_spawn_mtf(unit)
+		hud.flash("Click to place a %s squad (shift-click for more, right-click to stop)" % MtfDispatch.full_name(unit),
+			Color(0.95, 0.5, 0.4))
+
+
 ## Debug: start/stop placing personnel of a role by clicking the map.
 func set_debug_spawn(role: int) -> void:
 	debug_spawn_role = role
+	if role >= 0 or debug_spawn_scp >= 0 or debug_spawn_mtf != "":
+		debug_spawn_scp = -1
+		debug_spawn_mtf = ""
+		if debug_panel:
+			debug_panel.set_spawn_scp(-1)
+			debug_panel.set_spawn_mtf("")
 	if debug_panel:
 		debug_panel.set_spawn_role(role)
 	if role >= 0:
@@ -1144,14 +1195,36 @@ func _process(delta: float) -> void:
 		_update_info()
 	elif who != null and Engine.get_process_frames() % 10 == 0:
 		_update_info()   # activity changes while you watch
-	if debug_spawn_role >= 0:
-		hud.set_cursor_text("Place %s" % Defs.ROLES[debug_spawn_role]["name"] if _hover_valid else "",
-			get_viewport().get_mouse_position(), Color(0.95, 0.5, 0.4))
+	if _debug_placing():
+		var what := ""
+		if debug_spawn_role >= 0:
+			what = "Place %s" % Defs.ROLES[debug_spawn_role]["name"]
+		elif debug_spawn_scp >= 0:
+			what = "Release SCP-%s" % Research.ANOMALIES[debug_spawn_scp]["id"]
+		else:
+			what = "Place %s" % MtfDispatch.full_name(debug_spawn_mtf)
+		hud.set_cursor_text(what if _hover_valid else "", get_viewport().get_mouse_position(), Color(0.95, 0.5, 0.4))
 
 
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventMouseButton:
 		var mb := event as InputEventMouseButton
+		if (debug_spawn_scp >= 0 or debug_spawn_mtf != "") and mb.pressed:
+			get_viewport().set_input_as_handled()
+			if mb.button_index == MOUSE_BUTTON_LEFT and _hover_valid:
+				if debug_spawn_scp >= 0:
+					var err: String = containment.debug_spawn(debug_spawn_scp, true, level, _hover)
+					if err != "":
+						hud.flash(err, UiStyle.DANGER)
+					set_debug_spawn(-1)
+				else:
+					if mtf.debug_squad(debug_spawn_mtf, level, _hover) == 0:
+						hud.flash("Can't place a squad there", UiStyle.DANGER)
+					if not mb.shift_pressed:
+						set_debug_spawn(-1)
+			elif mb.button_index == MOUSE_BUTTON_RIGHT:
+				set_debug_spawn(-1)
+			return
 		if debug_spawn_role >= 0 and mb.pressed:
 			get_viewport().set_input_as_handled()
 			if mb.button_index == MOUSE_BUTTON_LEFT and _hover_valid:
@@ -1632,6 +1705,7 @@ func save_game() -> void:
 		"maintenance": maintenance.to_dict(),
 		"treat_dclass": treat_dclass,
 		"dclass_request": {"pending": dclass_pending, "eta": dclass_eta},
+		"founded": founded,
 	}
 	var err := GameState.write_save(GameState.slot_path(site_name), data)
 	if err != OK:
@@ -1704,13 +1778,13 @@ func _advance_clock(sim_delta: float) -> void:
 		dclass_eta -= sim_delta
 		if dclass_eta <= 0.0:
 			deliver_dclass()
-	var before := int(day_time * 24.0 * 6.0)
+	var before := int(day_time * 24.0 * 60.0)
 	day_time += sim_delta / Defs.DAY_SECONDS
 	if day_time >= 1.0:
 		day_time -= 1.0
 		end_of_day()
 		day += 1
-	if int(day_time * 24.0 * 6.0) != before:
+	if int(day_time * 24.0 * 60.0) != before:
 		_update_clock_display()
 
 
@@ -1738,7 +1812,19 @@ func _update_clock_display() -> void:
 	if hud == null:
 		return
 	var mins := int(day_time * 24.0 * 60.0)
-	hud.set_clock(day, mins / 60, mins % 60)
+	hud.set_clock(day, mins / 60, mins % 60, date_string())
+
+
+const WEEKDAYS := ["SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT"]
+const MONTHS := ["JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"]
+
+
+## Calendar date of the current game day, e.g. "THU 03 DEC 2026".
+func date_string() -> String:
+	if founded == 0:
+		founded = int(Time.get_unix_time_from_system()) / 86400 * 86400
+	var d := Time.get_datetime_dict_from_unix_time(founded + (day - 1) * 86400)
+	return "%s %02d %s %d" % [WEEKDAYS[int(d["weekday"])], int(d["day"]), MONTHS[int(d["month"]) - 1], int(d["year"])]
 
 
 ## Rooms without issues, over all levels.

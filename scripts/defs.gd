@@ -364,7 +364,7 @@ const DAILY_GRANT := 1500
 const GRANT_PER_ROOM := 120          ## per operational room
 const GRANT_PER_DOCUMENTED := 900    ## per fully documented anomaly
 const GRANT_PER_HELD := 250          ## per anomaly held on site
-const SIM_SPEEDS := [0.0, 1.0, 2.0, 4.0]
+const SIM_SPEEDS := [0.0, 1.0, 2.0, 3.0, 4.0]
 
 const ROLE_ORDER := [Role.DCLASS, Role.RESEARCHER, Role.GUARD, Role.ENGINEER, Role.DOCTOR, Role.JANITOR]
 const PERSON_VARIANTS := 4

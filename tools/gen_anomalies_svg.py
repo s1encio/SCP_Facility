@@ -1236,7 +1236,10 @@ def scp173_v5():
     crack(s, [(100, 104), (103, 118), (99, 130)], 1.4)
     crack(s, [(120, 120), (123, 132)], 1.1)
     # paint drip on the torso
-    s.add('<path d="M80,104 Q82,124 79,150" stroke="#4e8a3a" stroke-width="2.6" fill="none" opacity="0.75"/>')
+    s.add('<path d="M80,104 Q82,124 79,150" stroke="#4e8a3a" stroke-width="7" fill="none" opacity="0.2" filter="url(#fSoft)"/>'
+          '<path d="M80,104 Q82,124 79,150" stroke="#4e8a3a" stroke-width="2.4" fill="none" opacity="0.65" filter="url(#aRough)"/>')
+    for x in (75, 117):
+        s.add('<path d="M%d,110 Q%d,132 %d,152" stroke="#2e2a24" stroke-width="5" fill="none" opacity="0.3" filter="url(#fSoft)"/>' % (x, x, x))
     # neck and sculpted head
     s.add('<g filter="url(#aRough)"><path d="M88,99 L87,88 L105,88 L104,99 Z" fill="#9e998e" stroke="%s" stroke-width="%.1f"/></g>' % (INK, OL))
     hd = "M70,58 Q70,30 96,28 Q122,30 122,58 Q122,80 108,90 Q96,96 84,90 Q70,80 70,58 Z"
@@ -1251,10 +1254,19 @@ def scp173_v5():
           % (hc, grit(0, 0.35), specks(rng, 30, 70, 122, 28, 94, ["#8a867c", "#cfcabe"], 0.6, 1.6, 0.7), hd))
     s.add('<path d="%s" fill="none" stroke="%s" stroke-width="%.1f" stroke-linejoin="round"/></g>' % (hd, INK, OL))
     # crude painted face
-    for hp in ("M78,58 q6,-6 12,-2 q2,8 -6,10 q-7,-1 -6,-8 Z", "M102,56 q8,-4 12,2 q-2,8 -9,8 q-5,-3 -3,-10 Z"):
-        s.add('<path d="%s" fill="#121110"/>' % hp)
-    s.add('<path d="M86,77 Q96,82 106,76" stroke="#7a2a1a" stroke-width="2.4" fill="none" opacity="0.8"/>')
-    s.add('<path d="M112,36 Q116,52 112,72" stroke="#4e8a3a" stroke-width="2.6" fill="none" opacity="0.8"/>')
+    # spray-painted eyes: soft overspray halo, dense core, runs dripping down
+    for hp, dx in (("M78,58 q6,-6 12,-2 q2,8 -6,10 q-7,-1 -6,-8 Z", 84), ("M102,56 q8,-4 12,2 q-2,8 -9,8 q-5,-3 -3,-10 Z", 108)):
+        s.add('<path d="%s" fill="#121110" opacity="0.45" filter="url(#fSoft)" transform="translate(0,0.5)"/>' % hp)
+        s.add('<path d="%s" fill="#161412" opacity="0.92" filter="url(#aRough)"/>' % hp)
+        s.add('<path d="M%.1f,65 q-0.8,5 0.3,9" stroke="#161412" stroke-width="1.3" fill="none" opacity="0.7"/>' % dx)
+    # sprayed red mouth smear, faded and broken up
+    s.add('<path d="M86,78 Q96,82 106,77" stroke="#6e2618" stroke-width="5" fill="none" opacity="0.28" filter="url(#fSoft)"/>')
+    s.add('<path d="M87,78 Q96,81.5 105,77" stroke="#7a2a1a" stroke-width="1.8" fill="none" opacity="0.55" filter="url(#aRough)"/>')
+    s.add('<path d="M112,36 Q116,52 112,72" stroke="#4e8a3a" stroke-width="7" fill="none" opacity="0.22" filter="url(#fSoft)"/>'
+          '<path d="M112,36 Q116,52 112,72" stroke="#4e8a3a" stroke-width="2.4" fill="none" opacity="0.7" filter="url(#aRough)"/>')
+    # dirt in the recesses: under the brow, around the neck, along the arms
+    s.add('<path d="M76,52 Q96,46 116,52" stroke="#3a362e" stroke-width="5" fill="none" opacity="0.25" filter="url(#fSoft)"/>')
+    s.add('<path d="M86,96 Q96,100 106,96" stroke="#3a362e" stroke-width="6" fill="none" opacity="0.35" filter="url(#fSoft)"/>')
     crack(s, [(78, 36), (84, 44), (81, 50)], 1.2)
     return s
 
@@ -1294,16 +1306,16 @@ def scp106_v6():
     def outfit(s, view, stage):
         if stage == "base":
             runs = "".join('<path d="M%.1f,%.1f q-3.6,%.1f 0,%.1f q3.6,-%.1f 0,-%.1f Z" fill="#040303"/>'
-                           '<path d="M%.1f,%.1f l0,%.1f" stroke="#c8d0dc" stroke-width="1" opacity="0.5"/>'
+                           '<path d="M%.1f,%.1f l0,%.1f" stroke="#c8d0dc" stroke-width="2" opacity="0.18" filter="url(#fSoft2)"/>'
                            % (x, y, h * 0.6, h, h * 0.4, h, x - 1.2, y + 3, h * 0.7)
                            for x, y, h in ((72, 74, 60), (86, 90, 70), (106, 80, 64), (120, 100, 60), (97, 118, 50), (62, 120, 46)))
-            patches = "".join('<path d="M%.1f,%.1f q7,-5 13,1 q-1,8 -9,8 q-6,-2 -4,-9 Z" fill="#2c2422" opacity="0.75"/>'
+            patches = "".join('<path d="M%.1f,%.1f q7,-5 13,1 q-1,8 -9,8 q-6,-2 -4,-9 Z" fill="#2c2422" opacity="0.75" filter="url(#fSoft2)"/>'
                               '<path d="M%.1f,%.1f q7,-5 13,1" stroke="#4a403a" stroke-width="0.8" fill="none" opacity="0.6"/>'
                               % (x, y, x, y) for x, y in ((66, 140), (118, 150), (100, 104), (80, 120)))
             under = [grit(0, 0.4), blotches(rng, 10, 56, 136, 70, 182, "#120e0c", 6, 12, 0.6),
                      specks(rng, 50, 52, 140, 66, 182, ["#0a0808", "#4a403a"], 0.6, 1.6, 0.7), patches, runs,
                      '<path d="M68,82 Q60,130 66,176" stroke="#e8eef8" stroke-width="3" fill="none" opacity="0.2"/>',
-                     '<path d="M74,90 Q70,120 72,150" stroke="#ffffff" stroke-width="1.1" fill="none" opacity="0.45"/>']
+                     '<path d="M74,90 Q70,120 72,150" stroke="#ffffff" stroke-width="3" fill="none" opacity="0.18" filter="url(#fSoft2)"/>']
             d, cid = body(s, view, "#110e0d", 1.0, None, under=under)
             outfit.d = d
             return d
@@ -1371,15 +1383,17 @@ def scp096_v6():
 
     def outfit(s, view, stage):
         if stage == "base":
-            ribs = "".join('<path d="M%.1f,%.1f Q%.1f,%.1f %.1f,%.1f" stroke="%s" stroke-width="2.6" fill="none" opacity="0.85"/>'
-                           '<path d="M%.1f,%.1f Q%.1f,%.1f %.1f,%.1f" stroke="#fff" stroke-width="1.2" fill="none" opacity="0.6"/>'
-                           '<path d="M%.1f,%.1f Q%.1f,%.1f %.1f,%.1f" stroke="%s" stroke-width="2.6" fill="none" opacity="0.85"/>'
+            ribs = "".join('<path d="M%.1f,%.1f Q%.1f,%.1f %.1f,%.1f" stroke="%s" stroke-width="3.6" fill="none" opacity="0.85" filter="url(#fSoft2)"/>'
+                           '<path d="M%.1f,%.1f Q%.1f,%.1f %.1f,%.1f" stroke="#fff" stroke-width="2" fill="none" opacity="0.55" filter="url(#fSoft2)"/>'
+                           '<path d="M%.1f,%.1f Q%.1f,%.1f %.1f,%.1f" stroke="%s" stroke-width="3.6" fill="none" opacity="0.85" filter="url(#fSoft2)"/>'
                            % (94 - w, y, 94 - w * 0.5, y - 5, 94, y + 2, bone, 94 - w, y - 2.4, 94 - w * 0.5, y - 7.4, 94, y - 0.4,
                               98 + w, y, 98 + w * 0.5, y - 5, 98, y + 2, bone)
                            for y, w in ((96, 18), (108, 19), (120, 19), (132, 17)))
-            under = [grit(0, 0.16), ribs,
-                     '<path d="M70,74 Q84,80 94,78 M122,74 Q108,80 98,78" stroke="%s" stroke-width="3.4" fill="none"/>' % bone,
-                     '<path d="M96,80 L96,132" stroke="%s" stroke-width="2.4" opacity="0.6"/>' % bone,
+            under = [grit(0, 0.16),
+                     '<ellipse cx="96" cy="112" rx="26" ry="30" fill="#8a7e70" opacity="0.18" filter="url(#fSoft)"/>', ribs,
+                     '<path d="M70,76 Q84,82 94,80 M122,76 Q108,82 98,80" stroke="%s" stroke-width="5" fill="none" opacity="0.6" filter="url(#fSoft2)"/>' % bone
+                     + '<path d="M70,73 Q84,79 94,77 M122,73 Q108,79 98,77" stroke="#fff" stroke-width="2" fill="none" opacity="0.45" filter="url(#fSoft2)"/>',
+                     '<path d="M96,80 L96,132" stroke="%s" stroke-width="4" opacity="0.4" filter="url(#fSoft2)"/>' % bone,
                      '<path d="M82,146 Q96,156 110,146" stroke="%s" stroke-width="2" fill="none" opacity="0.6"/>' % bone,
                      '<path d="M78,150 Q76,168 80,184 M114,150 Q116,168 112,184" stroke="%s" stroke-width="2" fill="none" opacity="0.5"/>' % bone,
                      '<ellipse cx="88" cy="108" rx="10" ry="16" fill="url(#aVein)"/>',
@@ -1524,14 +1538,59 @@ ITEMS = {"173": scp173_v5, "106": scp106_v6, "096": scp096_v6, "049": scp049_v6,
          "529": scp529, "unknown": unknown, "914": scp914}
 
 
+# Realism pass for anomaly sprites: thinner outlines than the staff (less cartoony), keep the
+# fine stitching/seam details the CLEAN people style strips, then a raster pass that adds
+# film grain, local contrast and slightly muted colour.
+OUTLINE_K = 0.66
+
+
+def _thin_outlines(svg):
+    import re
+
+    def fix(m):
+        tag = m.group(0)
+        if 'stroke="%s"' % INK not in tag:
+            return tag
+        return re.sub(r'stroke-width="([0-9.]+)"',
+                      lambda w: 'stroke-width="%.2f"' % (float(w.group(1)) * (OUTLINE_K if float(w.group(1)) >= 1.8 else 1.0)), tag)
+    return re.sub(r"<[^<>]*>", fix, svg)
+
+
+def _realism(path):
+    import numpy as np
+    from PIL import Image, ImageFilter, ImageEnhance
+    im = Image.open(path).convert("RGBA")
+    a = np.asarray(im).astype(np.float32)
+    rgb, alpha = a[..., :3], a[..., 3:4]
+    rng = np.random.default_rng(914)
+    h, w = alpha.shape[:2]
+    # two scales of grain: fine pores/dust and a soft blotchy variation
+    fine = rng.normal(0, 1, (h, w)).astype(np.float32)
+    coarse = np.asarray(Image.fromarray(((rng.normal(0, 1, (h // 6 + 1, w // 6 + 1)) * 40 + 128).clip(0, 255)).astype(np.uint8))
+                        .resize((w, h), Image.BICUBIC)).astype(np.float32) / 40.0 - 3.2
+    lum = rgb.mean(axis=2, keepdims=True) / 255.0
+    amp = (0.35 + 0.65 * (1 - np.abs(lum - 0.5) * 2))          # more grain in the mid-tones
+    rgb = rgb * (1 + (fine[..., None] * 0.026 + coarse[..., None] * 0.03) * amp)
+    out = Image.fromarray(np.concatenate([rgb.clip(0, 255), alpha], axis=2).astype(np.uint8), "RGBA")
+    col = out.convert("RGB")
+    col = col.filter(ImageFilter.UnsharpMask(radius=1.6, percent=70, threshold=1))
+    col = ImageEnhance.Color(col).enhance(0.86)
+    col = ImageEnhance.Contrast(col).enhance(1.07)
+    col.putalpha(out.getchannel("A"))
+    col.save(path)
+
+
 def render(s, path, size):
+    s.parts = [p_.replace("stroke-dasharray", "stroke-DASHKEEP") for p_ in s.parts]
     svg = s.svg().replace('viewBox="0 0 192 192" width="192" height="192"',
                           'viewBox="0 0 %d %d" width="%d" height="%d"' % (size, size, size, size))
+    svg = _thin_outlines(svg.replace("stroke-DASHKEEP", "stroke-dasharray"))
     with tempfile.NamedTemporaryFile("w", suffix=".svg", delete=False) as fh:
         fh.write(svg)
         tmp = fh.name
     subprocess.run(["rsvg-convert", tmp, "-w", str(size), "-h", str(size), "-o", path], check=True)
     os.unlink(tmp)
+    _realism(path)
 
 
 if __name__ == "__main__":

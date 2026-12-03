@@ -1207,6 +1207,39 @@ func _modules() -> void:
 	while g.request_dclass() > 0:
 		g._advance_clock(g.DCLASS_DELIVERY + 1.0)
 	check(g.staff.count(Defs.Role.DCLASS) == dcap and g.request_dclass() == 0, "can't exceed D-Class beds")
+	print("Debug spawning:")
+	var dp: Person = g.staff.random_of(Defs.Role.DCLASS)
+	var dcell := Vector2i(floori(dp.pos.x), floori(dp.pos.y))
+	var i173 := -1
+	var i914 := -1
+	for ai in Research.ANOMALIES.size():
+		if Research.ANOMALIES[ai]["id"] == "173":
+			i173 = ai
+		if Research.ANOMALIES[ai]["id"] == "914":
+			i914 = ai
+	var serr: String = g.containment.debug_spawn(i173, true, dp.level, dcell)
+	var e173: Dictionary = {}
+	for ce: Dictionary in g.containment.entities:
+		if not ce.is_empty() and ce["id"] == "173":
+			e173 = ce
+	check(serr == "" and not e173.is_empty() and e173["state"] == "breach" and int(e173["level"]) == dp.level
+		and e173["pos"].distance_to(Vector2(dcell) + Vector2(0.5, 0.5)) < 0.01, "debug: SCP-173 released where clicked (%s)" % serr)
+	check(g.containment.debug_spawn(i914, true, dp.level, dcell) != "", "debug: a safe SCP can't be released loose")
+	var nsq: int = g.mtf.squads.size()
+	var placed: int = g.mtf.debug_squad("e9", dp.level, dcell)
+	var sq: Dictionary = g.mtf.squads.back()
+	check(placed > 0 and g.mtf.squads.size() == nsq + 1 and sq["unit"] == "e9", "debug: Epsilon-9 squad placed (%d)" % placed)
+	g.mtf._update(sq, 0.1)
+	check(sq["stage"] in ["hunting", "subduing"] and int(sq["slot"]) == int(e173["slot"]), "debug squad goes after the breach (%s %s %s %s)" % [sq["stage"], sq["slot"], e173["slot"], e173["state"]])
+	g.containment.recontain(int(e173["slot"]), false)
+	g.mtf.clear()
+	print("Clock:")
+	check(Defs.SIM_SPEEDS == [0.0, 1.0, 2.0, 3.0, 4.0], "speeds pause, 1x, 2x, 3x, 4x")
+	g.founded = Time.get_unix_time_from_datetime_string("2026-12-03T00:00:00")
+	g.day = 1
+	check(g.date_string() == "THU 03 DEC 2026", "date on day 1: %s" % g.date_string())
+	g.day = 30
+	check(g.date_string() == "FRI 01 JAN 2027", "date rolls over months and years: %s" % g.date_string())
 	# Power: a Generator Room's stub cabled to a Lab's stub powers the lab
 	g.set_level(0)
 	var base := Vector2i(20, 20)

@@ -51,6 +51,10 @@ var _breach_banner: Label
 var _breach_edge: ColorRect
 var _breach_t := 0.0
 var _day_label: Label
+var _date_label: Label
+const LCD := Color(0.55, 1.0, 0.62)
+const LCD_DIM := Color(0.42, 0.75, 0.48)
+const LCD_NIGHT := Color(1.0, 0.45, 0.35)
 ## Build preview card (bottom right): live picture + stats of the hovered/selected option
 var _card: PanelContainer
 var _card_title: Label
@@ -260,24 +264,39 @@ func _build_top_bar() -> void:
 	fr.add_child(UiStyle.label("FUNDS", 12, DIM, UiStyle.FONT_TYPE))
 	_money_label = UiStyle.label("", 18, WHITE, UiStyle.FONT_TYPE_BOLD)
 	fr.add_child(_money_label)
-	var sep := ColorRect.new()
-	sep.color = BOX_LINE
-	sep.custom_minimum_size = Vector2(1, 18)
-	sep.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	fr.add_child(sep)
-	_day_label = UiStyle.label("DAY 1", 14, WHITE, UiStyle.FONT_TYPE_BOLD)
-	fr.add_child(_day_label)
-	_clock = UiStyle.label("06:00", 14, DIM, UiStyle.FONT_TYPE)
-	fr.add_child(_clock)
 	row.add_child(funds)
+
+	# Digital site watch: time of day, date and day count on an LCD face
+	var watch := PanelContainer.new()
+	var wbox := UiStyle.box(Color(0.03, 0.06, 0.045, 0.95), Color(0.3, 0.42, 0.34, 0.9), 2, 6)
+	wbox.content_margin_top = 2
+	wbox.content_margin_bottom = 2
+	watch.add_theme_stylebox_override("panel", wbox)
+	watch.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	watch.mouse_filter = Control.MOUSE_FILTER_PASS
+	watch.tooltip_text = "SITE TIME. Night shift runs 22:00 to 06:00."
+	var wr := HBoxContainer.new()
+	wr.add_theme_constant_override("separation", 10)
+	watch.add_child(wr)
+	_clock = UiStyle.label("06:00", 26, LCD, UiStyle.FONT_MONO)
+	wr.add_child(_clock)
+	var wv := VBoxContainer.new()
+	wv.add_theme_constant_override("separation", -3)
+	wv.alignment = BoxContainer.ALIGNMENT_CENTER
+	wr.add_child(wv)
+	_date_label = UiStyle.label("MON 01 JAN 2026", 12, LCD_DIM, UiStyle.FONT_MONO)
+	wv.add_child(_date_label)
+	_day_label = UiStyle.label("DAY 1", 12, LCD_DIM, UiStyle.FONT_MONO)
+	wv.add_child(_day_label)
+	row.add_child(watch)
 
 	# Simulation speed: pause / normal / fast / fastest
 	var speeds := HBoxContainer.new()
 	speeds.add_theme_constant_override("separation", 2)
 	speeds.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 	var sgroup := ButtonGroup.new()
-	var glyphs := ["II", ">", ">>", ">>>"]
-	var tips := ["Pause  [Space]", "Normal speed  [-]", "Fast  [+]", "Fastest  [+]"]
+	var glyphs := ["II", "1x", "2x", "3x", "4x"]
+	var tips := ["Pause  [Space]", "Normal speed  [-]", "Double speed  [+/-]", "Triple speed  [+/-]", "Quadruple speed  [+]"]
 	for i in glyphs.size():
 		var sb := Button.new()
 		sb.text = glyphs[i]
@@ -710,12 +729,15 @@ func preview_visible() -> bool:
 	return _card != null and _card.visible
 
 
-## Game clock: day number and time of day.
-func set_clock(day: int, hour: int, minute: int) -> void:
+## Game clock: day number, time of day and the calendar date ("THU 03 DEC 2026").
+func set_clock(day: int, hour: int, minute: int, date: String = "") -> void:
 	_day_label.text = "DAY %d" % day
 	_clock.text = "%02d:%02d" % [hour, minute]
-	# Night shift: the clock turns red between 22:00 and 06:00
-	_clock.add_theme_color_override("font_color", DANGER_DIM if hour >= 22 or hour < 6 else DIM)
+	if date != "":
+		_date_label.text = date
+	# Night shift: the watch face turns red between 22:00 and 06:00
+	var night := hour >= 22 or hour < 6
+	_clock.add_theme_color_override("font_color", LCD_NIGHT if night else LCD)
 
 
 ## index into Defs.SIM_SPEEDS (0 = paused).
