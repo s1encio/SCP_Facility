@@ -935,7 +935,266 @@ def scp049_v3():
     return s
 
 
-ITEMS = {"173": scp173_v3, "106": scp106_v3, "096": scp096_v3, "049": scp049_v3, "131": scp131, "999": scp999, "500": scp500,
+# ---------------------------------------------------------------- SCPs v4: more realistic detail
+MAT4 = (
+    '<radialGradient id="aVein" cx="0.5" cy="0.5" r="0.5"><stop offset="0" stop-color="#7a8aa8" stop-opacity="0.5"/>'
+    '<stop offset="1" stop-color="#7a8aa8" stop-opacity="0"/></radialGradient>'
+    + '<filter id="aRough" x="-5%" y="-5%" width="110%" height="110%"><feTurbulence type="fractalNoise" baseFrequency="0.09" '
+      'numOctaves="2" seed="7"/><feDisplacementMap in="SourceGraphic" scale="3.2" xChannelSelector="R" yChannelSelector="G"/></filter>'
+    + '<filter id="aGrit" x="0" y="0" width="1" height="1"><feTurbulence type="fractalNoise" baseFrequency="0.7" numOctaves="2" seed="3" result="n"/>'
+      '<feColorMatrix in="n" type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 -1.6 1.05" result="m"/>'
+      '<feComposite in="m" in2="SourceGraphic" operator="in"/></filter>'
+)
+
+
+def grit(cid, op=0.25):
+    """Fine dark grain over a clipped area (dust, pores, cast concrete)."""
+    return '<rect x="0" y="0" width="192" height="192" fill="#000" opacity="%.2f" filter="url(#aGrit)"/>' % op
+
+
+def fold(x0, y0, x1, y1, x2, y2, dark="#000", lite="#ffffff", w=5, o=0.5):
+    """A cloth fold: soft dark crease with a light ridge beside it."""
+    return ('<path d="M%.1f,%.1f Q%.1f,%.1f %.1f,%.1f" stroke="%s" stroke-width="%.1f" fill="none" opacity="%.2f" filter="url(#fSoft2)"/>'
+            '<path d="M%.1f,%.1f Q%.1f,%.1f %.1f,%.1f" stroke="%s" stroke-width="%.1f" fill="none" opacity="%.2f" filter="url(#fSoft2)"/>'
+            % (x0, y0, x1, y1, x2, y2, dark, w, o, x0 - 3, y0, x1 - 3, y1, x2 - 3, y2, lite, w * 0.45, o * 0.45))
+
+
+def scp173_v4():
+    # Rough-cast concrete statue: uneven surface, exposed aggregate, a rebar cage showing
+    # where chunks broke off, rusty bleed-through, old spray paint with overspray, grime.
+    s = new_s()
+    s.defs.append(MAT4)
+    rng = random.Random(1731)
+    floor_shadow(s, 46, op=0.3)
+    s.add('<ellipse cx="96" cy="%.1f" rx="44" ry="7" fill="#6e6a62" opacity="0.5" filter="url(#fSoft2)"/>' % (G + 1))    # dust
+    for x, w, h in ((56, 7, 5), (68, 4, 3), (116, 5, 4), (126, 8, 5), (86, 3, 2)):
+        s.add('<path d="M%.1f,%.1f l%.1f,-%.1f l%.1f,1 l1,%.1f Z" fill="#a19c92" stroke="%s" stroke-width="1.1"/>' % (x, G + 1, w * 0.4, h, w * 0.6, h, INK))
+    body = "M66,%.1f L61,144 L66,112 L76,100 L88,95 L106,95 L118,101 L127,114 L132,146 L126,%.1f Q96,%.1f 66,%.1f Z" % (G - 1, G - 1, G + 4, G - 1)
+    detail = (grit(0, 0.35)
+              + specks(rng, 70, 60, 132, 96, 178, ["#8a867c", "#c9c4b8", "#77736a"], 0.8, 2.2, 0.7)
+              + blotches(rng, 5, 62, 130, 140, 178, "#5e5a50", 8, 14, 0.45)                             # damp/grime low down
+              + '<path d="M86,96 L84,178" stroke="#000" stroke-width="1" opacity="0.25"/>'              # cast seam
+              # broken-off patch with the rebar cage behind it
+              + '<path d="M102,126 L118,122 L122,136 L112,146 L100,140 Z" fill="#5a564e"/>'
+              + '<path d="M104,128 L120,128 M103,136 L119,136 M108,124 L108,144 M115,123 L116,142" stroke="#7a4220" stroke-width="2.2"/>'
+              + '<path d="M104,127 L120,127 M103,135 L119,135" stroke="#c07a3c" stroke-width="0.8" opacity="0.8"/>'
+              # rust bleed and paint
+              + '<path d="M112,146 Q113,160 110,176" stroke="#8a4a22" stroke-width="3" fill="none" opacity="0.55" filter="url(#fSoft2)"/>'
+              + '<path d="M78,112 Q80,140 77,176" stroke="#4e8a3a" stroke-width="7" fill="none" opacity="0.25" filter="url(#fSoft)"/>'
+              + '<path d="M78,112 Q80,140 77,176" stroke="#4e8a3a" stroke-width="3" fill="none" opacity="0.8"/>'
+              + '<path d="M80,150 L80,164 M76,128 L75,140" stroke="#4e8a3a" stroke-width="1.6" opacity="0.7"/>')
+    s.add('<g filter="url(#aRough)">')
+    body_lit(s, body, "#aaa499", detail)
+    s.add('</g>')
+    crack(s, [(92, 104), (96, 120), (91, 134), (95, 152), (91, 170)], 1.8)
+    crack(s, [(70, 120), (76, 128)], 1.2)
+    # neck and head, rough-cast
+    s.add('<g filter="url(#aRough)"><path d="M84,98 L83,88 L109,88 L108,98 Z" fill="#a39e93" stroke="%s" stroke-width="%.1f"/></g>' % (INK, OL))
+    hd = "M62,66 Q58,40 82,32 Q104,26 122,40 Q134,58 126,80 Q116,98 94,98 Q70,96 62,66 Z"
+    s.add('<g filter="url(#aRough)"><path d="%s" fill="#b0aaa0"/>' % hd)
+    hc = s.clip(hd)
+    s.add('<g clip-path="url(#%s)">%s%s<path d="%s" fill="url(#gSphere)"/>'
+          '<path d="M128,60 A36,36 0 0 1 96,98" fill="none" stroke="#a9c2ff" stroke-width="5" opacity="0.3" filter="url(#fRim)"/></g>'
+          % (hc, grit(0, 0.35), specks(rng, 40, 60, 130, 28, 98, ["#8a867c", "#c9c4b8"], 0.8, 1.8, 0.7), hd))
+    s.add('<path d="%s" fill="none" stroke="%s" stroke-width="%.1f" stroke-linejoin="round"/></g>' % (hd, INK, OL))
+    for hp in ("M77,60 q6,-7 14,-3 q3,10 -7,13 q-8,-2 -7,-10 Z", "M102,62 q9,-6 14,1 q-2,9 -11,9 q-6,-3 -3,-10 Z"):
+        s.add('<path d="%s" fill="#0f0e0c"/><path d="%s" fill="none" stroke="#e6e1d6" stroke-width="1" opacity="0.55" transform="translate(0.8,1)"/>' % (hp, hp))
+    s.add('<path d="M117,44 Q121,62 116,82" stroke="#4e8a3a" stroke-width="6" fill="none" opacity="0.25" filter="url(#fSoft)"/>'
+          '<path d="M117,44 Q121,62 116,82" stroke="#4e8a3a" stroke-width="2.6" fill="none" opacity="0.8"/>')
+    s.add('<path d="M84,80 q4,2 8,0" stroke="#8a4a22" stroke-width="1.8" fill="none" opacity="0.6"/>')
+    crack(s, [(74, 40), (81, 48), (78, 56)], 1.3)
+    return s
+
+
+def scp106_v4():
+    # A decaying old man: wrinkled, mottled grey-brown skin coming away in places, wet black
+    # corrosion oozing from him in glossy runs, a corroded floor and a deep tar puddle.
+    s = new_s()
+    s.defs.append(MAT4)
+    rng = random.Random(1061)
+    # corroded floor: rust halo, pitting, the puddle with depth and reflections
+    s.add('<ellipse cx="98" cy="%.1f" rx="80" ry="18" fill="#6a4a28" opacity="0.5" filter="url(#fSoft2)"/>' % (G + 2))
+    s.add(specks(rng, 40, 26, 170, G - 10, G + 14, ["#3a2a1a", "#7a5a34"], 0.6, 1.6, 0.6))
+    pool = ("M24,%.1f Q36,%.1f 70,%.1f Q96,%.1f 130,%.1f Q166,%.1f 170,%.1f Q162,%.1f 122,%.1f Q90,%.1f 58,%.1f Q28,%.1f 24,%.1f Z"
+            % (G, G - 11, G - 10, G - 13, G - 10, G - 9, G + 1, G + 12, G + 13, G + 15, G + 13, G + 10, G))
+    s.add('<path d="%s" fill="#070605" stroke="#1a1410" stroke-width="2"/>' % pool)
+    pc = s.clip(pool)
+    s.add('<g clip-path="url(#%s)"><ellipse cx="60" cy="%.1f" rx="26" ry="3.2" fill="#9aa0aa" opacity="0.5"/>'
+          '<ellipse cx="54" cy="%.1f" rx="8" ry="1.4" fill="#ffffff" opacity="0.6"/>'
+          '<ellipse cx="136" cy="%.1f" rx="16" ry="2.2" fill="#9aa0aa" opacity="0.35"/>'
+          '<ellipse cx="98" cy="%.1f" rx="60" ry="10" fill="none" stroke="#2a2420" stroke-width="1.2"/>'
+          '<circle cx="74" cy="%.1f" r="2.6" fill="none" stroke="#3a3430" stroke-width="0.8"/><circle cx="124" cy="%.1f" r="2" fill="none" stroke="#3a3430" stroke-width="0.8"/></g>'
+          % (pc, G - 6, G - 7, G + 6, G + 3, G + 7, G + 2))
+    body = ("M54,%.1f Q50,140 64,116 Q80,98 100,100 Q124,102 136,122 Q146,146 140,%.1f "
+            "Q134,%.1f 128,%.1f Q122,%.1f 114,%.1f Q106,%.1f 98,%.1f Q88,%.1f 80,%.1f Q70,%.1f 62,%.1f Q58,%.1f 54,%.1f Z"
+            % (G - 2, G - 2, G + 4, G - 1, G + 5, G - 1, G + 6, G - 2, G + 5, G - 1, G + 4, G - 2, G + 3, G - 2))
+    runs = "".join('<path d="M%.1f,%.1f q-3.4,%.1f 0,%.1f q3.4,-%.1f 0,-%.1f Z" fill="#060505"/>'
+                   '<path d="M%.1f,%.1f l0,%.1f" stroke="#c8d0dc" stroke-width="0.9" opacity="0.6"/>' % (
+                       x, y, h * 0.6, h, h * 0.4, h, x - 1, y + 2, h * 0.7) for x, y, h in ((70, 112, 44), (86, 106, 54), (108, 104, 46), (124, 118, 44), (98, 130, 34)))
+    skin_patches = "".join('<path d="M%.1f,%.1f q6,-4 11,1 q-1,7 -8,7 q-5,-2 -3,-8 Z" fill="#6e6258" opacity="0.85"/>' % (x, y)
+                           for x, y in ((64, 132), (120, 140), (100, 120)))
+    body_lit(s, body, "#241f1c", grit(0, 0.3) + blotches(rng, 8, 60, 136, 104, 176, "#4e4036", 5, 9, 0.55) + skin_patches + runs
+             + '<path d="M66,118 Q60,150 68,176" stroke="#e8eef8" stroke-width="3" fill="none" opacity="0.3"/>'
+             + '<path d="M72,124 Q70,140 72,158" stroke="#ffffff" stroke-width="1" fill="none" opacity="0.55"/>')
+    # hands: wrinkled, knuckled, dripping
+    for x, sx in ((62, -1), (130, 1)):
+        s.add('<path d="M%.1f,147 a8.5,8 0 1,0 17,0 a8.5,8 0 1,0 -17,0" fill="#7a7066" stroke="%s" stroke-width="2.6"/>' % (x - 8.5, INK))
+        s.add('<path d="M%.1f,146 q4,-2 8,0" stroke="#4e443c" stroke-width="1" fill="none"/>' % (x - 4))
+        for k in range(4):
+            fx = x - 6 + k * 4
+            s.add('<path d="M%.1f,152 q%.1f,9 %.1f,17" stroke="%s" stroke-width="4.4" fill="none" stroke-linecap="round"/>'
+                  '<path d="M%.1f,152 q%.1f,9 %.1f,17" stroke="#857a70" stroke-width="2.4" fill="none" stroke-linecap="round"/>'
+                  % (fx, sx * 1.4, sx * 2 + k - 1.5, INK, fx, sx * 1.4, sx * 2 + k - 1.5))
+            s.circle(fx + sx * 0.8, 160, 0.9, "#4e443c", sw=0)
+        s.add('<path d="M%.1f,169 q-1.6,4 0,6 q1.6,-2 0,-6 Z" fill="#060505"/>' % x)
+    # head: sagging, wrinkled, mottled, bald with a few strands, sunken eyes leaking black
+    cx, cy, r = 98, 86, 32
+    extra = (grit(0, 0.3) + blotches(rng, 8, cx - 26, cx + 26, cy - 26, cy + 26, "#4e4036", 3, 6, 0.65)
+             + specks(rng, 30, cx - 28, cx + 28, cy - 28, cy + 28, ["#5a4e44", "#a89a8c"], 0.5, 1.2, 0.7)
+             + "".join('<path d="M%.1f,%.1f Q%.1f,%.1f %.1f,%.1f" stroke="#4e443c" stroke-width="1" fill="none" opacity="0.8"/>'
+                       % (cx - 16, cy - 18 + k * 4, cx, cy - 21 + k * 4, cx + 16, cy - 18 + k * 4) for k in range(3))   # forehead
+             + '<path d="M%.1f,%.1f Q%.1f,%.1f %.1f,%.1f M%.1f,%.1f Q%.1f,%.1f %.1f,%.1f" stroke="#4e443c" stroke-width="1.2" fill="none"/>'
+             % (cx - 22, cy + 6, cx - 18, cy + 16, cx - 12, cy + 22, cx + 22, cy + 6, cx + 18, cy + 16, cx + 12, cy + 22)
+             + '<path d="M%.1f,%.1f q4,14 -1,28 M%.1f,%.1f q-2,16 2,28" stroke="#060505" stroke-width="3.2" fill="none"/>' % (cx - 11, cy + 4, cx + 11, cy + 4)
+             + '<path d="M%.1f,%.1f q-6,-10 -2,-20 M%.1f,%.1f q8,-8 6,-20" stroke="#3a322c" stroke-width="0.8" fill="none"/>' % (cx - 20, cy - 20, cx + 14, cy - 22))
+    head_ball(s, cx, cy, r, "#80766c", extra)
+    for x in (cx - 11, cx + 11):
+        s.add('<ellipse cx="%.1f" cy="%.1f" rx="7" ry="6" fill="#0e0a08"/>' % (x, cy - 1))
+        s.add('<ellipse cx="%.1f" cy="%.1f" rx="7" ry="6" fill="none" stroke="#5a4e44" stroke-width="1"/>' % (x, cy - 2))
+        s.circle(x, cy - 1, 2.6, "#cfc8ac", sw=0)
+        s.circle(x, cy - 1, 1, "#3a2a20", sw=0)
+    s.add('<path d="M%.1f,%.1f Q%.1f,%.1f %.1f,%.1f Q%.1f,%.1f %.1f,%.1f Z" fill="#060505" stroke="#2a2420" stroke-width="1"/>'
+          % (cx - 15, cy + 12, cx, cy + 23, cx + 15, cy + 11, cx, cy + 16, cx - 15, cy + 12))
+    for x in range(-9, 11, 4):
+        s.add('<path d="M%.1f,%.1f L%.1f,%.1f" stroke="#8a7c5c" stroke-width="1.1"/>' % (cx + x, cy + 14, cx + x + 0.4, cy + 17))
+    s.add('<path d="M%.1f,%.1f q1,5 -1,8" stroke="#060505" stroke-width="2" fill="none"/>' % (cx + 4, cy + 19))
+    return s
+
+
+def scp096_v4():
+    # Emaciated and too tall: grey-white skin stretched over bone, clavicles, sternum and ribs,
+    # sinewy arms with knobbly joints, long fingers with knuckles and dirty nails.
+    s = new_s()
+    s.defs.append(MAT4)
+    floor_shadow(s, 32, op=0.3)
+    skin, bone, sh = "#e4ded2", "#a99d8e", "#8a7e70"
+    body = "M74,%.1f Q70,140 76,104 Q84,86 96,86 Q108,86 116,104 Q122,140 118,%.1f Q96,%.1f 74,%.1f Z" % (G - 1, G - 1, G + 4, G - 1)
+    ribs = "".join('<path d="M%.1f,%.1f Q%.1f,%.1f %.1f,%.1f" stroke="%s" stroke-width="2.6" fill="none" opacity="0.8"/>'
+                   '<path d="M%.1f,%.1f Q%.1f,%.1f %.1f,%.1f" stroke="#fff" stroke-width="1.2" fill="none" opacity="0.55"/>'
+                   % (94 - w, y, 94 - w * 0.5, y - 4, 94, y + 2, bone, 94 - w, y - 2.4, 94 - w * 0.5, y - 6.4, 94, y - 0.4)
+                   + '<path d="M%.1f,%.1f Q%.1f,%.1f %.1f,%.1f" stroke="%s" stroke-width="2.6" fill="none" opacity="0.8"/>' % (98 + w, y, 98 + w * 0.5, y - 4, 98, y + 2, bone)
+                   for y, w in ((110, 15), (119, 16), (128, 16), (137, 14)))
+    detail = (grit(0, 0.18) + ribs
+              + '<path d="M80,96 Q88,100 95,98 M112,96 Q104,100 97,98" stroke="%s" stroke-width="3" fill="none"/>' % bone      # clavicles
+              + '<path d="M96,100 L96,140" stroke="%s" stroke-width="2.4" opacity="0.6"/>' % bone                               # sternum
+              + '<path d="M84,146 Q96,154 108,146" stroke="%s" stroke-width="2" fill="none" opacity="0.6"/>' % bone            # belly
+              + '<path d="M80,150 Q78,166 82,178 M112,150 Q114,166 110,178" stroke="%s" stroke-width="2" fill="none" opacity="0.5"/>' % bone
+              + '<ellipse cx="90" cy="120" rx="10" ry="14" fill="url(#aVein)"/>'
+              + '<path d="M90,112 q-3,6 0,12 q2,4 0,8" stroke="#8a9ab8" stroke-width="0.8" fill="none" opacity="0.6"/>')
+    body_lit(s, body, skin, detail)
+    cx, cy, r = 96, 60, 27
+    head_ball(s, cx, cy, r, skin, grit(0, 0.15) + '<path d="M%.1f,%.1f q-4,-8 0,-16" stroke="#8a9ab8" stroke-width="0.8" fill="none" opacity="0.5"/>' % (cx + 18, cy - 4))
+    s.add('<ellipse cx="%.1f" cy="%.1f" rx="5.4" ry="3.6" fill="#1e0c0c"/><ellipse cx="%.1f" cy="%.1f" rx="3.4" ry="1.6" fill="#4a1a1a"/>' % (cx, cy + 19, cx, cy + 20))
+    for sx in (-1, 1):
+        arm = "M%.1f,96 Q%.1f,138 %.1f,150 Q%.1f,128 %.1f,%.1f" % (96 + sx * 16, 96 + sx * 34, 96 + sx * 30, 96 + sx * 24, 96 + sx * 12, cy + 12)
+        s.add('<path d="%s" stroke="%s" stroke-width="11" fill="none" stroke-linecap="round" stroke-linejoin="round"/>' % (arm, INK))
+        s.add('<path d="%s" stroke="%s" stroke-width="6.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/>' % (arm, skin))
+        s.add('<path d="%s" stroke="%s" stroke-width="2.4" fill="none" opacity="0.45" transform="translate(%.1f,1.2)"/>' % (arm, sh, sx * 1.8))   # shadow side
+        s.add('<path d="%s" stroke="#ffffff" stroke-width="1.2" fill="none" opacity="0.6" transform="translate(%.1f,-0.6)"/>' % (arm, -sx * 1.6))  # lit edge
+        s.add('<path d="M%.1f,%.1f L%.1f,%.1f" stroke="%s" stroke-width="0.9" opacity="0.7"/>' % (96 + sx * 22, 108, 96 + sx * 28, 136, bone))  # tendon
+        s.circle(96 + sx * 30, 149, 5, skin, sw=2.4)
+        s.add('<circle cx="%.1f" cy="%.1f" r="5" fill="url(#gSphere)"/>' % (96 + sx * 30, 149))
+        hx = cx + sx * 9
+        palm = "M%.1f,%.1f a10,12 0 1,0 20,0 a10,12 0 1,0 -20,0" % (hx - 10, cy + 2)
+        s.add('<path d="%s" fill="%s" stroke="%s" stroke-width="2.6" transform="rotate(%d %.1f %.1f)"/>' % (palm, skin, INK, sx * 10, hx, cy + 2))
+        s.add('<path d="%s" fill="url(#gSphere)" transform="rotate(%d %.1f %.1f)"/>' % (palm, sx * 10, hx, cy + 2))
+        s.add('<path d="M%.1f,%.1f q%.1f,4 %.1f,10" stroke="%s" stroke-width="1" fill="none" opacity="0.7"/>' % (hx - sx * 4, cy + 4, sx * 3, sx * 4, bone))
+        for k in range(4):
+            x0, x1 = hx + sx * (k * 3.4 - 5), hx + sx * (k * 3.4 - 6)
+            y1 = cy - 25 + k
+            s.add('<path d="M%.1f,%.1f L%.1f,%.1f" stroke="%s" stroke-width="4.8" stroke-linecap="round"/>'
+                  '<path d="M%.1f,%.1f L%.1f,%.1f" stroke="%s" stroke-width="2.6" stroke-linecap="round"/>'
+                  % (x0, cy - 8, x1, y1, INK, x0, cy - 8, x1, y1, skin))
+            s.circle(x0 + (x1 - x0) * 0.5, (cy - 8 + y1) / 2, 1.3, bone, sw=0)        # knuckle
+            s.add('<path d="M%.1f,%.1f l0,2" stroke="#7a6a58" stroke-width="2" stroke-linecap="round"/>' % (x1, y1))   # nail
+    return s
+
+
+def scp049_v4():
+    # A robed physician: heavy wool robe with real folds and a stitched hem, a leather belt and
+    # buckle, leather gloves, a worn doctor's bag; under a deep hood a pale leather beak mask
+    # with stitched seams, a head strap and brass-rimmed glass eyes.
+    s = new_s()
+    s.defs.append(MAT4)
+    floor_shadow(s, 50, op=0.3)
+    robe = "#2a262d"
+    body = "M50,%.1f Q52,140 70,110 Q82,98 96,98 Q110,98 122,110 Q140,140 142,%.1f Q96,%.1f 50,%.1f Z" % (G - 1, G - 1, G + 5, G - 1)
+    folds = (fold(74, 110, 66, 146, 62, 184, w=7) + fold(84, 112, 80, 150, 78, 184, w=4, o=0.4) + fold(96, 112, 96, 150, 95, 184, w=6)
+             + fold(110, 112, 114, 150, 116, 184, w=4, o=0.4) + fold(120, 110, 128, 146, 132, 184, w=7)
+             + '<path d="M52,%.1f Q96,%.1f 140,%.1f" stroke="#55505a" stroke-width="1" stroke-dasharray="2 2" fill="none" opacity="0.8"/>' % (G - 5, G + 1, G - 5))
+    body_lit(s, body, robe, grit(0, 0.2) + folds)
+    # belt with keeper and buckle
+    s.add('<path d="M62,138 Q96,143 130,138 L131,145 Q96,150 61,145 Z" fill="#4e3422" stroke="%s" stroke-width="1.4"/>' % INK)
+    s.add('<path d="M63,139.5 Q96,144.5 129,139.5" stroke="#8a6a4a" stroke-width="0.7" fill="none" opacity="0.8"/>')
+    s.add('<path d="%s" fill="url(#aBrass)" stroke="%s" stroke-width="1.2"/>' % (rr(90, 137, 102, 147.5, 1.6), INK))
+    s.add('<path d="%s" fill="#4e3422"/><path d="M96,138.5 L96,146" stroke="#c8a050" stroke-width="1.2"/>' % rr(92.5, 139.5, 99.5, 145, 0.6))
+    # bag: worn leather, flap, stitching, brass clasp and feet
+    s.add('<path d="M124,152 Q134,136 144,152" stroke="%s" stroke-width="4.4" fill="none"/><path d="M124,152 Q134,136 144,152" stroke="#6e4628" stroke-width="2.4" fill="none"/>' % INK)
+    bag = rr(116, 152, 152, 176, 4)
+    s.add('<path d="%s" fill="#6e4628"/>' % bag)
+    bc = s.clip(bag)
+    s.add('<g clip-path="url(#%s)">%s<path d="%s" fill="url(#gItem)"/>'
+          '<path d="M116,152 L152,152 L150,164 Q134,167 118,164 Z" fill="#7a5030"/>'
+          '<path d="M118,163 Q134,166 150,163" stroke="#3a2414" stroke-width="1.2" fill="none"/>'
+          '<path d="M119,160.5 Q134,163.5 149,160.5 M118,155 L150,155" stroke="#d0a878" stroke-width="0.6" stroke-dasharray="1.4 1.4" fill="none"/>'
+          '<ellipse cx="124" cy="170" rx="5" ry="2" fill="#4a2e18" opacity="0.7"/></g>' % (bc, grit(0, 0.25), bag))
+    s.add('<path d="%s" fill="none" stroke="%s" stroke-width="2"/>' % (bag, INK))
+    s.add('<path d="%s" fill="url(#aBrass)" stroke="%s" stroke-width="0.9"/>' % (rr(131, 161, 137, 168, 1.2), INK))
+    for x in (120, 148):
+        s.add('<circle cx="%d" cy="176.5" r="1.6" fill="url(#aBrass)" stroke="%s" stroke-width="0.6"/>' % (x, INK))
+    # leather glove holding the bag
+    s.add('<path d="M117,150 a6.5,6.5 0 1,0 13,0 a6.5,6.5 0 1,0 -13,0" fill="#1a181a" stroke="%s" stroke-width="2.2"/>' % INK)
+    s.add('<path d="M119,148 q4,-3 8,0" stroke="#5a5660" stroke-width="0.9" fill="none"/>')
+    # deep hood with a seam and a heavy edge
+    cx, cy, r = 96, 70, 36
+    hood = "M%.1f,%.1f a%.1f,%.1f 0 1,0 %.1f,0 a%.1f,%.1f 0 1,0 %.1f,0" % (cx - r, cy, r, r + 2, 2 * r, r, r + 2, -2 * r)
+    s.add('<path d="%s" fill="%s"/>' % (hood, robe))
+    hc = s.clip(hood)
+    s.add('<g clip-path="url(#%s)">%s<ellipse cx="%.1f" cy="%.1f" rx="25" ry="28" fill="#08070a"/>'
+          '<ellipse cx="%.1f" cy="%.1f" rx="25" ry="28" fill="none" stroke="#4a4550" stroke-width="2.4" opacity="0.8"/>'
+          '<path d="M%.1f,%.1f L%.1f,%.1f" stroke="#4a4550" stroke-width="1" stroke-dasharray="2 2"/>'
+          '<path d="%s" fill="url(#gSphere)"/></g>' % (hc, grit(0, 0.2), cx, cy + 4, cx, cy + 4, cx, cy - r - 2, cx, cy - 24, hood))
+    s.add('<path d="%s" fill="none" stroke="%s" stroke-width="%.1f"/>' % (hood, INK, OL))
+    # beak mask: pale leather, stitched seam down the middle, strap, glass eyes in brass rims
+    mk = "M%.1f,%.1f a19,21 0 1,0 38,0 a19,21 0 1,0 -38,0" % (cx - 19, cy + 2)
+    s.add('<path d="%s" fill="#dcd0b8"/>' % mk)
+    mc = s.clip(mk)
+    s.add('<g clip-path="url(#%s)">%s<path d="%s" fill="url(#gSphere)"/>'
+          '<path d="M%.1f,%.1f L%.1f,%.1f" stroke="#8a7e66" stroke-width="1" stroke-dasharray="1.6 1.6"/>'
+          '<path d="M%.1f,%.1f Q%.1f,%.1f %.1f,%.1f" stroke="#4a3e2c" stroke-width="2.6" fill="none"/></g>'
+          % (mc, grit(0, 0.18), mk, cx, cy - 19, cx, cy + 6, cx - 19, cy - 11, cx, cy - 15, cx + 19, cy - 11))
+    s.add('<path d="%s" fill="none" stroke="%s" stroke-width="2.4"/>' % (mk, INK))
+    for x in (cx - 8.5, cx + 8.5):
+        s.add('<circle cx="%.1f" cy="%.1f" r="6.6" fill="url(#aBrass)" stroke="%s" stroke-width="1.2"/>' % (x, cy - 2, INK))
+        s.add('<circle cx="%.1f" cy="%.1f" r="4.8" fill="#0e0e12"/><circle cx="%.1f" cy="%.1f" r="4.8" fill="url(#aGlass)"/>' % (x, cy - 2, x, cy - 2))
+        s.circle(x - 1.8, cy - 3.9, 1.3, "#ffffff", sw=0, op=0.9)
+        s.circle(x + 1.8, cy - 0.3, 0.6, "#ffffff", sw=0, op=0.6)
+    beak = "M%.1f,%.1f Q%.1f,%.1f %.1f,%.1f L%.1f,%.1f Q%.1f,%.1f %.1f,%.1f Z" % (
+        cx - 6.4, cy + 7, cx, cy + 4, cx + 6.4, cy + 7, cx + 1.6, cy + 41, cx, cy + 44, cx - 1.6, cy + 41)
+    s.add('<path d="%s" fill="#d4c8ac"/>' % beak)
+    bk = s.clip(beak)
+    s.add('<g clip-path="url(#%s)"><rect x="%.1f" y="0" width="20" height="192" fill="#1b1432" opacity="0.28"/>'
+          '<path d="M%.1f,%.1f L%.1f,%.1f" stroke="#8a7e66" stroke-width="0.9" stroke-dasharray="1.6 1.6"/>'
+          '<path d="M%.1f,%.1f L%.1f,%.1f" stroke="#ffffff" stroke-width="1" opacity="0.6"/></g>'
+          % (bk, cx + 1, cx, cy + 8, cx, cy + 40, cx - 3.4, cy + 9, cx - 0.8, cy + 38))
+    s.add('<path d="%s" fill="none" stroke="%s" stroke-width="2.2"/>' % (beak, INK))
+    for y in (cy + 16, cy + 24):
+        s.circle(cx - 3.6, y, 0.8, "#5a4e3a", sw=0)
+        s.circle(cx + 3.6, y, 0.8, "#5a4e3a", sw=0)
+    return s
+
+
+ITEMS = {"173": scp173_v4, "106": scp106_v4, "096": scp096_v4, "049": scp049_v4, "131": scp131, "999": scp999, "500": scp500,
          "529": scp529, "unknown": unknown, "914": scp914}
 
 
