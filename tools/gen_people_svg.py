@@ -172,6 +172,13 @@ FILTERS = (
       '<stop offset="0" stop-color="#fff" stop-opacity="0.22"/><stop offset="0.22" stop-color="#fff" stop-opacity="0.22"/>'
       '<stop offset="0.23" stop-color="#fff" stop-opacity="0"/><stop offset="0.74" stop-color="#000" stop-opacity="0"/>'
       '<stop offset="0.75" stop-color="#1b1432" stop-opacity="0.2"/><stop offset="1" stop-color="#1b1432" stop-opacity="0.2"/></radialGradient>'
+    # moulded rubber: broad soft sheen, darker toward the edges
+    + '<radialGradient id="gRubber" cx="0.34" cy="0.22" r="0.85"><stop offset="0" stop-color="#ffffff" stop-opacity="0.26"/>'
+      '<stop offset="0.18" stop-color="#ffffff" stop-opacity="0.1"/><stop offset="0.45" stop-color="#ffffff" stop-opacity="0"/>'
+      '<stop offset="0.85" stop-color="#000" stop-opacity="0.3"/><stop offset="1" stop-color="#000" stop-opacity="0.5"/></radialGradient>'
+    + '<linearGradient id="gCan" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#000" stop-opacity="0.35"/>'
+      '<stop offset="0.3" stop-color="#fff" stop-opacity="0.28"/><stop offset="0.55" stop-color="#fff" stop-opacity="0.05"/>'
+      '<stop offset="1" stop-color="#000" stop-opacity="0.45"/></linearGradient>'
     # equipment: lit from above, darker underneath
     + '<linearGradient id="gItem" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity="0.3"/>'
       '<stop offset="0.4" stop-color="#fff" stop-opacity="0.02"/><stop offset="1" stop-color="#000" stop-opacity="0.32"/></linearGradient>'
@@ -1184,76 +1191,144 @@ def _armed(v, view, lk, uni, vest, helm, head_kind, lens, patch, weapon, glove, 
         face(s, view, brows=0)
         if head_kind == "shield":
             pass
+    def rubber(s, d):
+        """Moulded rubber facepiece: fill, sheen, edge shading, thin specular rim."""
+        s.add('<path d="%s" fill="#000" opacity="0.4" transform="translate(1.2,2)" filter="url(#fRim)"/>' % d)
+        s.add('<path d="%s" fill="#202124"/>' % d)
+        s.add('<path d="%s" fill="url(#gRubber)"/>' % d)
+        s.add('<path d="%s" fill="none" stroke="#0c0c0e" stroke-width="1.3" stroke-linejoin="round"/>' % d)
+
+    def lens_glass(s, d, tint, see_face, eyes):
+        """Lens: face (or opaque gold) behind, tint, sky reflection, two curved glints."""
+        if see_face:
+            s.add('<path d="%s" fill="%s"/>' % (d, lk["skin"]))
+            for ex, ey in eyes:
+                s.circle(ex, ey, 2.1, "#211c1e", sw=0)
+            s.add('<path d="%s" fill="%s" opacity="0.38"/>' % (d, tint))
+        else:
+            s.add('<path d="%s" fill="%s"/>' % (d, tint))
+        lc = s.clip(d)
+        x0, y0 = eyes[0][0] - 8, eyes[0][1] - 9
+        s.add('<g clip-path="url(#%s)"><path d="%s" fill="url(#gVisor)"/>'
+              '<path d="M%.1f,%.1f Q%.1f,%.1f %.1f,%.1f L%.1f,%.1f Q%.1f,%.1f %.1f,%.1f Z" fill="#ffffff" opacity="0.32"/>'
+              '<path d="M%.1f,%.1f Q%.1f,%.1f %.1f,%.1f" stroke="#ffffff" stroke-width="1.3" fill="none" opacity="0.9"/>'
+              '<path d="M%.1f,%.1f Q%.1f,%.1f %.1f,%.1f" stroke="#ffffff" stroke-width="0.7" fill="none" opacity="0.55"/></g>'
+              % (lc, d, x0, y0 + 2, x0 + 8, y0 - 2, x0 + 22, y0 + 1, x0 + 20, y0 + 5, x0 + 8, y0 + 3, x0 + 2, y0 + 7,
+                 x0 + 2, y0 + 5, x0 + 6, y0 + 1, x0 + 13, y0 + 0.5, x0 + 16, y0 + 14, x0 + 20, y0 + 12, x0 + 22, y0 + 7))
+
+    def bezel(s, d):
+        """Hard plastic frame round the lens with clamp screws."""
+        s.add('<path d="%s" fill="none" stroke="#2e3034" stroke-width="3.2" stroke-linejoin="round"/>' % d)
+        s.add('<path d="%s" fill="none" stroke="#5a5e64" stroke-width="0.8" stroke-linejoin="round" opacity="0.8" '
+              'transform="translate(-0.4,-0.6)"/>' % d)
+        s.add('<path d="%s" fill="none" stroke="#0c0c0e" stroke-width="1" stroke-linejoin="round"/>' % d)
+
+    def screw(s, x, y):
+        s.circle(x, y, 1.6, "#8d9298", stroke="#1a1a1c", sw=0.8)
+        s.line("M%.1f,%.1f L%.1f,%.1f" % (x - 0.9, y, x + 0.9, y), "#3a3a3c", 0.6)
+
+    def canister(s, x0, y0, x1, y1, col):
+        """Filter canister: cylinder shading, knurled grip ring, label band, rim."""
+        d = rr(x0, y0, x1, y1, 2.6)
+        s.add('<path d="%s" fill="#000" opacity="0.4" transform="translate(1,1.6)" filter="url(#fRim)"/>' % d)
+        s.add('<path d="%s" fill="%s"/>' % (d, col))
+        cc = s.clip(d)
+        knurl = "".join('<rect x="%.1f" y="%.1f" width="0.8" height="3.2" fill="#000" opacity="0.45"/>' % (x0 + 0.6 + k * 1.6, y1 - 4)
+                        for k in range(int((x1 - x0) / 1.6)))
+        s.add('<g clip-path="url(#%s)"><rect x="%.1f" y="%.1f" width="%.1f" height="2.6" fill="#d8c060" opacity="0.8"/>%s'
+              '<path d="%s" fill="url(#gCan)"/></g>' % (cc, x0, y0 + 3.4, x1 - x0, knurl, d))
+        s.add('<path d="%s" fill="none" stroke="#0c0c0e" stroke-width="1.1"/>' % d)
+        s.line("M%.1f,%.1f L%.1f,%.1f" % (x0 + 1, y0 + 1, x1 - 1, y0 + 1), "#ffffff", 0.7, 0.4)
+
+    def hose(s, d):
+        """Corrugated breathing hose."""
+        s.add('<path d="%s" stroke="#000" stroke-width="5" fill="none" opacity="0.35" transform="translate(1,1.5)" filter="url(#fRim)"/>' % d)
+        s.add('<path d="%s" stroke="#1f2022" stroke-width="4.4" fill="none" stroke-linecap="round"/>' % d)
+        s.add('<path d="%s" stroke="#5e6268" stroke-width="3" fill="none" stroke-dasharray="1 1.6"/>' % d)
+        s.add('<path d="%s" stroke="#ffffff" stroke-width="0.7" fill="none" opacity="0.35" transform="translate(-0.8,-0.8)"/>' % d)
+
     def gas_mask(s, view):
-        """Modern full-face respirator: black rubber facepiece, panoramic lens, head
-        harness. Beta-7: side filter canister and voice emitter; Epsilon-9: breathing
-        regulator with a hose to the tanks and a gold heat-reflective lens."""
+        """Modern full-face respirator: moulded rubber facepiece with ridges and an inner
+        seal, panoramic lens in a screwed frame, head harness. Beta-7: side filter and
+        voice emitter; Epsilon-9: breathing regulator with a ribbed hose to the tanks and
+        a gold heat-reflective lens."""
         cx, cy, r = HEAD[view]
         fire = head_kind == "fire"
-        rub = "#1d1e20"
+        strap = "#1a1b1d"
         if view == "n":
-            # harness straps crossing the back of the head
-            s.line("M%.1f,%.1f Q%.1f,%.1f %.1f,%.1f" % (cx - r + 2, cy + 2, cx, cy - 10, cx + r - 2, cy + 2), rub, 2.6)
-            s.line("M%.1f,%.1f Q%.1f,%.1f %.1f,%.1f" % (cx - r + 3, cy + 8, cx, cy + 4, cx + r - 3, cy + 8), rub, 2.6)
-            item(s, rr(cx - 5, cy - 3, cx + 5, cy + 5, 2), rub, shadow=False)
+            for d in ("M%.1f,%.1f Q%.1f,%.1f %.1f,%.1f" % (cx - r + 2, cy + 2, cx, cy - 10, cx + r - 2, cy + 2),
+                      "M%.1f,%.1f Q%.1f,%.1f %.1f,%.1f" % (cx - r + 3, cy + 8, cx, cy + 4, cx + r - 3, cy + 8)):
+                s.line(d, strap, 2.8)
+                s.line(d, "#4a4c50", 0.7, 0.6)
+            item(s, rr(cx - 5, cy - 3, cx + 5, cy + 5, 2), "#202124", shadow=False)
+            for x in (cx - 2.5, cx + 2.5):
+                screw(s, x, cy + 1)
             return
         if view == "s":
-            # harness straps up over the head
             for sx in (-1, 1):
-                s.line("M%.1f,%.1f L%.1f,%.1f" % (cx + sx * 14, cy - 6, cx + sx * 20, cy - 18), rub, 2.4)
-                s.line("M%.1f,%.1f L%.1f,%.1f" % (cx + sx * 16, cy + 10, cx + sx * (r - 1), cy + 8), rub, 2.4)
+                for d in ("M%.1f,%.1f L%.1f,%.1f" % (cx + sx * 14, cy - 6, cx + sx * 20, cy - 18),
+                          "M%.1f,%.1f L%.1f,%.1f" % (cx + sx * 16, cy + 10, cx + sx * (r - 1), cy + 8)):
+                    s.line(d, strap, 2.6)
+                    s.line(d, "#4a4c50", 0.6, 0.6)
+                item(s, rr(cx + sx * 16 - 2, cy + 7, cx + sx * 16 + 2, cy + 12, 1), "#6a6e74", shadow=False)   # buckle
             face_ = ("M%.1f,%.1f Q%.1f,%.1f %.1f,%.1f Q%.1f,%.1f %.1f,%.1f Q%.1f,%.1f %.1f,%.1f Q%.1f,%.1f %.1f,%.1f Z"
                      % (cx - 16, cy - 3, cx - 15, cy - 12, cx, cy - 12, cx + 15, cy - 12, cx + 16, cy - 3,
                         cx + 15, cy + 20, cx, cy + 22, cx - 15, cy + 20, cx - 16, cy - 3))
-            item(s, face_, rub)
+            rubber(s, face_)
+            # moulded ridges on the cheeks and the inner seal line round the edge
+            for sx in (-1, 1):
+                s.line("M%.1f,%.1f Q%.1f,%.1f %.1f,%.1f" % (cx + sx * 13, cy + 8, cx + sx * 12, cy + 15, cx + sx * 6, cy + 19), "#000", 1.0, 0.55)
+                s.line("M%.1f,%.1f Q%.1f,%.1f %.1f,%.1f" % (cx + sx * 12.4, cy + 7.4, cx + sx * 11.4, cy + 14.4, cx + sx * 5.6, cy + 18.4), "#6a6e74", 0.6, 0.5)
+            s.line("M%.1f,%.1f Q%.1f,%.1f %.1f,%.1f" % (cx - 15, cy - 4, cx - 14, cy - 11, cx, cy - 11), "#8a8e94", 0.8, 0.6)   # top rim light
             lens_d = ("M%.1f,%.1f Q%.1f,%.1f %.1f,%.1f Q%.1f,%.1f %.1f,%.1f Q%.1f,%.1f %.1f,%.1f Q%.1f,%.1f %.1f,%.1f Z"
                       % (cx - 13, cy - 3, cx - 12, cy - 10, cx, cy - 10, cx + 12, cy - 10, cx + 13, cy - 3,
                          cx + 12, cy + 8, cx + 3, cy + 7, cx - 3, cy + 7, cx - 12, cy + 8))
+            lens_glass(s, lens_d, lens, not fire, [(cx - 6, cy - 1), (cx + 6, cy - 1)])
+            bezel(s, lens_d)
+            for x, y in ((cx - 13.4, cy - 1), (cx + 13.4, cy - 1), (cx, cy - 10.6)):
+                screw(s, x, y)
             if fire:
-                s.add('<path d="%s" fill="%s"/>' % (lens_d, lens))
-            else:
-                s.add('<path d="%s" fill="%s"/>' % (lens_d, lk["skin"]))
-                s.circle(cx - 6, cy - 1, 2.2, "#211c1e", sw=0)
-                s.circle(cx + 6, cy - 1, 2.2, "#211c1e", sw=0)
-                s.add('<path d="%s" fill="%s" opacity="0.4"/>' % (lens_d, lens))
-            s.add('<path d="%s" fill="url(#gVisor)"/>' % lens_d)
-            s.add('<path d="%s" fill="none" stroke="#0e0e10" stroke-width="1.3"/>' % lens_d)
-            s.line("M%.1f,%.1f Q%.1f,%.1f %.1f,%.1f" % (cx - 10, cy - 5, cx - 7, cy - 8.5, cx - 1, cy - 8.5), "#ffffff", 1.2, 0.85)
-            if fire:
-                # regulator and the hose down to the tanks
-                s.line("M%.1f,%.1f Q%.1f,%.1f %.1f,%.1f" % (cx + 3, cy + 20, cx + 10, cy + 30, cx + 22, cy + 34), "#2a2a2c", 3.4)
-                item(s, rr(cx - 6, cy + 10, cx + 6, cy + 21, 3), "#3a3b3e")
-                s.circle(cx, cy + 15.5, 2.6, "#8a8e94", stroke="#121214", sw=1)
-            else:
-                item(s, "M%.1f,%.1f a4.5,4.5 0 1,0 9,0 a4.5,4.5 0 1,0 -9,0" % (cx - 4.5, cy + 14), "#4b4d52")  # voice emitter
-                s.circle(cx, cy + 14, 2.0, "#2a2a2c", sw=0)
-                # filter canister screwed into the left cheek port
-                s.add('<g transform="rotate(-20 %.1f %.1f)">' % (cx - 15, cy + 13))
-                item(s, rr(cx - 24, cy + 8, cx - 13, cy + 19, 3), "#5a5d4a")
+                hose(s, "M%.1f,%.1f Q%.1f,%.1f %.1f,%.1f" % (cx + 3, cy + 20, cx + 10, cy + 30, cx + 22, cy + 34))
+                item(s, rr(cx - 6.5, cy + 9.5, cx + 6.5, cy + 21.5, 3.5), "#36383c")
                 for k in range(3):
-                    s.add('<path d="M%.1f,%.1f L%.1f,%.1f" stroke="#2a2a22" stroke-width="0.9"/>' % (cx - 22.5 + k * 3.5, cy + 9.5, cx - 22.5 + k * 3.5, cy + 17.5))
+                    s.line("M%.1f,%.1f L%.1f,%.1f" % (cx - 5, cy + 12 + k * 3, cx + 5, cy + 12 + k * 3), "#16161a", 0.9, 0.8)
+                s.circle(cx, cy + 15.5, 2.6, "#9aa0a6", stroke="#121214", sw=1)
+                s.circle(cx - 0.7, cy + 14.8, 0.8, "#ffffff", sw=0, op=0.8)
+            else:
+                # voice emitter: metal ring, grille
+                s.circle(cx, cy + 14, 5.2, "#4b4e54", stroke="#0c0c0e", sw=1.1)
+                s.circle(cx, cy + 14, 3.6, "#24262a", stroke="#7a7e84", sw=0.7)
+                for gx, gy in ((-1.4, -1.2), (1.4, -1.2), (0, 0.4), (-1.4, 1.8), (1.4, 1.8)):
+                    s.circle(cx + gx, cy + 14 + gy, 0.55, "#8a8e94", sw=0)
+                s.add('<g transform="rotate(-20 %.1f %.1f)">' % (cx - 15, cy + 13))
+                item(s, rr(cx - 16, cy + 11, cx - 12.5, cy + 16, 1), "#2a2b2e", shadow=False)   # port
+                canister(s, cx - 25, cy + 7.5, cx - 15, cy + 19.5, "#5a5d4a")
+                for k in range(3):
+                    s.circle(cx - 23.5 + k * 3.2, cy + 15, 0.6, "#1a1a14", sw=0)
                 s.add('</g>')
         else:
-            s.line("M%.1f,%.1f L%.1f,%.1f" % (cx + 4, cy - 6, cx - 4, cy - 16), rub, 2.4)
-            s.line("M%.1f,%.1f L%.1f,%.1f" % (cx + 4, cy + 12, cx - 10, cy + 9), rub, 2.4)
+            for d in ("M%.1f,%.1f L%.1f,%.1f" % (cx + 4, cy - 6, cx - 4, cy - 16),
+                      "M%.1f,%.1f L%.1f,%.1f" % (cx + 4, cy + 12, cx - 10, cy + 9)):
+                s.line(d, strap, 2.6)
+                s.line(d, "#4a4c50", 0.6, 0.6)
             face_ = ("M%.1f,%.1f Q%.1f,%.1f %.1f,%.1f L%.1f,%.1f Q%.1f,%.1f %.1f,%.1f Q%.1f,%.1f %.1f,%.1f Z"
                      % (cx + 4, cy - 10, cx + 16, cy - 13, cx + r + 4, cy - 4, cx + r + 5, cy + 10, cx + r + 3, cy + 20,
                         cx + 16, cy + 22, cx + 4, cy + 18, cx + 4, cy - 10))
-            item(s, face_, rub)
+            rubber(s, face_)
+            s.line("M%.1f,%.1f Q%.1f,%.1f %.1f,%.1f" % (cx + 7, cy + 9, cx + 9, cy + 17, cx + 16, cy + 19), "#000", 1.0, 0.55)
             lens_d = rr(cx + 11, cy - 9, cx + r + 3, cy + 7, 5)
+            lens_glass(s, lens_d, lens, not fire, [(cx + 17, cy - 1)])
+            bezel(s, lens_d)
+            screw(s, cx + 11.4, cy - 1)
             if fire:
-                s.add('<path d="%s" fill="%s"/>' % (lens_d, lens))
+                hose(s, "M%.1f,%.1f Q%.1f,%.1f %.1f,%.1f" % (cx + 18, cy + 21, cx + 10, cy + 30, cx - 8, cy + 34))
+                item(s, rr(cx + 15, cy + 10, cx + r + 3, cy + 21, 3.5), "#36383c")
+                for k in range(3):
+                    s.line("M%.1f,%.1f L%.1f,%.1f" % (cx + 16.5, cy + 12.5 + k * 3, cx + r + 1.5, cy + 12.5 + k * 3), "#16161a", 0.9, 0.8)
             else:
-                s.add('<path d="%s" fill="%s"/>' % (lens_d, lk["skin"]))
-                s.circle(cx + 17, cy - 1, 2.2, "#211c1e", sw=0)
-                s.add('<path d="%s" fill="%s" opacity="0.4"/>' % (lens_d, lens))
-            s.add('<path d="%s" fill="url(#gVisor)"/><path d="%s" fill="none" stroke="#0e0e10" stroke-width="1.3"/>' % (lens_d, lens_d))
-            if fire:
-                s.line("M%.1f,%.1f Q%.1f,%.1f %.1f,%.1f" % (cx + 18, cy + 21, cx + 10, cy + 30, cx - 8, cy + 34), "#2a2a2c", 3.4)
-                item(s, rr(cx + 15, cy + 10, cx + r + 3, cy + 21, 3), "#3a3b3e")
-            else:
-                item(s, rr(cx + 6, cy + 9, cx + 17, cy + 20, 3), "#5a5d4a")       # filter, side on
-                item(s, "M%.1f,%.1f a4,4 0 1,0 8,0 a4,4 0 1,0 -8,0" % (cx + r - 6, cy + 14), "#4b4d52")
+                canister(s, cx + 5, cy + 9, cx + 17, cy + 20, "#5a5d4a")
+                s.circle(cx + r - 2, cy + 14, 4.4, "#4b4e54", stroke="#0c0c0e", sw=1.1)
+                s.circle(cx + r - 2, cy + 14, 2.8, "#24262a", stroke="#7a7e84", sw=0.7)
 
     def hat(s, view):
         cx, cy, r = HEAD[view]
