@@ -215,6 +215,7 @@ NO_BEARDS = True
 CLEAN = True
 FLAT = False
 GUN_K = 1.0
+E9_STYLE = "clear"   # Epsilon-9 head: "mask" (gold-lens gas mask), "scba" (breathing mask + flip visor), "clear"
 SIMPLE = False     # fewer, bigger shapes: no tags, pouches or webbing; thinner outline
 
 
@@ -1295,6 +1296,8 @@ def _armed(v, view, lk, uni, vest, helm, head_kind, lens, patch, weapon, glove, 
             s.circle(cx, cy + 19.5, 3.2, "#3a3c40", sw=0)
             s.circle(cx - 1.3, cy + 18.2, 1.0, "#ffffff", sw=0, op=0.8)
             item(s, rr(cx - 2, cy + 23.5, cx + 2, cy + 26.5, 1), "#c43828", shadow=False)
+            if E9_STYLE == "clear":
+                return
             # gold flip-down heat visor, hinged on the helmet sides
             vd = ("M%.1f,%.1f Q%.1f,%.1f %.1f,%.1f Q%.1f,%.1f %.1f,%.1f L%.1f,%.1f Q%.1f,%.1f %.1f,%.1f Q%.1f,%.1f %.1f,%.1f Z"
                   % (cx - r + 2, cy - 6, cx, cy - 10, cx + r - 2, cy - 6, cx + r - 1, cy + 1, cx + r - 5, cy + 3,
@@ -1516,7 +1519,12 @@ def _armed(v, view, lk, uni, vest, helm, head_kind, lens, patch, weapon, glove, 
                 s.add('<path d="%s" fill="%s"/><path d="%s" fill="url(#gVisor)"/>' % (ln, lens, ln))
                 s.line("M%.1f,%.1f L%.1f,%.1f" % (cx + 7, cy + 4, cx - 4, cy + 3), "#1a1a1c", 2.4)
         elif head_kind == "fire":
-            fire_mask(s, view)
+            if E9_STYLE == "mask":
+                gas_mask(s, view)
+            elif E9_STYLE == "scba":
+                fire_mask(s, view)
+            else:
+                fire_mask(s, view)
         elif head_kind == "blind":
             # blacked-out goggles: opaque glossy lens, nothing visible through it
             if view == "s":
