@@ -26,7 +26,7 @@ signal repelled(id: String)
 const BEHAVIOUR := {
 	"173": {"hostile": true, "speed": 9.0, "hp": 0, "rate": 1.0 / 700.0, "unseen": true, "draw": 1.3},
 	"106": {"hostile": true, "speed": 1.3, "hp": 30, "rate": 1.0 / 500.0, "walls": true, "draw": 1.35},
-	"096": {"hostile": true, "speed": 5.5, "hp": 0, "rate": 1.0 / 2400.0, "doors": true, "draw": 1.6},
+	"096": {"hostile": true, "speed": 5.5, "hp": 0, "rate": 1.0 / 2400.0, "doors": true, "draw": 1.9},
 	"049": {"hostile": true, "speed": 1.6, "hp": 14, "rate": 1.0 / 1100.0, "draw": 1.35},
 	"914": {"hostile": false, "big": true, "draw": 5.6, "hover": 2.4, "fill_room": true},
 	"131": {"hostile": false, "speed": 0.8, "wander": true},
