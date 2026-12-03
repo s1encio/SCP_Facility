@@ -172,6 +172,11 @@ FILTERS = (
       '<stop offset="0" stop-color="#fff" stop-opacity="0.22"/><stop offset="0.22" stop-color="#fff" stop-opacity="0.22"/>'
       '<stop offset="0.23" stop-color="#fff" stop-opacity="0"/><stop offset="0.74" stop-color="#000" stop-opacity="0"/>'
       '<stop offset="0.75" stop-color="#1b1432" stop-opacity="0.2"/><stop offset="1" stop-color="#1b1432" stop-opacity="0.2"/></radialGradient>'
+    # equipment: lit from above, darker underneath
+    + '<linearGradient id="gItem" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity="0.3"/>'
+      '<stop offset="0.4" stop-color="#fff" stop-opacity="0.02"/><stop offset="1" stop-color="#000" stop-opacity="0.32"/></linearGradient>'
+    + '<linearGradient id="gItemS" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#fff" stop-opacity="0.18"/>'
+      '<stop offset="0.5" stop-color="#fff" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity="0.28"/></linearGradient>'
     # fabric patterns: ripstop grid and cordura weave
     + '<pattern id="pRip" width="6" height="6" patternUnits="userSpaceOnUse"><path d="M0,0 L6,0 M0,0 L0,6" stroke="#000" '
       'stroke-width="0.9"/><path d="M0,3 L6,3 M3,0 L3,6" stroke="#fff" stroke-width="0.45" opacity="0.6"/></pattern>'
@@ -507,7 +512,7 @@ def look(v, role):
     }
 
 
-def person(view, lk, outfit_fn, bulk=1.0, hat=None, face_fn=None, beardable=True, armed=None, glove=None):
+def person(view, lk, outfit_fn, bulk=1.0, hat=None, face_fn=None, beardable=True, armed=None, glove=None, kit=None):
     """Draws a person. outfit_fn(s, view) paints clothes over the body base; hat(s, view)
     draws head gear; face_fn replaces the default face (masks, hoods)."""
     s = S()
@@ -524,6 +529,8 @@ def person(view, lk, outfit_fn, bulk=1.0, hat=None, face_fn=None, beardable=True
         gun_hands(s, view, glove or lk["skin"])
     s.parts[b0:] = ['<g transform="translate(0,%.1f) scale(1,%.3f) translate(0,%.1f)">%s</g>'
                     % (G, BODY_SY, -G, "".join(s.parts[b0:]))]
+    if kit:
+        kit(s, view)
     if armed:
         gun(s, view, armed)
     # head: drawn at design size, then enlarged and set down onto the shoulders
@@ -805,7 +812,7 @@ def guard(v, view):
     lk = look(v, "guard")
     uni = "#5c6672"
     vest = "#2a2d33"
-    return _armed(v, view, lk, uni, vest, "#2c3036", "visor", "#cdd66c", "#e0c040", "smg", None, "SECURITY")
+    return _armed(v, view, lk, uni, vest, "#2c3036", "visor", "#4e4636", "#e0c040", "smg", None, "SECURITY")
 
 
 # ---------------------------------------------------------------- armed units (guards and MTF)
@@ -916,6 +923,170 @@ def pouches(s, view, vest, heavy, bulk):
         s.rect(105.5, 104, 15, 7, shade(vest, 1.3), rx=2, sw=1.8)
 
 
+# ---------------------------------------------------------------- load-bearing equipment
+# Drawn in final sprite coordinates (not squashed with the body): torso visible from about
+# y=110 (under the chin) to the feet at G.
+
+def hw_final(view, y, bulk=1.0):
+    """Half width of the (squashed) body at final height y."""
+    return half_at(view, G - (G - y) / BODY_SY, bulk) * (1.0 if view != "e" else 1.0)
+
+
+def item(s, d, fill, edge="#1c1c1e", shadow=True, side=False):
+    """A piece of kit: soft contact shadow, fill, top-lit shading, thin dark edge."""
+    if shadow:
+        s.add('<path d="%s" fill="#000" opacity="0.38" transform="translate(1.2,2.0)" filter="url(#fRim)"/>' % d)
+    s.add('<path d="%s" fill="%s"/>' % (d, fill))
+    s.add('<path d="%s" fill="url(#%s)"/>' % (d, "gItemS" if side else "gItem"))
+    s.add('<path d="%s" fill="none" stroke="%s" stroke-width="1.2" stroke-linejoin="round"/>' % (d, edge))
+
+
+def rr(x0, y0, x1, y1, r=2.5):
+    """Rounded rectangle path."""
+    r = min(r, (x1 - x0) / 2, (y1 - y0) / 2)
+    return ("M%.1f,%.1f L%.1f,%.1f Q%.1f,%.1f %.1f,%.1f L%.1f,%.1f Q%.1f,%.1f %.1f,%.1f L%.1f,%.1f Q%.1f,%.1f %.1f,%.1f "
+            "L%.1f,%.1f Q%.1f,%.1f %.1f,%.1f Z" % (x0 + r, y0, x1 - r, y0, x1, y0, x1, y0 + r, x1, y1 - r, x1, y1, x1 - r, y1,
+                                                   x0 + r, y1, x0, y1, x0, y1 - r, x0, y0 + r, x0, y0, x0 + r, y0))
+
+
+def trap(x0t, x1t, x0b, x1b, y0, y1, r=3):
+    """Rounded trapezoid (wider at the bottom)."""
+    return ("M%.1f,%.1f L%.1f,%.1f Q%.1f,%.1f %.1f,%.1f L%.1f,%.1f Q%.1f,%.1f %.1f,%.1f L%.1f,%.1f Q%.1f,%.1f %.1f,%.1f "
+            "L%.1f,%.1f Q%.1f,%.1f %.1f,%.1f Z" % (x0t + r, y0, x1t - r, y0, x1t, y0, x1t + 0.3, y0 + r, x1b, y1 - r, x1b, y1,
+                                                   x1b - r, y1, x0b + r, y1, x0b, y1, x0b, y1 - r, x0t - 0.3, y0 + r, x0t, y0, x0t + r, y0))
+
+
+def name_tape(s, x0, y0, x1, y1, text, col="#c8c4b8"):
+    s.add('<path d="%s" fill="%s" stroke="#1c1c1e" stroke-width="0.8"/>' % (rr(x0, y0, x1, y1, 1), col))
+    if text:
+        s.add('<text x="%.1f" y="%.1f" font-family="DejaVu Sans" font-weight="bold" font-size="%.1f" text-anchor="middle" '
+              'fill="#2a2a2a">%s</text>' % ((x0 + x1) / 2, y1 - 1.3, (y1 - y0) * 0.78, text))
+
+
+def belt_kit(s, view, belt="#2a2926", holster=True, bulk=1.0):
+    y0, y1 = 156.5, 163.0
+    cx = 96 if view != "e" else 99
+    if view == "e":
+        item(s, rr(cx - hw_final(view, y0, bulk) + 1, y0, cx + hw_final(view, y0, bulk) - 1, y1, 2), belt)
+        if holster:
+            item(s, rr(cx - 2, 154, cx + 7, 174, 2.5), "#232325")                 # thigh holster
+            item(s, "M%.1f,150 L%.1f,150 L%.1f,156 L%.1f,156 Z" % (cx - 1, cx + 6, cx + 6, cx + 1), "#1a1a1c", shadow=False)
+        item(s, rr(cx - 18, 158, cx - 8, 169, 2.5), shade(belt, 1.15))             # pouch at the back
+        return
+    hw = hw_final(view, y0, bulk)
+    item(s, rr(cx - hw + 1, y0, cx + hw - 1, y1, 2), belt)
+    s.add('<path d="M%.1f,%.1f L%.1f,%.1f" stroke="#fff" stroke-width="0.6" opacity="0.25"/>' % (cx - hw + 3, y0 + 1.2, cx + hw - 3, y0 + 1.2))
+    if view == "s":
+        item(s, rr(cx - 4.5, y0 - 0.5, cx + 4.5, y1 + 0.5, 1.2), "#6f7378", shadow=False)   # cobra buckle
+        s.add('<path d="M%.1f,%.1f L%.1f,%.1f" stroke="#2a2a2c" stroke-width="1"/>' % (cx, y0 + 1, cx, y1 - 1))
+        if holster:
+            item(s, rr(cx + 22, 158, cx + 31, 176, 2.5), "#232325")                 # holster on the right hip
+            item(s, "M%.1f,151 L%.1f,151 L%.1f,159 L%.1f,159 Z" % (cx + 24, cx + 30, cx + 30, cx + 25), "#1a1a1c", shadow=False)
+        item(s, rr(cx - 31, 159, cx - 21, 171, 3), shade(belt, 1.18))             # dump pouch
+        s.add('<path d="M%.1f,162 L%.1f,162" stroke="#000" stroke-width="0.8" opacity="0.4"/>' % (cx - 30, cx - 22))
+    else:
+        for x in (cx - 18, cx + 8):
+            item(s, rr(x, 158, x + 10, 169, 2.5), shade(belt, 1.15))
+
+
+def carrier(s, view, vest, heavy, bulk, tag, patch):
+    """Plate carrier with cummerbund, placard with name tape, triple magazine pouch,
+    radio, tourniquet; heavier units add shoulder armour and a groin plate."""
+    cx = 96 if view != "e" else 99
+    top, bot = 108.0, 156.0 + (3 if heavy else 0)
+    lite, dark = shade(vest, 1.18), shade(vest, 0.8)
+    if view == "s":
+        # cummerbund wrapping round the sides
+        y0, y1 = 124.0, 152.0
+        cb = "M%.1f,%.1f L%.1f,%.1f L%.1f,%.1f L%.1f,%.1f Z" % (cx - hw_final(view, y0, bulk) + 0.5, y0, cx + hw_final(view, y0, bulk) - 0.5, y0,
+                                                               cx + hw_final(view, y1, bulk) - 0.5, y1, cx - hw_final(view, y1, bulk) + 0.5, y1)
+        item(s, cb, dark)
+        for y in (132, 142):
+            s.add('<path d="M%.1f,%.1f L%.1f,%.1f" stroke="%s" stroke-width="2.2" opacity="0.8"/>'
+                  % (cx - hw_final(view, y, bulk) + 2, y, cx + hw_final(view, y, bulk) - 2, y, shade(vest, 0.6)))
+        # shoulder straps (padded) between the chin and the plate
+        for sx in (-1, 1):
+            item(s, trap(cx + sx * 20 - 4, cx + sx * 20 + 4, cx + sx * 19 - 4.5, cx + sx * 19 + 4.5, 102, 114, 2).replace("--", "-"),
+                 vest, shadow=False)
+        # front plate bag
+        wt, wb = 19 * bulk, 22 * bulk
+        item(s, trap(cx - wt, cx + wt, cx - wb, cx + wb, top, bot, 4), vest)
+        if heavy:
+            # segmented armour over the plate
+            for k, y in enumerate((116, 128, 140)):
+                item(s, rr(cx - wt + 3, y, cx + wt - 3, y + 10.5, 2.5), shade(vest, 1.1))
+        else:
+            # placard: admin panel with name tape, then a triple magazine pouch
+            item(s, rr(cx - 15, 115, cx + 15, 129, 2), lite)
+            name_tape(s, cx - 12, 117.2, cx + 12, 122.6, tag)
+            s.add('<path d="M%.1f,125.5 L%.1f,125.5" stroke="#000" stroke-width="0.7" opacity="0.35"/>' % (cx - 13, cx + 13))
+            for k in range(3):
+                x0 = cx - 17 + k * 11.6
+                for mx in (x0 + 2.2, x0 + 5.6):                           # magazine baseplates
+                    s.add('<path d="%s" fill="#2c2d2f" stroke="#141416" stroke-width="0.8"/>' % rr(mx, 130.5, mx + 3.2, 135.5, 0.8))
+                item(s, rr(x0, 133, x0 + 10.6, 150, 1.8), lite)
+                s.add('<path d="M%.1f,137 L%.1f,137" stroke="#000" stroke-width="1.6" opacity="0.35"/>' % (x0 + 0.8, x0 + 9.8))
+                s.add('<path d="M%.1f,136 L%.1f,136" stroke="#fff" stroke-width="0.6" opacity="0.35"/>' % (x0 + 0.8, x0 + 9.8))
+        # radio on the left of the cummerbund, antenna and push-to-talk cable
+        rx = cx - hw_final(view, 128, bulk) + 1
+        item(s, rr(rx, 124, rx + 8, 143, 2), "#2b2c2e")
+        s.add('<path d="M%.1f,124 L%.1f,103" stroke="#18181a" stroke-width="1.6" stroke-linecap="round"/>' % (rx + 5, rx + 3))
+        s.add('<circle cx="%.1f" cy="103" r="1.3" fill="#18181a"/>' % (rx + 3))
+        s.add('<path d="M%.1f,130 Q%.1f,124 %.1f,116" stroke="#18181a" stroke-width="1" fill="none"/>' % (rx + 8, cx - 10, cx - 13))
+        item(s, rr(cx - 15, 113, cx - 10, 118, 1.2), "#2b2c2e", shadow=False)       # PTT button
+        # tourniquet on the right strap
+        item(s, rr(cx + 15, 110, cx + 22, 119, 1.5), "#b03028", shadow=False)
+        s.add('<path d="M%.1f,113 L%.1f,113 M%.1f,116 L%.1f,116" stroke="#151515" stroke-width="1.2"/>' % (cx + 15, cx + 22, cx + 15, cx + 22))
+        if heavy:
+            for sx in (-1, 1):                                                # deltoid armour
+                d = ("M%.1f,106 Q%.1f,104 %.1f,112 L%.1f,128 Q%.1f,130 %.1f,126 L%.1f,110 Z"
+                     % (cx + sx * 20, cx + sx * 34, cx + sx * 36, cx + sx * 37, cx + sx * 31, cx + sx * 27, cx + sx * 22))
+                item(s, d, shade(vest, 1.08))
+                s.add('<path d="M%.1f,113 Q%.1f,111 %.1f,116" stroke="#000" stroke-width="0.8" fill="none" opacity="0.4"/>'
+                      % (cx + sx * 24, cx + sx * 31, cx + sx * 35))
+            item(s, trap(cx - 9, cx + 9, cx - 6, cx + 6, 162, 176, 3), shade(vest, 1.05))   # groin plate
+        # unit patch on the shoulder
+        px = cx - 31 * bulk
+        item(s, rr(px - 3.5, 112, px + 3.5, 118, 1), patch, shadow=False)
+    elif view == "e":
+        # side: cummerbund band, front plate edge with pouches sticking out, back panel
+        y0, y1 = 124.0, 152.0
+        item(s, "M%.1f,%.1f L%.1f,%.1f L%.1f,%.1f L%.1f,%.1f Z" % (cx - hw_final(view, y0, bulk) + 0.5, y0, cx + hw_final(view, y0, bulk) - 0.5, y0,
+                                                                  cx + hw_final(view, y1, bulk) - 0.5, y1, cx - hw_final(view, y1, bulk) + 0.5, y1), dark, side=True)
+        fx = cx + hw_final(view, 130, bulk) - 2
+        item(s, rr(fx - 4, top + 2, fx + 2, bot, 2), vest, side=True)              # front plate edge
+        if not heavy:
+            item(s, rr(fx + 1, 131, fx + 7, 150, 1.8), lite, side=True)            # mag pouches in profile
+            s.add('<path d="%s" fill="#2c2d2f" stroke="#141416" stroke-width="0.8"/>' % rr(fx + 2, 128, fx + 6, 132, 0.8))
+        bx = cx - hw_final(view, 130, bulk) + 2
+        item(s, rr(bx - 3, top + 4, bx + 3, bot - 2, 2), vest, side=True)          # back plate edge
+        item(s, rr(cx - 6, 124, cx + 2, 142, 2), "#2b2c2e")                         # radio
+        s.add('<path d="M%.1f,124 L%.1f,104" stroke="#18181a" stroke-width="1.6" stroke-linecap="round"/>' % (cx - 3, cx - 5))
+        if heavy:
+            item(s, "M%.1f,106 Q%.1f,104 %.1f,114 L%.1f,128 Q%.1f,130 %.1f,126 L%.1f,110 Z"
+                 % (cx - 8, cx + 6, cx + 10, cx + 9, cx + 3, cx - 3, cx - 8), shade(vest, 1.08))
+            item(s, rr(cx - 3.5, 113, cx + 3.5, 119, 1), patch, shadow=False)
+        else:
+            item(s, rr(cx - 3.5, 112, cx + 3.5, 118, 1), patch, shadow=False)
+    else:
+        # back: plate bag, drag handle, hydration carrier, IR patch
+        y0, y1 = 124.0, 152.0
+        item(s, "M%.1f,%.1f L%.1f,%.1f L%.1f,%.1f L%.1f,%.1f Z" % (cx - hw_final(view, y0, bulk) + 0.5, y0, cx + hw_final(view, y0, bulk) - 0.5, y0,
+                                                                  cx + hw_final(view, y1, bulk) - 0.5, y1, cx - hw_final(view, y1, bulk) + 0.5, y1), dark)
+        wt, wb = 20 * bulk, 23 * bulk
+        item(s, trap(cx - wt, cx + wt, cx - wb, cx + wb, top - 2, bot, 4), vest)
+        s.add('<path d="M%.1f,%.1f Q%.1f,%.1f %.1f,%.1f" stroke="%s" stroke-width="2.6" fill="none"/>' % (cx - 6, top - 1, cx, top - 6, cx + 6, top - 1, shade(vest, 0.6)))
+        item(s, rr(cx - 13, 118, cx + 13, 150, 4), lite)                           # hydration carrier
+        s.add('<path d="M%.1f,121 L%.1f,147" stroke="#000" stroke-width="0.8" opacity="0.4"/>' % (cx + 9, cx + 9))
+        if tag:
+            name_tape(s, cx - 10, 124, cx + 10, 129.5, tag)
+        item(s, rr(cx - 4, 134, cx + 4, 140, 1), "#7a7e84", shadow=False)              # IR identification square
+        if heavy:
+            for sx in (-1, 1):
+                item(s, "M%.1f,106 Q%.1f,104 %.1f,112 L%.1f,128 Q%.1f,130 %.1f,126 L%.1f,110 Z"
+                     % (cx + sx * 20, cx + sx * 34, cx + sx * 36, cx + sx * 37, cx + sx * 31, cx + sx * 27, cx + sx * 22), shade(vest, 1.08))
+
+
 def _armed(v, view, lk, uni, vest, helm, head_kind, lens, patch, weapon, glove, tag, lower=None, heavy=False,
            novest=False, tanks=False, bottle=False, fabric="ripstop", helm_fabric=None):
     bulk = 1.08 if heavy else 1.0
@@ -927,23 +1098,11 @@ def _armed(v, view, lk, uni, vest, helm, head_kind, lens, patch, weapon, glove, 
             if lower:
                 under.append('<rect x="0" y="132" width="192" height="80" fill="%s"/>' % lower)
                 under.append('<rect x="0" y="132" width="192" height="80" fill="url(#pRip)" opacity="0.12"/>')
-            if not novest:
-                under.extend(vest_svg(view, vest, heavy, bulk, seed, plates=heavy))
             d, cid = body(s, view, uni, bulk, None, split=132, under=under)
             outfit.d = d
             return d
-        if not novest:
-            vw = (32 if view != "e" else 25) * bulk
-            vx = 96 if view != "e" else 99
-            pouches(s, view, vest, heavy, bulk)
-            if view == "s" and not SIMPLE:
-                if tag:
-                    s.rect(vx - 20, 86, 40, 11, shade(vest, 1.3), rx=2, sw=1.6)
-                    s.text(vx, 94.5, tag, 7.2 if len(tag) > 5 else 8, "#e8e6e0")
-            elif view == "n" and not tanks and not bottle and not SIMPLE:
-                s.rect(vx - 18, 84, 36, 34, shade(vest, 1.15), rx=3, sw=2)
-                if tag:
-                    s.text(vx, 128, tag, 9 if len(tag) > 5 else 11, "#d8d6d0")
+        if False:
+            pass
         if bottle and view == "s":
             # hazmat: storm flap and a biohazard mark
             s.rect(92, 72, 9, 92, shade(uni, 0.9), rx=3, sw=2)
@@ -957,8 +1116,10 @@ def _armed(v, view, lk, uni, vest, helm, head_kind, lens, patch, weapon, glove, 
                 x = 96 + sx * 34 if view != "e" else 104
                 s.line("M%.1f,140 L%.1f,140" % (x - 8, x + 8), "#2a2a2a", 5, 0.9)
             s.line("M%.1f,168 L%.1f,168" % (54 if view != "e" else 64, 138 if view != "e" else 130), "#2a2a2a", 6, 0.8)
-        # shoulder patch / pauldrons
-        if view != "e":
+        # shoulder patch / pauldrons (units with a carrier get theirs from carrier())
+        if not novest:
+            pass
+        elif view != "e":
             if heavy:
                 for sx in (-1, 1):
                     s.path("M%.1f,70 Q%.1f,66 %.1f,80 Q%.1f,96 %.1f,96 Q%.1f,86 %.1f,70 Z" % (
@@ -1043,43 +1204,77 @@ def _armed(v, view, lk, uni, vest, helm, head_kind, lens, patch, weapon, glove, 
               '<path d="M%.1f,%.1f Q%.1f,%.1f %.1f,%.1f" fill="none" stroke="#000" stroke-width="1.2" opacity="0.4"/></g></g>'
               % (hcl, "".join(hx), dd, cx - r, cy - 4, cx, cy - 9, cx + r, cy - 4))
         s.path(dd, "none", sw=OL)
-        if view != "n":
-            # side rail and chin strap
-            rx_ = cx + r - 2 if view == "e" else cx + r - 1
-            s.rect(rx_ - 4, cy - 8, 6, 9, shade(helm, 0.7), rx=1, sw=1.4)
-            if view == "s":
-                s.rect(cx - r - 1, cy - 8, 6, 9, shade(helm, 0.7), rx=1, sw=1.4)
-                s.line("M%.1f,%.1f Q%.1f,%.1f %.1f,%.1f" % (cx - r + 3, cy + 4, cx - r + 6, cy + r - 2, cx, cy + r - 1), "#1a1a1c", 2.2, 0.9)
-                s.line("M%.1f,%.1f Q%.1f,%.1f %.1f,%.1f" % (cx + r - 3, cy + 4, cx + r - 6, cy + r - 2, cx, cy + r - 1), "#1a1a1c", 2.2, 0.9)
-            else:
-                pass
+        rail = shade(helm, 0.62)
+        # (head space: drawn at design size, scaled 1.36 later; strokes don't scale)
+        if view == "s":
+            for sx in (-1, 1):
+                # accessory rail along the side, ear protection cup below it
+                s.add('<path d="%s" fill="%s" stroke="#141416" stroke-width="1"/>' % (
+                    rr(cx + sx * (r - 1) - 2.5, cy - 11, cx + sx * (r - 1) + 2.5, cy - 1, 1), rail))
+                item(s, rr(cx + sx * (r + 1) - 4.5, cy - 2, cx + sx * (r + 1) + 4.5, cy + 11, 4), "#2a2b2d", shadow=False)
+                s.add('<path d="M%.1f,%.1f L%.1f,%.1f" stroke="#fff" stroke-width="0.8" opacity="0.3"/>' % (
+                    cx + sx * (r + 1) - 2.5, cy + 1, cx + sx * (r + 1) - 2.5, cy + 8))
+            # NVG shroud and velcro on the front of the shell
+            item(s, trap(cx - 4, cx + 4, cx - 5, cx + 5, cy - r + 4, cy - r + 10, 1.5), "#1e1f21", shadow=False)
+            s.add('<path d="%s" fill="%s" opacity="0.9"/>' % (rr(cx - 8, cy - r + 0.5, cx + 8, cy - r + 3.5, 1), shade(helm, 1.25)))
+        elif view == "e":
+            s.add('<path d="%s" fill="%s" stroke="#141416" stroke-width="1"/>' % (rr(cx - 12, cy - 12, cx + 8, cy - 8, 1), rail))
+            item(s, rr(cx - 9, cy - 4, cx + 1, cy + 11, 4.5), "#2a2b2d", shadow=False)           # ear cup
+            s.add('<path d="M%.1f,%.1f L%.1f,%.1f" stroke="#2a2b2d" stroke-width="2.4"/>' % (cx - 4, cy - 4, cx - 2, cy - 12))
+            item(s, trap(cx + r - 9, cx + r - 3, cx + r - 9, cx + r - 2, cy - r + 6, cy - r + 13, 1.5), "#1e1f21", shadow=False)
         if view == "n":
-            s.rect(cx - 9, cy - 19, 18, 10, shade(helm, 1.25), rx=2, sw=1.6)          # velcro patch
-            s.add('<rect x="%.1f" y="%.1f" width="16" height="8" fill="url(#pCord)" opacity="0.6"/>' % (cx - 8, cy - 18))
-            s.circle(cx, cy - 23, 2.4, "#70ff90", sw=1.2)                              # IR strobe
+            s.add('<path d="%s" fill="%s"/>' % (rr(cx - 9, cy - 20, cx + 9, cy - 11, 1.5), shade(helm, 1.22)))   # velcro
+            item(s, rr(cx - 3.5, cy - 26, cx + 3.5, cy - 21, 1.2), "#202224", shadow=False)                  # IR strobe
+            s.circle(cx, cy - 23.5, 1.2, "#70ff90", sw=0)
+            item(s, rr(cx - 6, cy - 9, cx + 6, cy - 3, 2), "#2c2c2e", shadow=False)                           # counterweight
             return
         if head_kind == "visor":
-            vx0, vw_ = (cx - r + 6, 2 * r - 12) if view == "s" else (cx + 5, r - 3)
-            s.rect(vx0, cy + 1.5, vw_, 6.5, lens, rx=3, sw=2)
-            s.add('<rect x="%.1f" y="%.1f" width="%.1f" height="6.5" rx="3" fill="url(#gVisor)"/>' % (vx0, cy + 1.5, vw_))
-            s.line("M%.1f,%.1f L%.1f,%.1f" % (vx0 + 3, cy + 3, vx0 + vw_ * 0.4, cy + 3), "#ffffff", 1.1, 0.8)
-        elif head_kind == "goggles":
-            for x in ((cx - 9.5, cx + 9.5) if view == "s" else (cx + 14,)):
-                s.circle(x, cy + 5, 4.6, lens, sw=1.8)
-                s.add('<circle cx="%.1f" cy="%.1f" r="3.8" fill="url(#gVisor)"/>' % (x, cy + 5))
-                s.circle(x - 1.4, cy + 3.6, 1.1, "#ffffff", sw=0, op=0.85)
+            # ballistic glasses: slim wrap-around frame, smoked lenses with a glint
             if view == "s":
-                s.line("M%.1f,%.1f L%.1f,%.1f" % (cx - 5, cy + 5, cx + 5, cy + 5), "#1a1a1c", 1.6)
-            # night vision mount
-            mx = cx if view == "s" else cx + r * 0.7
-            s.rect(mx - 6, cy - r - 2, 12, 8, "#1e1e20", rx=2, sw=2.2)
-        elif head_kind == "shield":
-            if view == "s":
-                s.rect(cx - r + 5, cy + 1, 2 * r - 10, r * 0.72, lens, rx=6, sw=2, op=0.85)
-                s.add('<rect x="%.1f" y="%.1f" width="%.1f" height="%.1f" rx="6" fill="url(#gVisor)"/>' % (cx - r + 5, cy + 1, 2 * r - 10, r * 0.72))
+                d = ("M%.1f,%.1f Q%.1f,%.1f %.1f,%.1f Q%.1f,%.1f %.1f,%.1f Q%.1f,%.1f %.1f,%.1f Q%.1f,%.1f %.1f,%.1f Q%.1f,%.1f %.1f,%.1f Z"
+                     % (cx - 17, cy + 1, cx - 9, cy - 1, cx - 1.5, cy + 1, cx, cy + 3, cx + 1.5, cy + 1, cx + 9, cy - 1, cx + 17, cy + 1,
+                        cx + 15, cy + 9, cx + 6, cy + 8.5, cx - 6, cy + 8.5, cx - 15, cy + 9))
+                s.add('<path d="%s" fill="%s" opacity="0.88" stroke="#121214" stroke-width="1.4"/>' % (d, lens))
+                s.add('<path d="%s" fill="url(#gVisor)"/>' % d)
+                s.line("M%.1f,%.1f L%.1f,%.1f" % (cx - 14, cy + 2.5, cx - 8, cy + 1.5), "#ffffff", 1.0, 0.9)
+                s.line("M%.1f,%.1f L%.1f,%.1f M%.1f,%.1f L%.1f,%.1f" % (cx - 17, cy + 1, cx - r, cy, cx + 17, cy + 1, cx + r, cy), "#121214", 1.3)
             else:
-                s.rect(cx + 6, cy + 1, r - 4, r * 0.72, lens, rx=5, sw=2, op=0.85)
-                s.add('<rect x="%.1f" y="%.1f" width="%.1f" height="%.1f" rx="5" fill="url(#gVisor)"/>' % (cx + 6, cy + 1, r - 4, r * 0.72))
+                d = "M%.1f,%.1f L%.1f,%.1f Q%.1f,%.1f %.1f,%.1f L%.1f,%.1f Z" % (cx + 6, cy + 1, cx + r + 1, cy + 0.5, cx + r + 2, cy + 8,
+                                                                                 cx + r - 2, cy + 8.5, cx + 7, cy + 8)
+                s.add('<path d="%s" fill="%s" opacity="0.88" stroke="#121214" stroke-width="1.4"/>' % (d, lens))
+                s.add('<path d="%s" fill="url(#gVisor)"/>' % d)
+                s.line("M%.1f,%.1f L%.1f,%.1f" % (cx + 6, cy + 2, cx - 6, cy + 1), "#121214", 1.3)
+        elif head_kind == "goggles":
+            # tactical goggles: one wide lens in a padded frame, strap round the helmet
+            if view == "s":
+                fr = rr(cx - 16, cy - 1, cx + 16, cy + 10, 4.5)
+                item(s, fr, "#202123", shadow=False)
+                ln = rr(cx - 14, cy + 0.5, cx + 14, cy + 8.5, 3.5)
+                s.add('<path d="%s" fill="%s"/><path d="%s" fill="url(#gVisor)"/>' % (ln, lens, ln))
+                s.add('<path d="M%.1f,%.1f Q%.1f,%.1f %.1f,%.1f" stroke="#121214" stroke-width="1.4" fill="none"/>' % (cx - 2, cy + 8.5, cx, cy + 5, cx + 2, cy + 8.5))
+                s.line("M%.1f,%.1f L%.1f,%.1f" % (cx - 12, cy + 2.2, cx - 5, cy + 2.2), "#ffffff", 1.0, 0.9)
+                s.line("M%.1f,%.1f L%.1f,%.1f M%.1f,%.1f L%.1f,%.1f" % (cx - 16, cy + 4, cx - r - 1, cy + 3, cx + 16, cy + 4, cx + r + 1, cy + 3), "#1a1a1c", 2.4)
+            else:
+                fr = rr(cx + 7, cy - 1, cx + r + 2, cy + 10, 4)
+                item(s, fr, "#202123", shadow=False)
+                ln = rr(cx + 10, cy + 0.5, cx + r + 1, cy + 8.5, 3)
+                s.add('<path d="%s" fill="%s"/><path d="%s" fill="url(#gVisor)"/>' % (ln, lens, ln))
+                s.line("M%.1f,%.1f L%.1f,%.1f" % (cx + 7, cy + 4, cx - 4, cy + 3), "#1a1a1c", 2.4)
+        elif head_kind == "shield":
+            # clear tinted ballistic visor hinged at the helmet's sides; the face shows through
+            if view == "s":
+                d = "M%.1f,%.1f L%.1f,%.1f Q%.1f,%.1f %.1f,%.1f Q%.1f,%.1f %.1f,%.1f Z" % (
+                    cx - r + 1, cy - 2, cx + r - 1, cy - 2, cx + r - 1, cy + 16, cx + 10, cy + 21, cx - r + 1, cy + 16, cx - r + 1, cy - 2)
+                s.add('<path d="%s" fill="%s" opacity="0.42" stroke="#121214" stroke-width="1.4"/>' % (d, lens))
+                s.add('<path d="%s" fill="url(#gVisor)" opacity="0.8"/>' % d)
+                s.line("M%.1f,%.1f L%.1f,%.1f" % (cx - r + 5, cy + 1, cx - 4, cy + 0), "#ffffff", 1.2, 0.8)
+                for sx in (-1, 1):
+                    s.circle(cx + sx * (r - 0.5), cy - 1, 2.4, "#3a3c40", stroke="#121214", sw=1)
+            else:
+                d = "M%.1f,%.1f L%.1f,%.1f Q%.1f,%.1f %.1f,%.1f L%.1f,%.1f Z" % (cx + 2, cy - 2, cx + r + 4, cy - 1, cx + r + 5, cy + 16,
+                                                                                cx + r - 1, cy + 20, cx + 4, cy + 18)
+                s.add('<path d="%s" fill="%s" opacity="0.42" stroke="#121214" stroke-width="1.4"/>' % (d, lens))
+                s.add('<path d="%s" fill="url(#gVisor)" opacity="0.8"/>' % d)
 
     lk = dict(lk)
     s_hair = lk["style"]
@@ -1098,10 +1293,15 @@ def _armed(v, view, lk, uni, vest, helm, head_kind, lens, patch, weapon, glove, 
                       % (hcid, wx - (18 if view == "s" else 10), cy - 1, 36 if view == "s" else 22, lk["skin"]))
         else:
             if view != "n":
-                beard(s, view, lk["beard"], lk["hair"])
+                face(s, view)
             if view == "n":
                 hair(s, view, s_hair, lk["hair"], hcid)
-    return person(view, lk, outfit, hat=hat, face_fn=face_fn, armed=weapon, glove=glove, bulk=bulk)
+    def kit(s, view):
+        if not novest:
+            carrier(s, view, vest, heavy, bulk, tag, patch)
+        belt_kit(s, view, "#2a2926" if not bottle else "#1e1e1e", holster=not (tanks or bottle), bulk=bulk)
+
+    return person(view, lk, outfit, hat=hat, face_fn=face_fn, armed=weapon, glove=glove, bulk=bulk, kit=kit)
 
 
 def mtf(unit):
