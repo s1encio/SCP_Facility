@@ -74,7 +74,9 @@ func _ready() -> void:
 		wage.custom_minimum_size.x = 90
 		r.add_child(wage)
 		var hire := Button.new()
-		hire.text = "HIRE"
+		hire.text = "REQUEST" if role == Defs.Role.DCLASS else "HIRE"
+		if role == Defs.Role.DCLASS:
+			hire.tooltip_text = "Request D-Class from O5 Command (needs a D-Class cell with free beds)"
 		hire.focus_mode = Control.FOCUS_NONE
 		var rr := role
 		hire.pressed.connect(func() -> void: hire_requested.emit(rr))
@@ -85,7 +87,7 @@ func _ready() -> void:
 		fire.pressed.connect(func() -> void: fire_requested.emit(rr))
 		r.add_child(fire)
 		v.add_child(r)
-		_rows[role] = {"count": cnt, "fire": fire, "hire": hire_l}
+		_rows[role] = {"count": cnt, "fire": fire, "hire": hire_l, "button": hire}
 	var rule2 := ColorRect.new()
 	rule2.color = Color(1, 1, 1, 0.2)
 	rule2.custom_minimum_size.y = 1
@@ -94,7 +96,7 @@ func _ready() -> void:
 	v.add_child(_summary)
 	_report = _rich(14)
 	v.add_child(_report)
-	var note := UiStyle.label("New staff arrive by the personnel lift (or the nearest floor). D-Class are delivered to a containment cell.",
+	var note := UiStyle.label("New staff arrive by the personnel lift (or the nearest floor). D-Class can't be hired: request them from O5 Command and a convoy brings them to your D-Class cells.",
 		12, DIM, UiStyle.FONT_TYPE)
 	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	v.add_child(note)
@@ -130,6 +132,13 @@ func refresh(staff: Staff, forecast: Dictionary, report: Dictionary) -> void:
 		var n := staff.count(role)
 		(_rows[role]["count"] as Label).text = str(n)
 		(_rows[role]["fire"] as Button).disabled = n == 0
+		if role == Defs.Role.DCLASS:
+			var cap := int(forecast.get("dclass_cap", 0))
+			var pend := int(forecast.get("dclass_pending", 0))
+			(_rows[role]["count"] as Label).text = "%d/%d" % [n, cap]
+			(_rows[role]["hire"] as Label).text = ("ETA %ds" % int(ceilf(float(forecast.get("dclass_eta", 0.0))))) if pend > 0 else "O5"
+			(_rows[role]["button"] as Button).disabled = cap == 0 or n + pend >= cap
+			continue
 		var cost := int(round(float(Defs.ROLES[role]["hire"]) * float(forecast.get("hire_factor", 1.0))))
 		(_rows[role]["hire"] as Label).text = "$%d" % cost
 	var net := int(forecast["grant"]) - int(forecast["wages"])

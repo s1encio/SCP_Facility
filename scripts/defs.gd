@@ -330,8 +330,8 @@ enum Role { DCLASS, RESEARCHER, JANITOR, GUARD, ENGINEER, DOCTOR, ETHICS, MTF }
 ## doors: door types this role can open (powered doors only; unpowered doors stay shut).
 ## sprite: assets/people/<sprite>_<variant>.png
 const ROLES := {
-	Role.DCLASS: {"hire": 150, "salary": 15, "name": "D-Class", "sprite": "dclass", "speed": 1.5, "color": Color(0.9, 0.5, 0.15),
-		"doors": [], "desc": "Expendable test subjects. Stay in their cell and cannot open any door."},
+	Role.DCLASS: {"hire": 0, "salary": 15, "name": "D-Class", "sprite": "dclass", "speed": 1.5, "color": Color(0.9, 0.5, 0.15),
+		"doors": [], "desc": "Expendable test subjects, requested from O5 Command. Need a D-Class cell. Stay in their cell and cannot open any door."},
 	Role.RESEARCHER: {"hire": 900, "salary": 140, "name": "Researcher", "sprite": "researcher", "speed": 1.7, "color": Color(0.9, 0.9, 0.88),
 		"doors": [Door.STANDARD, Door.KEYCARD, Door.CONTAINMENT],
 		"desc": "Runs the tests on anomalies. Works at lab benches and computers in labs and offices."},

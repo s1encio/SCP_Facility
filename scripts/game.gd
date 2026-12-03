@@ -84,6 +84,11 @@ var ethics: EthicsVisit
 var medical_panel: MedicalPanel
 ## Doctors also treat D-Class (Medical window toggle).
 var treat_dclass := true
+## D-Class are not hired: they are requested from O5 Command and arrive by convoy after a delay.
+const DCLASS_DELIVERY := 40.0          # sim seconds
+const DCLASS_BATCH := 4                 # most per request
+var dclass_pending := 0
+var dclass_eta := 0.0
 var _pending_maintenance := {}
 var directives_panel: DirectivesPanel
 var _pending_directives := {}
@@ -283,6 +288,9 @@ func _init_from_game_state() -> String:
 			_pending_events = data.get("events", {})
 			_pending_maintenance = data.get("maintenance", {})
 			treat_dclass = bool(data.get("treat_dclass", true))
+			var dq: Dictionary = data.get("dclass_request", {})
+			dclass_pending = int(dq.get("pending", 0))
+			dclass_eta = float(dq.get("eta", 0.0))
 			return "%s loaded. Welcome back, Site Director." % site_name
 	var opts := gs.pending_new
 	gs.pending_new = {}
@@ -1623,6 +1631,7 @@ func save_game() -> void:
 		"events": events.to_dict(),
 		"maintenance": maintenance.to_dict(),
 		"treat_dclass": treat_dclass,
+		"dclass_request": {"pending": dclass_pending, "eta": dclass_eta},
 	}
 	var err := GameState.write_save(GameState.slot_path(site_name), data)
 	if err != OK:
@@ -1691,6 +1700,10 @@ func _advance_clock(sim_delta: float) -> void:
 	view.set_daylight(daylight())
 	if sim_delta <= 0.0:
 		return
+	if dclass_pending > 0:
+		dclass_eta -= sim_delta
+		if dclass_eta <= 0.0:
+			deliver_dclass()
 	var before := int(day_time * 24.0 * 6.0)
 	day_time += sim_delta / Defs.DAY_SECONDS
 	if day_time >= 1.0:
@@ -1784,21 +1797,16 @@ func end_of_day() -> void:
 
 func _refresh_staff_panel() -> void:
 	if staff_panel and staff_panel.visible:
-		staff_panel.refresh(staff, {"grant": grant_per_day()["total"], "wages": wages_per_day(), "hire_factor": hire_factor()}, last_report)
+		staff_panel.refresh(staff, {"grant": grant_per_day()["total"], "wages": wages_per_day(), "hire_factor": hire_factor(),
+			"dclass_cap": dclass_capacity(), "dclass_pending": dclass_pending, "dclass_eta": dclass_eta}, last_report)
 
 
 ## Where new hires walk in: the surface personnel lift, else any surface floor near the middle.
 func arrival_point(role: int) -> Dictionary:
 	if role == Defs.Role.DCLASS:
-		# Delivered straight to a D-Class cell (or a containment cell if there is none),
-		# preferring one with a cot
+		# Delivered straight to a working D-Class cell, preferring one with a cot
 		var best := {}
 		var zone := Defs.Zone.DCLASS
-		for li in levels.size():
-			for room: Dictionary in levels[li].rooms:
-				if int(room["zone"]) == Defs.Zone.DCLASS and (room["issues"] as Array).is_empty():
-					zone = -1
-		zone = Defs.Zone.DCLASS if zone == -1 else Defs.Zone.CONTAINMENT
 		for li in levels.size():
 			var f := levels[li]
 			for room: Dictionary in f.rooms:
@@ -1844,7 +1852,63 @@ func hire_factor() -> float:
 	return 0.75 if research and research.is_done("recruiting") else 1.0
 
 
+## Beds in D-Class cells (a cell without cots still holds one).
+func dclass_capacity() -> int:
+	var cap := 0
+	for f: Facility in levels:
+		for room: Dictionary in f.rooms:
+			if int(room["zone"]) != Defs.Zone.DCLASS:
+				continue
+			var beds := 0
+			for c: Vector2i in room["cells"]:
+				var fv := int(f.furniture[f.idx(c)])
+				if fv != 0 and fv != Defs.FURN_PART and Defs.furn_id(fv) == Defs.Furn.BED:
+					beds += 1
+			cap += maxi(beds, 1)
+	return cap
+
+
+## Ask O5 Command for D-Class. Needs a D-Class cell with free beds; they arrive by
+## convoy after DCLASS_DELIVERY sim seconds. Returns how many were requested.
+func request_dclass(n: int = DCLASS_BATCH) -> int:
+	var cap := dclass_capacity()
+	if cap == 0:
+		hud.flash("O5 Command only sends D-Class to a site with a D-Class cell.", UiStyle.DANGER)
+		return 0
+	var free := cap - staff.count(Defs.Role.DCLASS) - dclass_pending
+	if free <= 0:
+		hud.flash("D-Class cells are full (%d beds). Build more cells first." % cap, UiStyle.DANGER)
+		return 0
+	var k := mini(n, free)
+	if dclass_pending == 0:
+		dclass_eta = DCLASS_DELIVERY
+	dclass_pending += k
+	_dirty = true
+	hud.flash("Requested %d D-Class from O5 Command. Convoy arrives in ~%ds." % [k, int(ceilf(dclass_eta))], UiStyle.ACCENT)
+	return k
+
+
+func deliver_dclass() -> void:
+	var n := dclass_pending
+	dclass_pending = 0
+	dclass_eta = 0.0
+	var got := 0
+	for i in n:
+		var at := arrival_point(Defs.Role.DCLASS)
+		if at.is_empty() or staff.spawn(Defs.Role.DCLASS, int(at["level"]), at["cell"]) == null:
+			break
+		got += 1
+	if got > 0:
+		_dirty = true
+		hud.flash("O5 convoy delivered %d D-Class to the cells." % got, UiStyle.GOOD)
+	if got < n:
+		hud.flash("%d D-Class sent back: no room in the D-Class cells." % (n - got), UiStyle.DANGER)
+
+
 func hire(role: int) -> Person:
+	if role == Defs.Role.DCLASS:
+		request_dclass()
+		return null
 	var d: Dictionary = Defs.ROLES[role]
 	var cost := int(round(float(d["hire"]) * hire_factor()))
 	if cost > money:
@@ -1852,8 +1916,7 @@ func hire(role: int) -> Person:
 		return null
 	var at := arrival_point(role)
 	if at.is_empty():
-		hud.flash("D-Class need a containment cell to be delivered to." if role == Defs.Role.DCLASS \
-			else "Build some floor (or a personnel lift) for new staff to arrive on.", UiStyle.DANGER)
+		hud.flash("Build some floor (or a personnel lift) for new staff to arrive on.", UiStyle.DANGER)
 		return null
 	var p := staff.spawn(role, int(at["level"]), at["cell"])
 	if p == null:

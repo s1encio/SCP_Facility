@@ -1164,6 +1164,8 @@ func _modules() -> void:
 	root.add_child(g)
 	await process_frame
 	g.money = 10000000
+	check(g.dclass_capacity() == 0 and g.request_dclass() == 0 and g.dclass_pending == 0, "no D-Class without a D-Class cell")
+	check(g.hire(Defs.Role.DCLASS) == null and g.staff.count(Defs.Role.DCLASS) == 0, "D-Class can't be hired")
 	g.set_level(1)
 	var allowed := ["No powered personnel lift to the surface", "Needs a powered freight lift to bring anomalies down",
 		"Door has no power (connect a cable to a generator)", "Too dark: needs powered lamps"]
@@ -1189,6 +1191,22 @@ func _modules() -> void:
 				print("    %s rot %d: built %s issues %s" % [Modules.MODULES[id]["name"], rot, built, bad])
 			x += sz.x + 3
 	check(all_ok, "every module builds a valid room at every rotation")
+	print("D-Class requests:")
+	var dcap: int = g.dclass_capacity()
+	var dm0: int = g.money
+	var dreq: int = g.request_dclass()
+	check(dcap > 0 and dreq == mini(g.DCLASS_BATCH, dcap) and g.dclass_pending == dreq, "request D-Class from O5 (cap %d)" % dcap)
+	check(g.money == dm0 and g.staff.count(Defs.Role.DCLASS) == 0, "free, and not there yet")
+	g._advance_clock(g.DCLASS_DELIVERY + 1.0)
+	check(g.dclass_pending == 0 and g.staff.count(Defs.Role.DCLASS) == dreq, "convoy delivers them")
+	var dok := true
+	for p: Person in g.staff.people:
+		if p.role == Defs.Role.DCLASS and (g.levels[p.level] as Facility).zones[(g.levels[p.level] as Facility).idx(Vector2i(floori(p.pos.x), floori(p.pos.y)))] != Defs.Zone.DCLASS:
+			dok = false
+	check(dok, "D-Class arrive in a D-Class cell")
+	while g.request_dclass() > 0:
+		g._advance_clock(g.DCLASS_DELIVERY + 1.0)
+	check(g.staff.count(Defs.Role.DCLASS) == dcap and g.request_dclass() == 0, "can't exceed D-Class beds")
 	# Power: a Generator Room's stub cabled to a Lab's stub powers the lab
 	g.set_level(0)
 	var base := Vector2i(20, 20)
