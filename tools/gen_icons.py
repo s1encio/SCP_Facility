@@ -232,8 +232,17 @@ def icon_module():
     save("module", img, 15)
 
 
+def icon_foundation():
+    img, d = canvas()
+    # A building footprint: a thick wall outline with a filled floor inside
+    rect(d, 8, 12, 56, 52, width=8)
+    for x0, y0 in ((18, 22), (33, 22), (18, 35), (33, 35)):
+        rect(d, x0, y0, x0 + 12, y0 + 10, fill=True)
+    save("foundation", img, 16)
+
+
 if __name__ == "__main__":
     os.makedirs(OUT, exist_ok=True)
     for fn in [icon_inspect, icon_floor, icon_wall, icon_door, icon_zones, icon_erase, icon_lift,
-               icon_power, icon_map_build, icon_map_zones, icon_map_power, icon_level_surface, icon_level_down, icon_furniture, icon_module]:
+               icon_power, icon_map_build, icon_map_zones, icon_map_power, icon_level_surface, icon_level_down, icon_furniture, icon_module, icon_foundation]:
         fn()

@@ -812,6 +812,50 @@ func _example_site() -> void:
 	g.research.done.erase("megagen")
 	g.research.reapply()
 
+	print("Foundations:")
+	g.set_level(0)
+	var ff: Facility = g.levels[0]
+	var fo := Vector2i(-1, -1)
+	for y in range(2, ff.height - 9):
+		for x in range(2, ff.width - 11):
+			var ok := true
+			for dy in 7:
+				for dx in 9:
+					var q := Vector2i(x + dx, y + dy)
+					if ff.floors[ff.idx(q)] != 0 or ff.is_blocked(q) or ff.lifts[ff.idx(q)] != 0 or ff.objects[ff.idx(q)] != 0 \
+							or ff.cables[ff.idx(q)] != 0:
+						ok = false
+						break
+				if not ok:
+					break
+			if ok:
+				fo = Vector2i(x, y)
+				break
+		if fo.x >= 0:
+			break
+	check(fo.x >= 0, "found open ground for a foundation")
+	if fo.x >= 0:
+		g.money = 1000000
+		g.select_tool(g.Tool.FOUNDATION)
+		g.select_subtype(1)
+		var fp: Dictionary = g.plan_action(fo, fo + Vector2i(8, 6))
+		check(int(fp["cost"]) > 0 and (fp["blocked"] as Array).is_empty(), "foundation plan costs money ($%d)" % int(fp["cost"]))
+		check(g.build(fo, fo + Vector2i(8, 6)), "foundation builds")
+		var edge_ok := true
+		var inside_ok := true
+		for dy in 7:
+			for dx in 9:
+				var q := fo + Vector2i(dx, dy)
+				var on_edge := dx == 0 or dx == 8 or dy == 0 or dy == 6
+				if on_edge and int(ff.walls[ff.idx(q)]) != Defs.Wall.BRICK:
+					edge_ok = false
+				if not on_edge and (int(ff.walls[ff.idx(q)]) != 0 or int(ff.floors[ff.idx(q)]) != Defs.Floor.CONCRETE):
+					inside_ok = false
+		check(edge_ok and inside_ok, "brick building: brick walls round the edge, concrete floor inside")
+		g.undo()
+		check(int(ff.walls[ff.idx(fo)]) == 0 and int(ff.floors[ff.idx(fo + Vector2i(3, 3))]) == 0, "foundation undoes in one step")
+		g.select_tool(g.Tool.INSPECT)
+
 	print("Research tree:")
 	var rsch: Research = g.research
 	var pids := {}

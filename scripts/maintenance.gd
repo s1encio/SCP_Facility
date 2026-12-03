@@ -170,8 +170,10 @@ func _process(delta: float) -> void:
 		return
 	if _devices.is_empty():
 		_rebuild_devices()
+	# A breakdown changes the map, which clears _devices: work from a snapshot
+	var devs := _devices.duplicate()
 	for kind: String in RATES:
-		var list: Array = _devices[kind]
+		var list: Array = devs.get(kind, [])
 		if list.is_empty():
 			continue
 		if _rng.randf() < float(list.size()) * float(RATES[kind]) * rate_factor(kind) * dt:

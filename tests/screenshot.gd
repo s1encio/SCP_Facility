@@ -463,6 +463,37 @@ func _initialize() -> void:
 	await create_timer(0.5).timeout
 	await _shot("game_mtf.png")
 	ex.sim_speed = 1.0
+	# Foundation tool: a whole building shell from one drag
+	ex.set_level(0)
+	var ff: Facility = ex.levels[0]
+	var fo := Vector2i(-1, -1)
+	for y in range(4, ff.height - 12):
+		for x in range(4, ff.width - 16):
+			var ok := true
+			for dy in 9:
+				for dx in 13:
+					var q := Vector2i(x + dx, y + dy)
+					if ff.floors[ff.idx(q)] != 0 or ff.is_blocked(q) or ff.lifts[ff.idx(q)] != 0 or ff.objects[ff.idx(q)] != 0:
+						ok = false
+						break
+				if not ok:
+					break
+			if ok:
+				fo = Vector2i(x, y)
+				break
+		if fo.x >= 0:
+			break
+	if fo.x >= 0:
+		ex.money = 1000000
+		ex.select_tool(ex.Tool.FOUNDATION)
+		ex.select_subtype(1)
+		ex.build(fo, fo + Vector2i(12, 8))
+		ex.select_subtype(3)
+		ex.camera.position = (Vector2(fo) + Vector2(10, 4)) * Defs.TILE
+		ex.camera.zoom = Vector2(1.1, 1.1)
+		await create_timer(0.4).timeout
+		await _shot("game_foundation.png")
+		ex.select_tool(ex.Tool.INSPECT)
 	# Line-up: one operative from each task force
 	ex.mtf.clear()
 	if ex.containment.entities[0]["state"] == "breach":

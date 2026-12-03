@@ -2,14 +2,24 @@ extends Node2D
 ## Main controller: owns the facility, handles build tools, money, undo and save/load.
 ## Starts from GameState.pending_new / pending_load (set by the menus).
 
-enum Tool { INSPECT, FLOOR, WALL, DOOR, ZONE, ERASE, LIFT, POWER, FURNITURE, MODULE }
+enum Tool { INSPECT, FLOOR, WALL, DOOR, ZONE, ERASE, LIFT, POWER, FURNITURE, MODULE, FOUNDATION }
 enum MapMode { BUILD, ZONES, POWER }
 enum Erase { STRUCTURES, ZONES, FLOORS, ALL, TERRAIN, POWER, FURNITURE }
 
 const TOOL_INFO := [
 	["Inspect", "1", "inspect"], ["Floor", "2", "floor"], ["Wall", "3", "wall"], ["Door", "4", "door"],
 	["Zones", "5", "zones"], ["Erase", "6", "erase"], ["Lift", "7", "lift"], ["Power", "8", "power"],
-	["Furniture", "9", "furniture"], ["Modules", "0", "module"],
+	["Furniture", "9", "furniture"], ["Modules", "0", "module"], ["Foundation", "F", "foundation"],
+]
+## Foundations (like a colony builder's "Building" tool): drag a rectangle and get a whole
+## shell at once: walls round the edge, floor inside. Existing doors in the edge are kept.
+const FOUNDATIONS := [
+	{"name": "Concrete Building", "floor": Defs.Floor.CONCRETE, "wall": Defs.Wall.CONCRETE, "group": "Basic"},
+	{"name": "Brick Building", "floor": Defs.Floor.CONCRETE, "wall": Defs.Wall.BRICK, "group": "Basic"},
+	{"name": "Reinforced Building", "floor": Defs.Floor.REINFORCED, "wall": Defs.Wall.REINFORCED, "group": "Basic"},
+	{"name": "Laboratory", "floor": Defs.Floor.TILE, "wall": Defs.Wall.LAB, "group": "Light Containment"},
+	{"name": "Containment Block", "floor": Defs.Floor.HAZARD, "wall": Defs.Wall.HEAVY, "group": "Heavy Containment"},
+	{"name": "Office Building", "floor": Defs.Floor.CARPET, "wall": Defs.Wall.OFFICE, "group": "Entrance Zone"},
 ]
 const DEFAULT_SUBTYPE := {
 	Tool.INSPECT: 0,
@@ -22,6 +32,7 @@ const DEFAULT_SUBTYPE := {
 	Tool.POWER: Defs.PowerTool.CABLE,
 	Tool.FURNITURE: Defs.Furn.DESK,
 	Tool.MODULE: Modules.DCLASS,
+	Tool.FOUNDATION: 0,
 }
 const MAX_UNDO := 100
 
@@ -403,6 +414,8 @@ func _cycle_subtype(step: int) -> void:
 ## Categories for the build list, per tool: option id -> group heading. Options keep
 ## this order (groups first, then the order inside each group).
 const BUILD_GROUPS := {
+	Tool.FOUNDATION: [
+		["Basic", [0, 1, 2]], ["Light Containment", [3]], ["Heavy Containment", [4]], ["Entrance Zone", [5]]],
 	Tool.FLOOR: [
 		["Basic", [Defs.Floor.CONCRETE, Defs.Floor.REINFORCED, Defs.Floor.GRATING]],
 		["Light Containment", [Defs.Floor.TILE, Defs.Floor.VINYL]],
@@ -484,6 +497,17 @@ func _subtype_options(t: int) -> Array:
 func _raw_subtype_options(t: int) -> Array:
 	var out: Array = []
 	match t:
+		Tool.FOUNDATION:
+			for k in FOUNDATIONS.size():
+				var fd: Dictionary = FOUNDATIONS[k]
+				var wd: Dictionary = Defs.WALLS[fd["wall"]]
+				var fl: Dictionary = Defs.FLOORS[fd["floor"]]
+				out.append({"id": k, "label": fd["name"], "color": wd["color"], "title": fd["name"],
+					"tooltip": "%s: %s round the edge, %s inside.\nDrag a rectangle to lay out the whole building." % [fd["name"], wd["name"], fl["name"]],
+					"preview": ["wall", fd["wall"]],
+					"stats": [["Walls", "%s  $%d / tile" % [String(wd["name"]).replace(" Wall", ""), wd["cost"]]],
+						["Floor", "%s  $%d / tile" % [fl["name"], fl["cost"]]]],
+					"desc": "Drag a rectangle: walls round the edge, floor inside. Doors already in the edge stay."})
 		Tool.FLOOR:
 			for k: int in Defs.FLOOR_ORDER:
 				var d: Dictionary = Defs.FLOORS[k]
@@ -753,18 +777,29 @@ func plan_action(a: Vector2i, b: Vector2i) -> Dictionary:
 				if tool != Tool.ZONE:
 					blocked.append(c)
 				continue
-			if (on_generator or int(before["furniture"]) != 0) and (tool == Tool.WALL or tool == Tool.DOOR):
+			var edge := tool == Tool.FOUNDATION and (c.x == mini(a.x, b.x) or c.x == maxi(a.x, b.x)
+				or c.y == mini(a.y, b.y) or c.y == maxi(a.y, b.y))
+			if (on_generator or int(before["furniture"]) != 0) and (tool == Tool.WALL or tool == Tool.DOOR or edge):
 				blocked.append(c)
 				continue
 			if facility.is_blocked(c):
 				# Underground, floors and walls dig out the bedrock automatically
 				var can_dig: bool = underground and before["terrain"] == Defs.Terrain.OBSTACLE \
-					and (tool == Tool.FLOOR or tool == Tool.WALL)
+					and (tool == Tool.FLOOR or tool == Tool.WALL or tool == Tool.FOUNDATION)
 				if not can_dig:
 					blocked.append(c)
 					continue
 				after["terrain"] = Defs.Terrain.OPEN
 		match tool:
+			Tool.FOUNDATION:
+				var fd: Dictionary = FOUNDATIONS[clampi(subtype, 0, FOUNDATIONS.size() - 1)]
+				after["floor"] = fd["floor"]
+				var on_edge := c.x == mini(a.x, b.x) or c.x == maxi(a.x, b.x) or c.y == mini(a.y, b.y) or c.y == maxi(a.y, b.y)
+				if on_edge and int(before["door"]) == 0:
+					after["wall"] = fd["wall"]
+					after["zone"] = 0
+					if obj == Defs.Obj.LAMP:
+						after["object"] = 0
 			Tool.FLOOR:
 				after["floor"] = subtype
 			Tool.WALL:
@@ -1151,6 +1186,8 @@ func _unhandled_input(event: InputEvent) -> void:
 			select_tool(k.keycode - KEY_1)
 		elif k.keycode == KEY_0:
 			select_tool(Tool.MODULE)
+		elif k.keycode == KEY_F and not (k.ctrl_pressed or k.meta_pressed):
+			select_tool(Tool.FOUNDATION)
 		elif k.keycode == KEY_R:
 			rotate_furniture()
 		elif k.keycode == KEY_Q:
@@ -1377,6 +1414,8 @@ func _draw_overlay(ci: CanvasItem) -> void:
 
 func _tool_color() -> Color:
 	match tool:
+		Tool.FOUNDATION:
+			return Defs.WALLS[FOUNDATIONS[clampi(subtype, 0, FOUNDATIONS.size() - 1)]["wall"]]["color"].lightened(0.3)
 		Tool.FLOOR:
 			return Defs.FLOORS[subtype]["color"].lightened(0.3)
 		Tool.WALL:
