@@ -1247,6 +1247,95 @@ def _armed(v, view, lk, uni, vest, helm, head_kind, lens, patch, weapon, glove, 
         s.add('<path d="%s" stroke="#5e6268" stroke-width="3" fill="none" stroke-dasharray="1 1.6"/>' % d)
         s.add('<path d="%s" stroke="#ffffff" stroke-width="0.7" fill="none" opacity="0.35" transform="translate(-0.8,-0.8)"/>' % d)
 
+    def fire_mask(s, view):
+        """Epsilon-9: firefighting breathing apparatus under a heat shield. A panoramic
+        facepiece (smoked lens with heads-up LEDs) with a chrome-ringed regulator, purge
+        button and ribbed supply hose, a voice amplifier on the cheek, and a gold flip-down
+        heat-reflective visor hinged on the helmet."""
+        cx, cy, r = HEAD[view]
+        strap = "#1a1b1d"
+        gold = lens
+        if view == "n":
+            for d in ("M%.1f,%.1f Q%.1f,%.1f %.1f,%.1f" % (cx - r + 2, cy + 3, cx, cy - 4, cx + r - 2, cy + 3),
+                      "M%.1f,%.1f Q%.1f,%.1f %.1f,%.1f" % (cx - r + 3, cy + 9, cx, cy + 6, cx + r - 3, cy + 9),
+                      "M%.1f,%.1f L%.1f,%.1f" % (cx, cy - 4, cx, cy + 7)):
+                s.line(d, strap, 2.8)
+                s.line(d, "#4a4c50", 0.7, 0.6)
+            item(s, rr(cx - 4, cy - 1, cx + 4, cy + 5, 1.5), "#2a2b2e", shadow=False)
+            return
+        if view == "s":
+            for sx in (-1, 1):
+                for d in ("M%.1f,%.1f L%.1f,%.1f" % (cx + sx * 15, cy - 6, cx + sx * (r - 1), cy - 4),
+                          "M%.1f,%.1f L%.1f,%.1f" % (cx + sx * 16, cy + 12, cx + sx * (r - 1), cy + 10)):
+                    s.line(d, strap, 2.6)
+                    s.line(d, "#4a4c50", 0.6, 0.6)
+            face_ = ("M%.1f,%.1f Q%.1f,%.1f %.1f,%.1f Q%.1f,%.1f %.1f,%.1f Q%.1f,%.1f %.1f,%.1f Q%.1f,%.1f %.1f,%.1f Z"
+                     % (cx - 17, cy - 2, cx - 16, cy - 13, cx, cy - 13, cx + 16, cy - 13, cx + 17, cy - 2,
+                        cx + 16, cy + 22, cx, cy + 24, cx - 16, cy + 22, cx - 17, cy - 2))
+            rubber(s, face_)
+            # panoramic lens: wide at the eyes, narrowing to the chin
+            lens_d = ("M%.1f,%.1f Q%.1f,%.1f %.1f,%.1f Q%.1f,%.1f %.1f,%.1f Q%.1f,%.1f %.1f,%.1f Q%.1f,%.1f %.1f,%.1f Z"
+                      % (cx - 14, cy - 2, cx - 13.5, cy - 11, cx, cy - 11, cx + 13.5, cy - 11, cx + 14, cy - 2,
+                         cx + 11, cy + 12, cx, cy + 13, cx - 11, cy + 12, cx - 14, cy - 2))
+            lens_glass(s, lens_d, "#7c8c94", True, [(cx - 6, cy + 1), (cx + 6, cy + 1)])
+            bezel(s, lens_d)
+            for x, y in ((cx - 14.3, cy - 1), (cx + 14.3, cy - 1), (cx - 10, cy + 11.5), (cx + 10, cy + 11.5)):
+                screw(s, x, y)
+            for k, col in enumerate(("#58ff7a", "#58ff7a", "#ffb030")):          # heads-up LEDs inside the lens
+                s.circle(cx - 9 + k * 2.6, cy + 9, 0.9, col, sw=0)
+            # voice amplifier on the left cheek
+            item(s, rr(cx - 21, cy + 6, cx - 14, cy + 15, 1.8), "#2c2d30")
+            for k in range(3):
+                s.line("M%.1f,%.1f L%.1f,%.1f" % (cx - 20, cy + 8.5 + k * 2.2, cx - 15, cy + 8.5 + k * 2.2), "#6a6e74", 0.6)
+            s.circle(cx - 17.5, cy + 13.6, 0.7, "#58ff7a", sw=0)
+            # regulator: chrome ring, red purge button, supply hose
+            hose(s, "M%.1f,%.1f Q%.1f,%.1f %.1f,%.1f" % (cx + 2, cy + 25, cx + 9, cy + 33, cx + 22, cy + 35))
+            item(s, rr(cx - 7, cy + 13, cx + 7, cy + 26, 4), "#2a2b2e")
+            s.circle(cx, cy + 19.5, 4.6, "#c4c8ce", stroke="#121214", sw=1)
+            s.circle(cx, cy + 19.5, 3.2, "#3a3c40", sw=0)
+            s.circle(cx - 1.3, cy + 18.2, 1.0, "#ffffff", sw=0, op=0.8)
+            item(s, rr(cx - 2, cy + 23.5, cx + 2, cy + 26.5, 1), "#c43828", shadow=False)
+            # gold flip-down heat visor, hinged on the helmet sides
+            vd = ("M%.1f,%.1f Q%.1f,%.1f %.1f,%.1f Q%.1f,%.1f %.1f,%.1f L%.1f,%.1f Q%.1f,%.1f %.1f,%.1f Q%.1f,%.1f %.1f,%.1f Z"
+                  % (cx - r + 2, cy - 6, cx, cy - 10, cx + r - 2, cy - 6, cx + r - 1, cy + 1, cx + r - 5, cy + 3,
+                     cx + 8, cy + 4, cx, cy + 4.5, cx - r + 5, cy + 3, cx - r + 1, cy + 1, cx - r + 2, cy - 6))
+            s.add('<path d="%s" fill="#000" opacity="0.4" transform="translate(1,2)" filter="url(#fRim)"/>' % vd)
+            s.add('<path d="%s" fill="%s"/>' % (vd, gold))
+            vc = s.clip(vd)
+            s.add('<g clip-path="url(#%s)"><path d="%s" fill="url(#gVisor)"/>'
+                  '<path d="M%.1f,%.1f L%.1f,%.1f L%.1f,%.1f L%.1f,%.1f Z" fill="#fff8e0" opacity="0.5"/>'
+                  '<path d="M%.1f,%.1f L%.1f,%.1f L%.1f,%.1f L%.1f,%.1f Z" fill="#fff8e0" opacity="0.25"/>'
+                  '<rect x="0" y="%.1f" width="192" height="1.6" fill="#7a5a10" opacity="0.6"/></g>'
+                  % (vc, vd, cx - 15, cy - 9, cx - 8, cy - 9, cx - 13, cy + 5, cx - 20, cy + 5,
+                     cx - 5, cy - 9, cx - 2, cy - 9, cx - 7, cy + 5, cx - 10, cy + 5, cy + 2.6))
+            s.add('<path d="%s" fill="none" stroke="#3a2a08" stroke-width="1.2"/>' % vd)
+            for sx in (-1, 1):
+                item(s, "M%.1f,%.1f a3,3 0 1,0 6,0 a3,3 0 1,0 -6,0" % (cx + sx * (r - 1) - 3, cy - 4), "#2c2d30", shadow=False)
+                screw(s, cx + sx * (r - 1), cy - 4)
+        else:
+            s.line("M%.1f,%.1f L%.1f,%.1f" % (cx + 5, cy - 6, cx - 6, cy - 5), strap, 2.6)
+            s.line("M%.1f,%.1f L%.1f,%.1f" % (cx + 5, cy + 12, cx - 8, cy + 10), strap, 2.6)
+            face_ = ("M%.1f,%.1f Q%.1f,%.1f %.1f,%.1f L%.1f,%.1f Q%.1f,%.1f %.1f,%.1f Q%.1f,%.1f %.1f,%.1f Z"
+                     % (cx + 4, cy - 10, cx + 16, cy - 14, cx + r + 4, cy - 4, cx + r + 6, cy + 12, cx + r + 4, cy + 22,
+                        cx + 16, cy + 24, cx + 4, cy + 19, cx + 4, cy - 10))
+            rubber(s, face_)
+            lens_d = ("M%.1f,%.1f Q%.1f,%.1f %.1f,%.1f L%.1f,%.1f Q%.1f,%.1f %.1f,%.1f Z"
+                      % (cx + 10, cy - 9, cx + r + 2, cy - 10, cx + r + 3, cy - 1, cx + r + 3, cy + 9, cx + r - 2, cy + 13, cx + 11, cy + 11))
+            lens_glass(s, lens_d, "#7c8c94", True, [(cx + 18, cy + 1)])
+            bezel(s, lens_d)
+            screw(s, cx + 10.5, cy + 1)
+            hose(s, "M%.1f,%.1f Q%.1f,%.1f %.1f,%.1f" % (cx + 20, cy + 25, cx + 10, cy + 33, cx - 8, cy + 35))
+            item(s, rr(cx + 14, cy + 13, cx + r + 4, cy + 26, 4), "#2a2b2e")
+            s.circle(cx + r - 2, cy + 19.5, 3.8, "#c4c8ce", stroke="#121214", sw=1)
+            s.circle(cx + r - 2, cy + 19.5, 2.4, "#3a3c40", sw=0)
+            vd = ("M%.1f,%.1f Q%.1f,%.1f %.1f,%.1f L%.1f,%.1f Q%.1f,%.1f %.1f,%.1f Z"
+                  % (cx - 2, cy - 8, cx + r + 2, cy - 11, cx + r + 6, cy - 2, cx + r + 5, cy + 4, cx + 10, cy + 5, cx - 2, cy - 8))
+            s.add('<path d="%s" fill="%s"/>' % (vd, gold))
+            s.add('<path d="%s" fill="url(#gVisor)"/><path d="%s" fill="none" stroke="#3a2a08" stroke-width="1.2"/>' % (vd, vd))
+            s.line("M%.1f,%.1f L%.1f,%.1f" % (cx + 8, cy - 7, cx + r, cy - 7.5), "#fff8e0", 1.2, 0.8)
+            item(s, "M%.1f,%.1f a3,3 0 1,0 6,0 a3,3 0 1,0 -6,0" % (cx - 3, cy - 4), "#2c2d30", shadow=False)
+            screw(s, cx, cy - 4)
+
     def gas_mask(s, view):
         """Modern full-face respirator: moulded rubber facepiece with ridges and an inner
         seal, panoramic lens in a screwed frame, head harness. Beta-7: side filter and
@@ -1427,7 +1516,7 @@ def _armed(v, view, lk, uni, vest, helm, head_kind, lens, patch, weapon, glove, 
                 s.add('<path d="%s" fill="%s"/><path d="%s" fill="url(#gVisor)"/>' % (ln, lens, ln))
                 s.line("M%.1f,%.1f L%.1f,%.1f" % (cx + 7, cy + 4, cx - 4, cy + 3), "#1a1a1c", 2.4)
         elif head_kind == "fire":
-            gas_mask(s, view)
+            fire_mask(s, view)
         elif head_kind == "blind":
             # blacked-out goggles: opaque glossy lens, nothing visible through it
             if view == "s":
